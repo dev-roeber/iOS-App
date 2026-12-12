@@ -14,12 +14,14 @@ enum SampleData {
             context.insert(day)
 
             let start = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: date) ?? date
-            let points = (0..<40).map { step in
-                TrackPoint(
-                    latitude: 52.5200 + Double(step) * 0.0009 + Double(offset) * 0.004,
-                    longitude: 13.4050 + sin(Double(step) / 6) * 0.004,
-                    timestamp: start.addingTimeInterval(Double(step) * 45)
-                )
+            let baseLatitude = 52.5200 + Double(offset) * 0.004
+            var points: [TrackPoint] = []
+            for step in 0..<40 {
+                let index = Double(step)
+                let latitude: Double = baseLatitude + index * 0.0009
+                let longitude: Double = 13.4050 + sin(index / 6) * 0.004
+                let time: Date = start.addingTimeInterval(index * 45)
+                points.append(TrackPoint(latitude: latitude, longitude: longitude, timestamp: time))
             }
             let track = Track(name: "Beispielweg", source: .recording, points: points, activityType: "walking")
             track.day = day
