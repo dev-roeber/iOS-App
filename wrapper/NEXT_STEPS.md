@@ -24,7 +24,7 @@ Fehlt noch:
 - [x] fileImporter GPX/TCX: `allowedContentTypes` in `ContentView.swift` auf `[.json, .zip, .gpx, .tcx]` erweitert; `UTType.tcx` Extension in Core hinzugefuegt
 - [x] Deep Link `lh2gpx://live`: `CFBundleURLTypes` in `Info.plist`, `onOpenURL`-Handler, `navigateToLiveTabRequested` + `AppContentSplitView` onChange-Observer
 - [x] Widget-/Live-Activity-Lokalisierung: harte deutsche Texte ersetzt; Widget bevorzugt via App Group gespiegelte `AppLanguagePreference`, Geraetesprache als Fallback
-- [x] Wrapper-/Widget-Build in CI: `wrapper/.github/workflows/xcode-test.yml` baut `LH2GPXWrapper` inkl. eingebettetem `LH2GPXWidget` (Core-Tests laufen separat in `.github/workflows/swift-test.yml`)
+- [x] Wrapper-/Widget-Build in CI: `wrapper/.github/workflows/xcode-test.yml` baut `LH2GPXWrapper` inkl. eingebettetem `LH2GPXWidget` (Core-Tests laufen separat in `.github/workflows/swift-test.yml`) — **ueberholt 2026-12-12:** `xcode-test.yml` wurde von GitHub nie ausgefuehrt (nicht im Repo-Root-`.github/`), `swift-test.yml` ist auf GitHub deaktiviert; auf GitHub laufen keine Tests mehr
 - [x] Widget-/Dynamic-Island-Einstellungen im Optionen-Menue sichtbar verdrahtet
 
 ## 1. Phase 19.51 – Live / Upload / Insights / Days auf Apple verifizieren

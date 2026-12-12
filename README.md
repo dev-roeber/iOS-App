@@ -151,7 +151,7 @@ Sources/
   LocationHistoryConsumerDemoSupport/  — Demo-Harness, Golden-Fixture
   LocationHistoryConsumerApp/          — Produkt-App-Einstieg
   LocationHistoryConsumerDemo/         — Demo-Einstieg
-  Tests/LocationHistoryConsumerTests/    — Unit-Tests (aktueller Linux-Nachweis: 1435 Tests, 2 Skips, 0 Failures, 2026-05-16 HEAD `71f715b`, Swift 6.3.2; Mac-Stand inkl. Apple-only-Cases höher — 1524/2/0 am 2026-05-13)
+  Tests/LocationHistoryConsumerTests/    — Unit-Tests (aktueller Linux-Nachweis: 1815 Tests, 3 Skips, 0 Failures, 2026-12-12, Swift 6.3.3 im Podman-Container; Mac-Stand zuletzt 1524/2/0 am 2026-05-13)
 Fixtures/contract/                     — Contract-Fixtures, Golden-JSONs
 wrapper/LH2GPXWrapper.xcodeproj        — Xcode Wrapper (Signing, Bundle, App-Icon)
 docs/                                  — Feature-Inventar, Runbook, Checklisten
@@ -172,7 +172,15 @@ Fuer Apple-komplette Testlaeufe auf macOS mit Xcode:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
+Auf dem Linux-Server (Ubuntu 26.04; `swiftly` unterstuetzt 26.04 nicht) ohne Root im offiziellen Swift-Container:
+
+```bash
+podman run --rm -v "$PWD":/src:Z -w /src docker.io/library/swift:6.3-noble \
+  bash -c "apt-get update -qq && apt-get install -y -qq libsqlite3-dev >/dev/null && swift test"
+```
+
 Aktueller Nachweis:
+- **Linux (Stand 2026-12-12, Podman `swift:6.3-noble`, Swift 6.3.3):** `swift test` → **1815 Tests, 3 Skips, 0 Failures (102,9 s)**, nach Test-Truth-Sync (siehe CHANGELOG 2026-12-12). Davor kompilierte die Testsuite seit 2026-05-28 nicht.
 - **Mac (Stand 2026-05-12, post-performance-audit + low-risk-optimizations):** `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` → **1521 Tests, 4 Skips, 0 Failures** (113.5 s, +3 ggü. 1518 — die drei neuen Tests in `PathDistanceCalculatorPerformanceTests.swift`) (111.0s). Die 4 Skips bestehen aus 2 vorab existierenden Skips plus 2 neuen Keychain-Accessibility-Read-Back-Tests, die auf macOS-File-Keychain das `pdmn`-Attribut nicht zurücklesen können — Save-Pfad selbst grün. `swift build` clean (79.2s). `xcodebuild -scheme LH2GPXWrapper -destination 'generic/platform=iOS' build CODE_SIGNING_ALLOWED=NO` **BUILD SUCCEEDED** (`CSQLite`-Linux-Shim jetzt conditional auf `.linux` in `Package.swift`; Apple-Plattformen nutzen SDK-`SQLite3` via `#if canImport(SQLite3)`-Gate in `LocalTimelineStore.swift`). `xcodebuild -destination 'id=00008130-…401C' build -allowProvisioningUpdates` **BUILD SUCCEEDED** auf iPhone 15 Pro Max (signed Debug-Build). Der vorherige `_sqlite3_*`-Linker-Bruch ist damit weg.
 - **Linux (Stand 2026-05-16, HEAD `71f715b`, Swift 6.3.2 via swiftly):** `swift build` Build complete (6.34 s) und `swift test` → **1435 Tests, 2 Skips, 0 Failures (41,1 s)**. Voraussetzung: `libsqlite3-dev` installiert. Vorher: 1400/2/0 am 2026-05-09 HEAD `d629467`.
 - Vorher Mac 1081 Tests (HEAD `ae5de1f`, Memory-Peak-Fix).
@@ -204,6 +212,7 @@ Die folgenden Repos sind historische Vorstufen und werden nicht mehr aktiv weite
 - Xcode Cloud Minimal-CI vorbereitet: `wrapper/.xcode-version` (26.3), `wrapper/ci_scripts/` (post_clone, pre_xcodebuild, post_xcodebuild), `wrapper/CI.xctestplan` (Unit-Tests ohne UITests)
 - Workflow-Anlage und App-ID-Registrierung: manuell in Xcode.app / Apple Developer Portal — Details: `docs/XCODE_CLOUD_RUNBOOK.md`
 - `LH2GPXWrapperUITests` bewusst aus Cloud-Testplan ausgeschlossen (Location-Dialoge / Springboard-Interaktion in CI nicht stabil)
+- **GitHub Actions: keine Tests** (Nutzerentscheidung 2026-12-12). Workflow `Swift Tests` (`.github/workflows/swift-test.yml`) ist auf GitHub deaktiviert; `wrapper/.github/workflows/xcode-test.yml` wird von GitHub nie ausgefuehrt (liegt nicht im Repo-Root-`.github/`). SwiftPM-Tests laufen auf dem Linux-Server (siehe §"Testen"), App-Build/Simulator-Tests in Xcode Cloud.
 
 ## Bewusst offen
 

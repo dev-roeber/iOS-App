@@ -17,8 +17,6 @@ final class LiveTrackDaySummaryAdapterTests: XCTestCase {
                 longitude: 13.4 + Double(i) * 0.0001,
                 timestamp: start.addingTimeInterval(Double(i) * 5),
                 horizontalAccuracyM: 5,
-                speedMps: nil,
-                courseDegrees: nil,
                 altitudeM: nil,
                 verticalAccuracyM: nil
             )
@@ -29,7 +27,7 @@ final class LiveTrackDaySummaryAdapterTests: XCTestCase {
             endedAt: end,
             dayKey: dayKey,
             distanceM: distanceM,
-            captureMode: .balanced,
+            captureMode: .foregroundWhileInUse,
             points: samplePoints
         )
     }

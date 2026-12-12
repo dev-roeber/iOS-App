@@ -2,6 +2,26 @@ import XCTest
 import LocationHistoryConsumerAppSupport
 
 final class LiveLocationFeatureModelTests: XCTestCase {
+    /// Since 3512823 (2026-05-28) persisted tracks are no longer loaded in
+    /// `init()` but asynchronously via `loadRecordedTracksIfNeeded()`.
+    /// Triggers that load and waits until `recordedTracks` reaches `count`.
+    @MainActor
+    private func loadTracks(
+        into model: LiveLocationFeatureModel,
+        expectedCount count: Int,
+        timeout: TimeInterval = 5,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        model.loadRecordedTracksIfNeeded()
+        let deadline = Date().addingTimeInterval(timeout)
+        while model.recordedTracks.count != count && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(model.recordedTracks.count, count,
+                       "Recorded tracks were not loaded in time", file: file, line: line)
+    }
+
     func testToggleOnRequestsPermissionWhenNotDetermined() {
         MainActor.assumeIsolated {
             let client = TestLiveLocationClient(authorization: .notDetermined)
@@ -75,13 +95,15 @@ final class LiveLocationFeatureModelTests: XCTestCase {
         }
     }
 
-    func testCompletedTracksLoadWithoutResumingRecording() {
-        MainActor.assumeIsolated {
+    @MainActor
+    func testCompletedTracksLoadWithoutResumingRecording() async {
+        do {
             let client = TestLiveLocationClient(authorization: .authorizedWhenInUse)
             let existingTrack = makeTrack()
             let store = InMemoryRecordedTrackStore(initialTracks: [existingTrack])
 
             let model = LiveLocationFeatureModel(client: client, store: store)
+            await loadTracks(into: model, expectedCount: 1)
 
             XCTAssertEqual(model.recordedTracks, [existingTrack])
             XCTAssertFalse(model.isRecording)
@@ -90,8 +112,9 @@ final class LiveLocationFeatureModelTests: XCTestCase {
         }
     }
 
-    func testUpdateRecordedTrackReplacesExistingTrackAndPersists() {
-        MainActor.assumeIsolated {
+    @MainActor
+    func testUpdateRecordedTrackReplacesExistingTrackAndPersists() async {
+        do {
             let client = TestLiveLocationClient(authorization: .authorizedWhenInUse)
             let existingTrack = makeTrack()
             let updatedTrack = RecordedTrack(
@@ -112,6 +135,7 @@ final class LiveLocationFeatureModelTests: XCTestCase {
             )
             let store = InMemoryRecordedTrackStore(initialTracks: [existingTrack])
             let model = LiveLocationFeatureModel(client: client, store: store)
+            await loadTracks(into: model, expectedCount: 1)
 
             model.updateRecordedTrack(updatedTrack)
 
@@ -121,12 +145,14 @@ final class LiveLocationFeatureModelTests: XCTestCase {
         }
     }
 
-    func testDeleteRecordedTrackRemovesExistingTrackAndPersists() {
-        MainActor.assumeIsolated {
+    @MainActor
+    func testDeleteRecordedTrackRemovesExistingTrackAndPersists() async {
+        do {
             let client = TestLiveLocationClient(authorization: .authorizedWhenInUse)
             let existingTrack = makeTrack()
             let store = InMemoryRecordedTrackStore(initialTracks: [existingTrack])
             let model = LiveLocationFeatureModel(client: client, store: store)
+            await loadTracks(into: model, expectedCount: 1)
 
             model.deleteRecordedTrack(id: existingTrack.id)
 

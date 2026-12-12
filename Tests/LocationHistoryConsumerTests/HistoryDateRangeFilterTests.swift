@@ -114,9 +114,11 @@ final class HistoryDateRangeFilterTests: XCTestCase {
 
     // MARK: - Chip order (All Time must be last)
 
-    func testChipOrderFirstPresetIsLast7Days() {
-        XCTAssertEqual(HistoryDateRangePreset.allCases.first, .last7Days,
-                       "The first chip must be Last 7 Days, not All Time")
+    // Since 4cdfeb7 (2026-05-28) the 60-day rolling window is the default
+    // preset and therefore the first chip.
+    func testChipOrderFirstPresetIsRollingWindow() {
+        XCTAssertEqual(HistoryDateRangePreset.allCases.first, .rollingWindow,
+                       "The first chip must be the rolling window, not All Time")
     }
 
     func testChipOrderLastPresetIsAllTime() {
@@ -135,9 +137,9 @@ final class HistoryDateRangeFilterTests: XCTestCase {
 
     // MARK: - App default
 
-    func testAppSessionStateDefaultIsLast7Days() {
+    func testAppSessionStateDefaultIsRollingWindow() {
         let state = AppSessionState()
-        XCTAssertEqual(state.historyDateRangeFilter.preset, .last7Days,
-                       "Fresh AppSessionState must default to Last 7 Days")
+        XCTAssertEqual(state.historyDateRangeFilter.preset, .rollingWindow,
+                       "Fresh AppSessionState must default to the rolling window")
     }
 }

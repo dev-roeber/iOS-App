@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-12 — Test-Truth-Sync: SwiftPM-Suite wieder gruen, Tests nicht mehr auf GitHub
+
+### Fixed (nur Tests, kein App-Code)
+- `LiveTrackDaySummaryAdapterTests.swift` kompilierte seit `aa782ce` (2026-05-28) nicht: nicht existierende Argumente `speedMps`/`courseDegrees` an `RecordedTrackPoint` und nicht existierender Fall `RecordedTrackCaptureMode.balanced`. Jetzt an die echte API angepasst (`.foregroundWhileInUse`).
+- `HistoryDateRangeFilterTests`: Erwartung auf den seit `4cdfeb7` (2026-05-28) bewusst gesetzten Standard `.rollingWindow` umgestellt (`testChipOrderFirstPresetIsRollingWindow`, `testAppSessionStateDefaultIsRollingWindow`).
+- `LiveLocationFeatureModelTests`: seit `3512823` (2026-05-28) laedt das Model gespeicherte Tracks asynchron via `loadRecordedTracksIfNeeded()`. Die drei betroffenen Tests stossen das Laden jetzt an und warten darauf (Helper `loadTracks(into:expectedCount:)`).
+
+### Changed
+- GitHub Actions fuehrt keine Tests mehr aus (Nutzerentscheidung 2026-12-12): Workflow `Swift Tests` (`.github/workflows/swift-test.yml`) auf GitHub deaktiviert (`disabled_manually`); die Datei bleibt im Repo. `wrapper/.github/workflows/xcode-test.yml` wurde nie ausgefuehrt, weil GitHub nur `.github/workflows/` im Repo-Root auswertet.
+- SwiftPM-Tests laufen stattdessen auf dem Linux-Server im offiziellen Swift-Container (siehe README §"Testen"); App-Build und Simulator-Tests laufen in Xcode Cloud.
+
+### Verified
+- Linux-Server (Ubuntu 26.04, Podman, `docker.io/library/swift:6.3-noble`, Swift 6.3.3): `swift test` → **1815 Tests, 3 Skips, 0 Failures** (102,9 s).
+- Nicht verifiziert: `xcodebuild`, Xcode Cloud, TestFlight, Hardware.
+
 ## 2026-05-28 — Train 3 Phase D-1: Map Controls + Context Clarity (Branch `feat/d1-map-controls-context-hardening`)
 
 ### Added
