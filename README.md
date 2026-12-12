@@ -9,6 +9,12 @@
 >
 > Repo-Stempel (`IPHONEOS_DEPLOYMENT_TARGET = 17.0`, `Package.swift .iOS(.v17)`) ist die kanonische Quelle. Die ältere README-Aussage „iOS 26 erforderlich" war auf das Liquid-Glass-Feature-Set bezogen, nicht auf das Mindestziel.
 
+> **Xcode-Cloud-/TestFlight-Stand 2026-12-12 (extern, laut App-Store-Connect-Screenshots; nicht per API geprueft):**
+> - Neuester TestFlight-Upload: **LH2GPX 1.0.2 (309) vom 2026-09-06**. Davor 300–308 (2026-05-28/29). Alle TestFlight-Builds 1.0.2 sind **abgelaufen**. Die Angaben zu Build 190/179 weiter unten sind historisch.
+> - Workflow `Release – Archive & TestFlight`: aktiv, Start bei Zweigaenderung auf `main`, Xcode „Latest Release“ (derzeit 27.2), Archive iOS → TestFlight intern. Workflow `CI – Build & Test`: laut Liste offenbar deaktiviert.
+> - Der Push von `84a631e` (2026-12-12) hat **keinen** Build ausgeloest; die Xcode-Cloud-Build-Liste ist leer („keine uebereinstimmenden Zweige, Tags oder Pull-Anfragen“). Vermutete Ursache: GitHub-Verbindung von Xcode Cloud unterbrochen (offen, ungeprueft).
+> - Repo-Stempel im pbxproj bleibt `CURRENT_PROJECT_VERSION = 171`; die Cloud-Build-Nummer wird per `wrapper/ci_scripts/ci_pre_xcodebuild.sh` aus `CI_BUILD_NUMBER` gesetzt.
+
 > **SwiftUI/UI-Framework-Audit 2026-05-27:**
 > - Neuer Bericht: `docs/UI_FRAMEWORK_SWIFTUI_AUDIT_2026-05-27.md`.
 > - Repo-aktuell verifiziert: SwiftUI ist Primärframework; UIKit ist auf wenige technische Brücken/APIs begrenzt; kein aktiver UIKit-`MKMapView`-Renderer.
@@ -212,6 +218,7 @@ Die folgenden Repos sind historische Vorstufen und werden nicht mehr aktiv weite
 - Xcode Cloud Minimal-CI vorbereitet: `wrapper/.xcode-version` (26.3), `wrapper/ci_scripts/` (post_clone, pre_xcodebuild, post_xcodebuild), `wrapper/CI.xctestplan` (Unit-Tests ohne UITests)
 - Workflow-Anlage und App-ID-Registrierung: manuell in Xcode.app / Apple Developer Portal — Details: `docs/XCODE_CLOUD_RUNBOOK.md`
 - `LH2GPXWrapperUITests` bewusst aus Cloud-Testplan ausgeschlossen (Location-Dialoge / Springboard-Interaktion in CI nicht stabil)
+- Stand 2026-12-12: letzter TestFlight-Upload 1.0.2 (309) vom 2026-09-06, alle Builds abgelaufen; Push auf `main` loest derzeit keinen Cloud-Build aus (siehe Block oben).
 - **GitHub Actions: keine Tests** (Nutzerentscheidung 2026-12-12). Workflow `Swift Tests` (`.github/workflows/swift-test.yml`) ist auf GitHub deaktiviert; `wrapper/.github/workflows/xcode-test.yml` wird von GitHub nie ausgefuehrt (liegt nicht im Repo-Root-`.github/`). SwiftPM-Tests laufen auf dem Linux-Server (siehe §"Testen"), App-Build/Simulator-Tests in Xcode Cloud.
 
 ## Bewusst offen

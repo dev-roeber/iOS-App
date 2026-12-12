@@ -11,6 +11,9 @@
 - GitHub Actions fuehrt keine Tests mehr aus (Nutzerentscheidung 2026-12-12): Workflow `Swift Tests` (`.github/workflows/swift-test.yml`) auf GitHub deaktiviert (`disabled_manually`); die Datei bleibt im Repo. `wrapper/.github/workflows/xcode-test.yml` wurde nie ausgefuehrt, weil GitHub nur `.github/workflows/` im Repo-Root auswertet.
 - SwiftPM-Tests laufen stattdessen auf dem Linux-Server im offiziellen Swift-Container (siehe README §"Testen"); App-Build und Simulator-Tests laufen in Xcode Cloud.
 
+### Documented
+- README: Xcode-Cloud-/TestFlight-Stand 2026-12-12 ergaenzt (letzter Upload 1.0.2 (309) vom 2026-09-06, alle abgelaufen; Push `84a631e` loeste keinen Cloud-Build aus). Angaben zu Build 190/179 bleiben als datierte Historie.
+
 ### Verified
 - Linux-Server (Ubuntu 26.04, Podman, `docker.io/library/swift:6.3-noble`, Swift 6.3.3): `swift test` → **1815 Tests, 3 Skips, 0 Failures** (102,9 s).
 - Nicht verifiziert: `xcodebuild`, Xcode Cloud, TestFlight, Hardware.
