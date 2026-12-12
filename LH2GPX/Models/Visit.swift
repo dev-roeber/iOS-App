@@ -1,0 +1,22 @@
+import Foundation
+import SwiftData
+
+/// Ein Aufenthalt an einem Ort (z. B. aus der Google Timeline).
+@Model
+final class Visit {
+    var name: String?
+    var latitude: Double = 0
+    var longitude: Double = 0
+    var startDate: Date?
+    var endDate: Date?
+
+    var day: Day?
+
+    init(name: String?, latitude: Double, longitude: Double, startDate: Date?, endDate: Date?) {
+        self.name = name
+        self.latitude = latitude
+        self.longitude = longitude
+        self.startDate = startDate
+        self.endDate = endDate
+    }
+}

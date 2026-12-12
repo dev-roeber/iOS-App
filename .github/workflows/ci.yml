@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core-Tests (Linux)
+        run: swift test --package-path Packages/LH2GPXCore
+
+  app-build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode-Version
+        run: xcodebuild -version
+      - name: App bauen (Simulator, ohne Signing)
+        run: |
+          xcodebuild build \
+            -project LH2GPX.xcodeproj \
+            -scheme LH2GPX \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO

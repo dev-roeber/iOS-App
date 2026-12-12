@@ -1,13 +1,7 @@
 .build/
-.build.docker/
-DerivedData/
 .swiftpm/
-# Package.resolved is intentionally tracked (committed) for reproducible builds.
+DerivedData/
 .DS_Store
-lazygit
-lazygit.tar.gz
-# Xcode user-specific data (device selection, breakpoints, personal preferences)
 xcuserdata/
 *.xcuserstate
-
 .claude/
