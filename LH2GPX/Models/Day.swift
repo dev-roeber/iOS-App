@@ -16,6 +16,9 @@ final class Day {
     var temperatureMin: Double?
     var weatherFetchedAt: Date?
 
+    /// Tagesrückblick von Apple Intelligence (auf dem Gerät erzeugt).
+    var aiSummary: String?
+
     @Relationship(deleteRule: .cascade, inverse: \Track.day)
     var tracks: [Track]? = []
 

@@ -10,8 +10,13 @@ struct DayDetailView: View {
         DayMap(tracks: day.tracks ?? [], visits: day.visits ?? [])
             .ignoresSafeArea(edges: .bottom)
             .safeAreaInset(edge: .bottom) {
-                summary
-                    .padding()
+                GlassEffectContainer(spacing: 12) {
+                    VStack(spacing: 12) {
+                        DaySummaryCard(day: day)
+                        summary
+                    }
+                }
+                .padding()
             }
             .navigationTitle(day.date.formatted(.dateTime.day().month(.wide).year()))
             .navigationBarTitleDisplayMode(.inline)
@@ -79,6 +84,56 @@ struct DayMap: View {
             MapUserLocationButton()
             MapCompass()
             MapScaleView()
+        }
+    }
+}
+
+/// Tagesrückblick per Apple Intelligence. Wird nur angezeigt, wenn das Modell verfügbar ist
+/// oder schon ein Rückblick gespeichert wurde.
+private struct DaySummaryCard: View {
+    let day: Day
+    @State private var isGenerating = false
+    @State private var errorText: String?
+
+    var body: some View {
+        if let text = day.aiSummary {
+            Label {
+                Text(text)
+                    .font(.callout)
+            } icon: {
+                Image(systemName: "apple.intelligence")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        } else if DaySummaryService.status == .available {
+            Button {
+                Task { await generate() }
+            } label: {
+                if isGenerating {
+                    ProgressView()
+                } else {
+                    Label("Tagesrückblick erstellen", systemImage: "apple.intelligence")
+                }
+            }
+            .buttonStyle(.glass)
+            .disabled(isGenerating)
+            if let errorText {
+                Text(errorText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func generate() async {
+        isGenerating = true
+        defer { isGenerating = false }
+        do {
+            try await DaySummaryService.summarize(day)
+            errorText = nil
+        } catch {
+            errorText = "Der Rückblick konnte nicht erstellt werden."
         }
     }
 }

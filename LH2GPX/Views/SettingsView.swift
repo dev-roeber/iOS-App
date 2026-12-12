@@ -28,6 +28,16 @@ struct SettingsView: View {
                     Text("Deine Tage und Wege werden in deinem privaten iCloud gespeichert. Eine Änderung wirkt nach dem nächsten Start der App.")
                 }
 
+                Section("Apple Intelligence") {
+                    switch DaySummaryService.status {
+                    case .available:
+                        Label("Tagesrückblicke verfügbar", systemImage: "apple.intelligence")
+                    case .unavailable(let reason):
+                        Label(reason, systemImage: "apple.intelligence")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 #if DEBUG
                 Section("Entwicklung") {
                     Button("Beispieldaten anlegen") { SampleData.insert(into: context) }

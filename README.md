@@ -8,6 +8,8 @@ Neuaufbau ab Dezember 2026. Der alte Stand 1.x liegt in der Git-Historie (letzte
 - iOS 26, iPhone, Swift 6, SwiftUI
 - SwiftData mit CloudKit-Sync (privater Container `iCloud.de.roeber.LH2GPXWrapper`)
 - MapKit for SwiftUI, WeatherKit
+- Liquid Glass (Pflicht, iOS-26-Design)
+- Apple Intelligence über Foundation Models (On-Device-Modell, kein Entitlement nötig): Tagesrückblick
 - `Packages/LH2GPXCore`: plattformneutraler Kern (Punkte, Distanz, GPX), auch unter Linux testbar
 
 ## Struktur
@@ -38,5 +40,6 @@ ci_scripts/             Xcode-Cloud-Skripte
 - [ ] Import Google-Zeitachse (JSON/ZIP) und GPX
 - [ ] GPX-Export
 - [ ] Wetter pro Tag (Grundgerüst vorhanden)
+- [ ] Tagesrückblick mit Apple Intelligence (Grundgerüst vorhanden)
 - [ ] Aufnahme eigener Wege
 - [ ] Sync-Test auf zwei Geräten, TestFlight
