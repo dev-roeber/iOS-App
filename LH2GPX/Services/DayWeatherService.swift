@@ -9,7 +9,7 @@ import WeatherKit
 @MainActor
 enum DayWeatherService {
     static func loadIfNeeded(for day: Day) async {
-        guard day.weatherFetchedAt == nil, let location = representativeLocation(of: day) else { return }
+        guard AppSettings.weatherEnabled, day.weatherFetchedAt == nil, let location = representativeLocation(of: day) else { return }
         guard let end = Calendar.current.date(byAdding: .day, value: 1, to: day.date) else { return }
 
         do {
@@ -28,7 +28,7 @@ enum DayWeatherService {
         }
     }
 
-    private static func representativeLocation(of day: Day) -> CLLocation? {
+    static func representativeLocation(of day: Day) -> CLLocation? {
         if let point = day.tracks?.lazy.compactMap({ $0.points.first }).first {
             return CLLocation(latitude: point.latitude, longitude: point.longitude)
         }

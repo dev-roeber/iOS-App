@@ -1,38 +1,60 @@
 import SwiftData
 import SwiftUI
 
-/// Ein Tag: Karte mit allen Wegen und Aufenthalten, darüber eine Glas-Karte mit Kennzahlen.
+/// Ein Tag: Karte oben, darunter Kennzahlen, Rückblick, Wetter, Profile und Zeitleiste.
 struct DayDetailView: View {
     let day: Day
     @Environment(\.modelContext) private var context
+    @State private var weather: DayWeatherDetail?
+    @State private var mapExpanded = false
 
     var body: some View {
-        DayMap(tracks: day.displayTracks, visits: day.visits ?? [])
-            .ignoresSafeArea(edges: .bottom)
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: Theme.Spacing.m) {
-                    DaySummaryCard(day: day)
-                    summary
-                }
-                .padding(Theme.Spacing.l)
-            }
-            .navigationTitle(day.date.formatted(.dateTime.day().month(.wide).year()))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(
-                        item: GPXExport.file(for: [day]),
-                        preview: SharePreview("GPX für diesen Tag")
-                    ) {
-                        Label("Als GPX teilen", systemImage: "square.and.arrow.up")
+        ScrollView {
+            VStack(spacing: Theme.Spacing.m) {
+                DayMap(tracks: day.displayTracks, visits: day.visits ?? [])
+                    .frame(height: mapExpanded ? 520 : 300)
+                    .clipShape(.rect(cornerRadius: Theme.Radius.card))
+                    .overlay(alignment: .topTrailing) {
+                        Button {
+                            withAnimation(.smooth) { mapExpanded.toggle() }
+                        } label: {
+                            Image(systemName: mapExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                .padding(Theme.Spacing.s)
+                        }
+                        .buttonStyle(.glass)
+                        .padding(Theme.Spacing.s)
+                        .accessibilityLabel(mapExpanded ? Text("Karte verkleinern") : Text("Karte vergrößern"))
                     }
-                    .disabled(day.tracks?.isEmpty ?? true)
+
+                summary
+                DaySummaryCard(day: day)
+                if let weather {
+                    DayWeatherCard(detail: weather)
                 }
+                DayProfileCard(tracks: day.displayTracks.filter { !$0.isGoogleActivity })
+                DayTimelineCard(day: day)
             }
-            .task {
-                await DayWeatherService.loadIfNeeded(for: day)
-                await PlaceNameService.fillNames(for: day, in: context)
+            .padding(Theme.Spacing.l)
+        }
+        .background(Theme.background)
+        .navigationTitle(day.date.formatted(.dateTime.weekday(.wide).day().month(.wide).year()))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(
+                    item: GPXExport.file(for: [day]),
+                    preview: SharePreview("GPX für diesen Tag")
+                ) {
+                    Label("Als GPX teilen", systemImage: "square.and.arrow.up")
+                }
+                .disabled(day.tracks?.isEmpty ?? true)
             }
+        }
+        .task {
+            await DayWeatherService.loadIfNeeded(for: day)
+            weather = await WeatherDetailService.detail(for: day)
+            await PlaceNameService.fillNames(for: day, in: context)
+        }
     }
 
     private var summary: some View {
@@ -44,8 +66,7 @@ struct DayDetailView: View {
             if let symbol = day.weatherSymbol {
                 VStack(spacing: 2) {
                     Image(systemName: symbol)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(Theme.weather)
+                        .symbolRenderingMode(.multicolor)
                         .font(.title2)
                     if let max = day.temperatureMax, let min = day.temperatureMin {
                         Text("\(Formatting.temperature(max)) / \(Formatting.temperature(min))")
@@ -66,7 +87,7 @@ struct DayMap: View {
     let visits: [Visit]
 
     var body: some View {
-        TerrainMapView(tracks: tracks, visits: visits)
+        TerrainMapView(tracks: tracks, visits: visits, bottomPadding: 40)
     }
 }
 

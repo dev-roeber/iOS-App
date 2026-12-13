@@ -6,8 +6,7 @@ struct LH2GPXApp: App {
     let container: ModelContainer
 
     init() {
-        // Während einer angeforderten Schema-Einrichtung ohne Sync starten.
-        container = DataStore.makeContainer(syncEnabled: AppSettings.iCloudSyncEnabled && !CloudKitSchema.isPending)
+        container = DataStore.shared
     }
 
     var body: some Scene {

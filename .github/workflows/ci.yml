@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/*-wip']
   pull_request:
 
 jobs:
@@ -15,11 +15,12 @@ jobs:
         run: swift test --package-path Packages/LH2GPXCore
 
   app-build:
-    runs-on: macos-26
+    # Gleiche Xcode-Version wie Xcode Cloud (Latest Release).
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - name: Xcode-Version
-        run: xcodebuild -version
+      - name: Xcode 27.2 wählen
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - name: App bauen (Simulator, ohne Signing)
         run: |
           xcodebuild build \

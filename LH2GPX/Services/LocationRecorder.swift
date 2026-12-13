@@ -15,6 +15,8 @@ final class LocationRecorder {
     private(set) var points: [TrackPoint] = []
     private(set) var distanceMeters: Double = 0
     private(set) var startDate: Date?
+    /// Aktuelle Geschwindigkeit in m/s, falls Core Location sie liefert.
+    private(set) var currentSpeed: Double?
     var message: String?
 
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
@@ -22,9 +24,9 @@ final class LocationRecorder {
     @ObservationIgnored private var backgroundSession: CLBackgroundActivitySession?
     @ObservationIgnored private var unsavedCount = 0
 
-    /// Punkte schlechter als 50 m oder näher als 5 m am letzten Punkt werden verworfen.
+    /// Punkte schlechter als 50 m oder näher als der eingestellte Abstand werden verworfen.
     private static let maxAccuracy: Double = 50
-    private static let minSpacing: Double = 5
+    @ObservationIgnored private var minSpacing: Double = 5
 
     func start() {
         guard !isRecording else { return }
@@ -35,11 +37,19 @@ final class LocationRecorder {
         message = nil
         UserDefaults.standard.set(startDate, forKey: Self.draftStartKey)
 
+        minSpacing = AppSettings.recordingSpacing
+        let configuration: CLLocationUpdate.LiveConfiguration = switch AppSettings.recordingMode {
+        case .fitness: .fitness
+        case .car: .automotiveNavigation
+        case .other: .otherNavigation
+        case .airborne: .airborne
+        }
+
         serviceSession = CLServiceSession(authorization: .whenInUse)
         backgroundSession = CLBackgroundActivitySession()
         updatesTask = Task { [weak self] in
             do {
-                for try await update in CLLocationUpdate.liveUpdates(.fitness) {
+                for try await update in CLLocationUpdate.liveUpdates(configuration) {
                     guard let self, self.isRecording else { return }
                     if update.authorizationDenied || update.authorizationDeniedGlobally {
                         self.message = String(localized: "Kein Zugriff auf den Standort. Erlaube ihn in den Einstellungen unter Datenschutz → Ortungsdienste.")
@@ -69,11 +79,13 @@ final class LocationRecorder {
         points = []
         distanceMeters = 0
         startDate = nil
+        currentSpeed = nil
         return track
     }
 
     private func add(_ location: CLLocation) {
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= Self.maxAccuracy else { return }
+        currentSpeed = location.speed >= 0 ? location.speed : nil
         let point = TrackPoint(
             latitude: location.coordinate.latitude,
             longitude: location.coordinate.longitude,
@@ -82,7 +94,7 @@ final class LocationRecorder {
         )
         if let last = points.last {
             let step = TrackStats.distance(last, point)
-            guard step >= Self.minSpacing else { return }
+            guard step >= minSpacing else { return }
             distanceMeters += step
         }
         points.append(point)

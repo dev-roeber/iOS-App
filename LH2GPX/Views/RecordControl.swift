@@ -12,6 +12,9 @@ struct RecordControl: View {
             if recorder.isRecording, let start = recorder.startDate {
                 HStack(spacing: Theme.Spacing.l) {
                     StatValue(title: "Strecke", value: Formatting.distance(recorder.distanceMeters))
+                    if let speed = recorder.currentSpeed {
+                        StatValue(title: "Tempo", value: Formatting.speed(speed))
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Dauer")
                             .font(.caption)
@@ -42,6 +45,8 @@ struct RecordControl: View {
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
             .accessibilityLabel(recorder.isRecording ? Text("Aufnahme beenden") : Text("Aufnahme starten"))
+            .sensoryFeedback(.start, trigger: recorder.isRecording) { _, new in new }
+            .sensoryFeedback(.stop, trigger: recorder.isRecording) { _, new in !new }
         }
         .confirmationDialog("Aufnahme beenden?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Beenden und speichern") {

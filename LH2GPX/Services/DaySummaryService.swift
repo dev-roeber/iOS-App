@@ -28,7 +28,7 @@ enum DaySummaryService {
     static func summarize(_ day: Day) async throws {
         let session = LanguageModelSession(instructions: """
             Du schreibst kurze, freundliche Tagesrückblicke auf Deutsch für ein persönliches \
-            Bewegungstagebuch. Höchstens drei Sätze. Erfinde keine Orte oder Zahlen, \
+            Bewegungstagebuch. Höchstens drei Sätze. Erwähne das Wetter, wenn es den Tag geprägt hat. Erfinde keine Orte oder Zahlen, \
             nutze nur die gegebenen Fakten. \(answerLanguageHint)
             """)
         let response = try await session.respond(to: facts(for: day))
@@ -57,7 +57,9 @@ enum DaySummaryService {
             }
             lines.append(line)
         }
-        if let symbol = day.weatherSymbol, let max = day.temperatureMax {
+        if let weather = WeatherDetailService.cachedFacts(for: day) {
+            lines.append(weather)
+        } else if let symbol = day.weatherSymbol, let max = day.temperatureMax {
             lines.append("Wetter: \(symbol), bis \(Formatting.temperature(max))")
         }
         return lines.joined(separator: "\n")

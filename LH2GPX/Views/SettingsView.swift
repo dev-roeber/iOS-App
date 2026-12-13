@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftData
 import SwiftUI
 import WeatherKit
@@ -6,6 +7,13 @@ struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @AppStorage(AppSettings.iCloudSyncKey) private var iCloudSyncEnabled = true
     @AppStorage(AppSettings.contoursKey) private var showContours = true
+    @AppStorage(AppSettings.unitsKey) private var units = UnitPreference.system
+    @AppStorage(AppSettings.mapStyleKey) private var mapStyle = MapStyle.terrain
+    @AppStorage(AppSettings.recordingModeKey) private var recordingMode = RecordingMode.fitness
+    @AppStorage(AppSettings.recordingSpacingKey) private var recordingSpacing = 5.0
+    @AppStorage(AppSettings.weatherEnabledKey) private var weatherEnabled = true
+    @AppStorage(AppSettings.mapWeatherKey) private var showMapWeather = true
+    @State private var cacheCleared = false
     @Environment(\.colorScheme) private var colorScheme
     @State private var attribution: WeatherAttribution?
     @State private var confirmDeleteAll = false
@@ -46,17 +54,90 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Höhenlinien auf der Karte", isOn: $showContours)
+                    Picker(selection: $mapStyle) {
+                        ForEach(MapStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    } label: {
+                        Label("Kartenstil", systemImage: "map")
+                    }
+                    Toggle(isOn: $showContours) {
+                        Label("Höhenlinien auf der Karte", systemImage: "mountain.2")
+                    }
                 } header: {
                     Text("Karte")
                 } footer: {
                     Text("Die Höhenlinien werden auf dem iPhone aus freien Höhendaten berechnet. Angesehene Gebiete bleiben offline verfügbar.")
                 }
 
+                Section {
+                    Picker(selection: $units) {
+                        ForEach(UnitPreference.allCases) { unit in
+                            Text(unit.title).tag(unit)
+                        }
+                    } label: {
+                        Label("Einheiten", systemImage: "ruler")
+                    }
+                } header: {
+                    Text("Anzeige")
+                }
+
+                Section {
+                    Picker(selection: $recordingMode) {
+                        ForEach(RecordingMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    } label: {
+                        Label("Unterwegs mit", systemImage: "figure.walk")
+                    }
+                    Picker(selection: $recordingSpacing) {
+                        Text("Fein (5 m)").tag(5.0)
+                        Text("Normal (10 m)").tag(10.0)
+                        Text("Sparsam (25 m)").tag(25.0)
+                    } label: {
+                        Label("Punktabstand", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                } header: {
+                    Text("Aufnahme")
+                } footer: {
+                    Text("Die Art hilft dem iPhone, Positionen passend zu glätten. Ein größerer Punktabstand spart Speicher bei langen Strecken. Gilt ab der nächsten Aufnahme.")
+                }
+
+                Section {
+                    Toggle(isOn: $weatherEnabled) {
+                        Label("Wetter laden", systemImage: "cloud.sun")
+                    }
+                    Toggle(isOn: $showMapWeather) {
+                        Label("Wetter auf der Karte", systemImage: "thermometer.sun")
+                    }
+                    .disabled(!weatherEnabled)
+                    Button {
+                        WeatherDetailService.clearCache()
+                        cacheCleared = true
+                    } label: {
+                        Label(cacheCleared ? LocalizedStringKey("Wetter-Cache geleert") : "Wetter-Cache leeren", systemImage: "trash")
+                    }
+                    .disabled(cacheCleared)
+                } header: {
+                    Text("Wetter")
+                } footer: {
+                    Text("Wetter kommt von Apple Weather. Vergangene Tage werden einmal geladen und auf dem iPhone gespeichert.")
+                }
+
+                Section {
+                    ShortcutsLink()
+                        .shortcutsLinkStyle(.automaticOutline)
+                        .frame(maxWidth: .infinity)
+                } header: {
+                    Text("Siri und Kurzbefehle")
+                } footer: {
+                    Text("Sag zum Beispiel „Starte eine Aufnahme mit LH2GPX“ oder „Wie weit war ich unterwegs mit LH2GPX“.")
+                }
+
                 Section("Apple Intelligence") {
                     switch DaySummaryService.status {
                     case .available:
-                        Label("Tagesrückblicke verfügbar", systemImage: "sparkles")
+                        Label("Tages- und Zeitraum-Rückblicke, Fragesuche verfügbar", systemImage: "sparkles")
                             .foregroundStyle(Theme.accent)
                     case .unavailable(let reason):
                         Label(reason, systemImage: "sparkles")

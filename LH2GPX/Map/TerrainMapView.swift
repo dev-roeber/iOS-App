@@ -11,15 +11,15 @@ struct TerrainMapView: UIViewRepresentable {
     /// Punkte einer laufenden Aufnahme.
     var livePoints: [TrackPoint] = []
     var showsUserLocation = false
+    /// Platz unten für Bedienelemente über der Karte.
+    var bottomPadding: CGFloat = 220
 
     @AppStorage(AppSettings.contoursKey) private var showContours = true
+    @AppStorage(AppSettings.mapStyleKey) private var mapStyle = MapStyle.terrain.rawValue
     @Environment(\.colorScheme) private var colorScheme
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
-        let configuration = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .muted)
-        configuration.pointOfInterestFilter = .excludingAll
-        map.preferredConfiguration = configuration
         map.showsCompass = true
         map.showsScale = true
         map.delegate = context.coordinator
@@ -29,6 +29,8 @@ struct TerrainMapView: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.bottomPadding = bottomPadding
+        coordinator.updateStyle(on: map, style: MapStyle(rawValue: mapStyle) ?? .terrain)
         coordinator.updateContours(on: map, enabled: showContours, isDark: colorScheme == .dark)
         coordinator.updateContent(on: map, tracks: tracks, visits: visits)
         coordinator.updateLive(on: map, points: livePoints)
@@ -49,6 +51,25 @@ struct TerrainMapView: UIViewRepresentable {
         private var contentKey: [PersistentIdentifier] = []
         private var livePolyline: TrackPolyline?
         private var liveCount = 0
+        private var style: MapStyle?
+        var bottomPadding: CGFloat = 220
+
+        func updateStyle(on map: MKMapView, style: MapStyle) {
+            guard style != self.style else { return }
+            self.style = style
+            switch style {
+            case .terrain:
+                let configuration = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .muted)
+                configuration.pointOfInterestFilter = .excludingAll
+                map.preferredConfiguration = configuration
+            case .hybrid:
+                let configuration = MKHybridMapConfiguration(elevationStyle: .realistic)
+                configuration.pointOfInterestFilter = .excludingAll
+                map.preferredConfiguration = configuration
+            case .satellite:
+                map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
+            }
+        }
 
         func updateLive(on map: MKMapView, points: [TrackPoint]) {
             guard points.count != liveCount else { return }
@@ -119,7 +140,7 @@ struct TerrainMapView: UIViewRepresentable {
             if rect.size.width < minimum {
                 rect = rect.insetBy(dx: -(minimum - rect.size.width) / 2, dy: -(minimum - rect.size.height) / 2)
             }
-            map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 220, right: 40), animated: false)
+            map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: bottomPadding, right: 40), animated: false)
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
