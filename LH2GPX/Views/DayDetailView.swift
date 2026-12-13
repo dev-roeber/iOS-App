@@ -10,13 +10,11 @@ struct DayDetailView: View {
         DayMap(tracks: day.displayTracks, visits: day.visits ?? [])
             .ignoresSafeArea(edges: .bottom)
             .safeAreaInset(edge: .bottom) {
-                GlassEffectContainer(spacing: 12) {
-                    VStack(spacing: 12) {
-                        DaySummaryCard(day: day)
-                        summary
-                    }
+                VStack(spacing: Theme.Spacing.m) {
+                    DaySummaryCard(day: day)
+                    summary
                 }
-                .padding()
+                .padding(Theme.Spacing.l)
             }
             .navigationTitle(day.date.formatted(.dateTime.day().month(.wide).year()))
             .navigationBarTitleDisplayMode(.inline)
@@ -37,35 +35,27 @@ struct DayDetailView: View {
     }
 
     private var summary: some View {
-        HStack(spacing: 24) {
-            stat(title: "Strecke", value: Formatting.distance(day.distanceMeters))
-            stat(title: "Wege", value: "\(day.tracks?.count ?? 0)")
-            stat(title: "Orte", value: "\(day.visits?.count ?? 0)")
+        HStack(spacing: Theme.Spacing.xl) {
+            StatValue(title: "Strecke", value: Formatting.distance(day.distanceMeters))
+            StatValue(title: "Wege", value: "\(day.displayTracks.count)")
+            StatValue(title: "Orte", value: "\(day.visits?.count ?? 0)")
             Spacer()
             if let symbol = day.weatherSymbol {
                 VStack(spacing: 2) {
                     Image(systemName: symbol)
-                        .symbolRenderingMode(.multicolor)
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(Theme.weather)
                         .font(.title2)
                     if let max = day.temperatureMax, let min = day.temperatureMin {
                         Text("\(Formatting.temperature(max)) / \(Formatting.temperature(min))")
                             .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.ink2)
                     }
                 }
             }
         }
-        .padding()
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
-    }
-
-    private func stat(title: LocalizedStringKey, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.headline)
-        }
+        .cardStyle()
     }
 }
 
@@ -83,7 +73,7 @@ struct DayMap: View {
                 MapPolyline(coordinates: track.points.map {
                     CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
                 })
-                .stroke(.tint, style: track.isGoogleActivity ? Self.dashed : Self.solid)
+                .stroke(Theme.accent, style: track.isGoogleActivity ? Self.dashed : Self.solid)
             }
             ForEach(visits) { visit in
                 Marker(
@@ -91,9 +81,10 @@ struct DayMap: View {
                     systemImage: "mappin",
                     coordinate: CLLocationCoordinate2D(latitude: visit.latitude, longitude: visit.longitude)
                 )
+                .tint(Theme.contour)
             }
         }
-        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
+        .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll))
         .mapControls {
             MapUserLocationButton()
             MapCompass()
@@ -114,12 +105,13 @@ private struct DaySummaryCard: View {
             Label {
                 Text(text)
                     .font(.callout)
+                    .foregroundStyle(Theme.ink)
             } icon: {
-                Image(systemName: "apple.intelligence")
+                Image(systemName: "sparkles")
+                    .foregroundStyle(Theme.accent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .cardStyle()
         } else if DaySummaryService.status == .available {
             Button {
                 Task { await generate() }
@@ -127,7 +119,7 @@ private struct DaySummaryCard: View {
                 if isGenerating {
                     ProgressView()
                 } else {
-                    Label("Tagesrückblick erstellen", systemImage: "apple.intelligence")
+                    Label("Tagesrückblick erstellen", systemImage: "sparkles")
                 }
             }
             .buttonStyle(.glass)

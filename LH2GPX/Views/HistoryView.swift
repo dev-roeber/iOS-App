@@ -27,9 +27,11 @@ struct HistoryView: View {
                             }
                         }
                     }
+                    .screenBackground()
                 }
             }
-            .navigationTitle("Verlauf")
+            .background(Theme.background)
+            .navigationTitle("Tage")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -73,16 +75,20 @@ private struct DayRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(day.date.formatted(.dateTime.weekday(.wide).day().month()))
                     .font(.body)
+                    .foregroundStyle(Theme.ink)
                 Text(Formatting.distance(day.distanceMeters))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.display(.subheadline, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.ink2)
             }
             Spacer()
             if let symbol = day.weatherSymbol {
                 Image(systemName: symbol)
-                    .symbolRenderingMode(.multicolor)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(Theme.weather)
             }
         }
+        .listRowBackground(Theme.surface)
     }
 }
 
@@ -127,6 +133,7 @@ private struct RangeExportSheet: View {
             }
             .onChange(of: from) { file = nil }
             .onChange(of: to) { file = nil }
+            .screenBackground()
             .navigationTitle("Zeitraum exportieren")
             .navigationBarTitleDisplayMode(.inline)
         }

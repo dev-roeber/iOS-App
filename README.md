@@ -36,7 +36,9 @@ ci_scripts/             Xcode-Cloud-Skripte
 
 ## Stand
 
-- [x] Gerüst: Projekt, Entitlements, Datenmodell, Tabs Verlauf / Karte / Einstellungen
+- [x] Gerüst: Projekt, Entitlements, Datenmodell
+- [x] Design „Gelände“: Farben (Asset-Katalog, hell/dunkel), `Design/Theme.swift`, Tabs Karte / Tage / Statistik / Mehr. Liquid Glass nur in der Bedienebene
+- [ ] Höhenlinien auf der Karte (Quelle offen)
 - [x] Import Google-Zeitachse (iPhone-Export, Android `Timeline.json`, `Records.json`) und GPX. ZIP wird nicht gelesen.
 - [x] GPX-Export (Tag oder Zeitraum, Aufenthalte als Wegpunkte)
 - [ ] Wetter pro Tag (Grundgerüst vorhanden)

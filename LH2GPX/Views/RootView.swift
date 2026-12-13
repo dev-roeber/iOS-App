@@ -3,16 +3,20 @@ import SwiftUI
 struct RootView: View {
     var body: some View {
         TabView {
-            Tab("Verlauf", systemImage: "calendar") {
-                HistoryView()
-            }
             Tab("Karte", systemImage: "map") {
                 MapOverviewView()
             }
-            Tab("Einstellungen", systemImage: "gearshape") {
+            Tab("Tage", systemImage: "calendar") {
+                HistoryView()
+            }
+            Tab("Statistik", systemImage: "chart.bar") {
+                StatsView()
+            }
+            Tab("Mehr", systemImage: "ellipsis.circle") {
                 SettingsView()
             }
         }
+        .tint(Theme.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
     }
 }

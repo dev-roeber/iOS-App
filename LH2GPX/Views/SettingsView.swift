@@ -25,9 +25,10 @@ struct SettingsView: View {
                 Section("Apple Intelligence") {
                     switch DaySummaryService.status {
                     case .available:
-                        Label("Tagesrückblicke verfügbar", systemImage: "apple.intelligence")
+                        Label("Tagesrückblicke verfügbar", systemImage: "sparkles")
+                            .foregroundStyle(Theme.accent)
                     case .unavailable(let reason):
-                        Label(reason, systemImage: "apple.intelligence")
+                        Label(reason, systemImage: "sparkles")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -56,7 +57,8 @@ struct SettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Einstellungen")
+            .screenBackground()
+            .navigationTitle("Mehr")
             .task {
                 attribution = try? await WeatherService.shared.attribution
             }
