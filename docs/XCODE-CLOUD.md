@@ -21,8 +21,10 @@ Das geht im Web, weil das Xcode-Cloud-Produkt von der 1.x schon existiert. Ist �
 | General | Name „TestFlight“, Projekt `LH2GPX.xcodeproj` (nicht mehr `wrapper/…`) |
 | Environment | Xcode: Latest Release (26.x), macOS: Latest. Umgebungsvariable `LH2GPX_CLOUDKIT_ENV` = `Development` (nur für den ersten Build, siehe 4.) |
 | Start Conditions | Branch Changes, Branch `claude/lh2gpx-v2` (nach dem Merge: `main`) |
-| Actions | Archive, Plattform iOS, Scheme `LH2GPX`, Deployment Preparation „TestFlight (Internal Testing Only)“ |
+| Actions | Archive, Plattform iOS, Scheme `LH2GPXWrapper` (Hilfsschema, siehe unten), Deployment Preparation „TestFlight (Internal Testing Only)“ |
 | Post-Actions | TestFlight Internal Testing → Gruppe aus 3. |
+
+Hinweis Schema: Die Auswahl im Web zeigt nur Schemata aus `main` (noch 1.x). Darum enthält das neue Projekt ein gleichnamiges Schema `LH2GPXWrapper`, das die neue App baut. Nach dem Merge von PR #49 auf `LH2GPX` umstellen und das Hilfsschema löschen.
 
 Den alten 1.x-Workflow deaktivieren oder löschen: Er zeigt auf `wrapper/`, das gibt es nicht mehr.
 
