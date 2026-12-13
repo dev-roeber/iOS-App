@@ -11,13 +11,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Daten") {
-                    Label("Google-Zeitachse importieren", systemImage: "square.and.arrow.down")
-                    Label("GPX importieren", systemImage: "doc.badge.plus")
-                    Label("Als GPX exportieren", systemImage: "square.and.arrow.up")
-                }
-                .foregroundStyle(.secondary)
-                .disabled(true)
+                ImportSection()
 
                 Section {
                     Toggle("iCloud-Sync", isOn: $iCloudSyncEnabled)

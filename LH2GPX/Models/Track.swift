@@ -5,6 +5,7 @@ import SwiftData
 /// Ein Weg. Die Punkte liegen als ein Blob (`PointCodec`) in externem Speicher,
 /// damit der CloudKit-Sync auch bei langen Wegen schnell bleibt.
 @Model
+nonisolated
 final class Track {
     enum Source: String, Codable, CaseIterable {
         case googleTimeline
@@ -34,6 +35,11 @@ final class Track {
 
     var source: Source {
         Source(rawValue: sourceRaw) ?? .recording
+    }
+
+    /// Google-Aktivität: nur Start und Ziel, Distanz von Google.
+    var isGoogleActivity: Bool {
+        source == .googleTimeline && activityType != nil
     }
 
     var points: [TrackPoint] {

@@ -63,13 +63,22 @@ struct DayMap: View {
     let tracks: [Track]
     let visits: [Visit]
 
+    private static let solid = StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
+    private static let dashed = StrokeStyle(lineWidth: 4, lineCap: .round, dash: [6, 8])
+
+    /// Google-Aktivitäten sind nur Luftlinien. Gibt es echte Verläufe, werden nur diese gezeigt.
+    private var visibleTracks: [Track] {
+        let hasRealPaths = tracks.contains { !$0.isGoogleActivity }
+        return hasRealPaths ? tracks.filter { !$0.isGoogleActivity } : tracks
+    }
+
     var body: some View {
         Map {
-            ForEach(tracks) { track in
+            ForEach(visibleTracks) { track in
                 MapPolyline(coordinates: track.points.map {
                     CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
                 })
-                .stroke(.tint, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                .stroke(.tint, style: track.isGoogleActivity ? Self.dashed : Self.solid)
             }
             ForEach(visits) { visit in
                 Marker(

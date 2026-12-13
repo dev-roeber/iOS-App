@@ -3,6 +3,7 @@ import SwiftData
 
 /// Ein Aufenthalt an einem Ort (z. B. aus der Google Timeline).
 @Model
+nonisolated
 final class Visit {
     var name: String?
     var latitude: Double = 0

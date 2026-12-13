@@ -5,6 +5,7 @@ import SwiftData
 /// CloudKit-Regeln: alle Felder mit Default oder optional, keine Unique-Constraints,
 /// Beziehungen optional.
 @Model
+nonisolated
 final class Day {
     /// Beginn des Tages in der lokalen Zeitzone.
     var date: Date = Date.distantPast
@@ -29,7 +30,14 @@ final class Day {
         self.date = Calendar.current.startOfDay(for: date)
     }
 
+    /// Google liefert Aktivitäten mit eigener Distanz und zusätzlich rohe Verläufe,
+    /// die sich zeitlich überschneiden. Gibt es Aktivitäten, zählen nur diese plus
+    /// eigene Aufnahmen und GPX-Wege, sonst alle Wege.
     func recalculateDistance() {
-        distanceMeters = (tracks ?? []).reduce(0) { $0 + $1.distanceMeters }
+        let all = tracks ?? []
+        let hasActivities = all.contains { $0.isGoogleActivity }
+        distanceMeters = all
+            .filter { !hasActivities || $0.isGoogleActivity || $0.source != .googleTimeline }
+            .reduce(0) { $0 + $1.distanceMeters }
     }
 }
