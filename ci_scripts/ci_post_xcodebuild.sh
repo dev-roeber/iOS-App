@@ -11,6 +11,8 @@ fi
 cd "$CI_PRIMARY_REPOSITORY_PATH"
 git fetch --deepen 5 >/dev/null 2>&1 || true
 NOTES=$(git log -5 --pretty=format:"• %s")
+[ "$LH2GPX_CLOUDKIT_ENV" = "Development" ] && NOTES="CloudKit: Development-Build (Mehr → CloudKit-Schema anlegen)
+$NOTES"
 
 mkdir -p TestFlight
 printf '%s\n' "$NOTES" > TestFlight/WhatToTest.de-DE.txt
