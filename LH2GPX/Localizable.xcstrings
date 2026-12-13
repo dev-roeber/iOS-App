@@ -321,6 +321,26 @@
         }
       }
     },
+    "CloudKit-Entwicklung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CloudKit Development"
+          }
+        }
+      }
+    },
+    "CloudKit-Schema anlegen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create CloudKit Schema"
+          }
+        }
+      }
+    },
     "Dauer": {
       "localizations": {
         "en": {
@@ -377,6 +397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Location updates have stopped."
+          }
+        }
+      }
+    },
+    "Dieser Build nutzt die Development-Umgebung. Lege das Schema einmal an und übertrage es dann in der CloudKit Console nach Production.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build uses the Development environment. Create the schema once, then deploy it to Production in the CloudKit Console."
           }
         }
       }
@@ -467,6 +497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bike"
+          }
+        }
+      }
+    },
+    "Fehler: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error: %@"
           }
         }
       }
@@ -737,6 +777,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Places"
+          }
+        }
+      }
+    },
+    "Schema angelegt. Jetzt in der CloudKit Console „Deploy Schema Changes“.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schema created. Now choose “Deploy Schema Changes” in the CloudKit Console."
           }
         }
       }

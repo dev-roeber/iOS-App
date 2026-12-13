@@ -1,6 +1,8 @@
 # LH2GPX 2.0 – iPhone-Test und TestFlight
 
-Voraussetzungen: Mac mit Xcode 26, iPhone mit iOS 26, gleiche Apple-ID wie im Team XAGR3K7XDJ.
+Ohne Mac: App über TestFlight installieren (siehe XCODE-CLOUD.md) und direkt mit der Testliste in Abschnitt 2 starten.
+
+Mit Mac: Xcode 26, iPhone mit iOS 26, gleiche Apple-ID wie im Team XAGR3K7XDJ.
 Apple Intelligence (Tagesrückblick, Frage-Suche) braucht ein iPhone 15 Pro oder neuer mit eingeschaltetem Apple Intelligence.
 
 ## 1. Auf dem iPhone starten
@@ -34,33 +36,15 @@ Apple Intelligence (Tagesrückblick, Frage-Suche) braucht ein iPhone 15 Pro oder
 
 Fehler bitte mit Nummer, Screenshot und ggf. Xcode-Konsole melden.
 
-## 3. CloudKit-Schema nach Production (vor TestFlight, Pflicht)
+## 3. TestFlight über Xcode Cloud (ohne Mac)
 
-TestFlight- und App-Store-Builds nutzen die Production-Umgebung. Dort existiert das Schema erst nach dem Deploy, sonst synchronisiert nichts.
+Workflow, TestFlight-Gruppe und CloudKit-Schema-Deploy: siehe [XCODE-CLOUD.md](XCODE-CLOUD.md).
 
-1. Die App mindestens einmal aus Xcode (Debug) auf dem iPhone starten, iCloud-Sync an, ein paar Daten importieren. Dabei legt SwiftData das Schema in Development an.
-2. https://icloud.developer.apple.com → CloudKit Database → Container `iCloud.de.roeber.LH2GPXWrapper`.
-3. Development: unter Record Types sollten `CD_Day`, `CD_Track`, `CD_Visit` stehen.
-4. „Deploy Schema Changes…“ → prüfen → Deploy.
+## 4. Lokal auf dem Mac (optional)
 
-Wichtig: In Production lassen sich Felder später nur hinzufügen, nicht löschen oder umbenennen. Modelländerungen also nur additiv.
+Wie in Abschnitt 1; Archivieren über Product → Archive → Distribute App → App Store Connect.
 
-## 4. Xcode Cloud auf das neue Projekt umstellen
-
-1. App Store Connect → Apps → LH2GPX → Xcode Cloud. Falls GitHub getrennt ist: in Xcode unter Report Navigator → Cloud bzw. „Manage Repositories“ neu verbinden (Repo `dev-roeber/iOS-App`).
-2. In Xcode: Report Navigator (⌘9) → Cloud → Workflow → „Edit Workflow…“.
-3. General: Projekt `LH2GPX.xcodeproj`, Scheme `LH2GPX`. Lässt sich das Projekt nicht ändern, neuen Workflow anlegen und den alten löschen.
-4. Start Conditions: Branch `main` (nach dem Merge) oder vorerst `claude/lh2gpx-v2`.
-5. Actions: Archive – iOS, Distribution „TestFlight (Internal Testing Only)“ oder „App Store Connect“.
-6. Post-Actions: TestFlight Internal Testing, Gruppe wählen.
-
-`ci_scripts/ci_pre_xcodebuild.sh` setzt die Build-Nummer aus der Xcode-Cloud-Nummer. Sie muss höher sein als die letzte hochgeladene 1.x-Build-Nummer; falls Upload wegen Nummer scheitert, in App Store Connect die höchste Nummer nachsehen und `CURRENT_PROJECT_VERSION` im Projekt anheben.
-
-## 5. Manuell ohne Xcode Cloud
-
-Xcode → Product → Archive → Distribute App → App Store Connect → Upload. Xcode signiert dabei automatisch mit `aps-environment = production`.
-
-## 6. Vor dem App-Store-Release
+## 5. Vor dem App-Store-Release
 
 - App-Datenschutz in App Store Connect: Standort (genau), verknüpft mit Nutzer: nein, Tracking: nein. Daten liegen nur auf dem Gerät und im privaten iCloud.
 - Screenshots neu (6,9" und 6,5"), Beschreibung de/en.

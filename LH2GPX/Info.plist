@@ -8,6 +8,9 @@
 		<string>location</string>
 		<string>remote-notification</string>
 	</array>
+	<!-- CloudKit-Umgebung des Builds, damit die App die Schema-Einrichtung nur in Development anbietet. -->
+	<key>LH2GPXCloudKitEnvironment</key>
+	<string>$(CLOUDKIT_ENVIRONMENT)</string>
 	<!-- GPX ist kein Systemtyp: Deklaration für Import-Filter und Export. -->
 	<key>UTImportedTypeDeclarations</key>
 	<array>
