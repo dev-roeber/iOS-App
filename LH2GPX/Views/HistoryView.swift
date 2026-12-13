@@ -112,16 +112,20 @@ struct HistoryView: View {
         var scope = ""
         if let interval = interpretation.interval {
             let last = interval.end.addingTimeInterval(-1)
-            scope = "\(interval.start.formatted(date: .abbreviated, time: .omitted)) bis \(last.formatted(date: .abbreviated, time: .omitted))"
+            let from = interval.start.formatted(date: .abbreviated, time: .omitted)
+            let to = last.formatted(date: .abbreviated, time: .omitted)
+            scope = String(localized: "\(from) bis \(to)")
         }
         if let place = interpretation.place {
-            scope += scope.isEmpty ? "„\(place)“" : ", „\(place)“"
+            let quoted = String(localized: "„\(place)“")
+            scope += scope.isEmpty ? quoted : ", " + quoted
         }
         guard !days.isEmpty else {
-            return usedAI ? "Für \(scope) habe ich nichts gefunden." : "Keine Tage mit „\(interpretation.place ?? "")“ gefunden."
+            let place = interpretation.place ?? ""
+            return usedAI ? String(localized: "Für \(scope) habe ich nichts gefunden.") : String(localized: "Keine Tage mit „\(place)“ gefunden.")
         }
         let distance = Formatting.distance(days.reduce(0) { $0 + $1.distanceMeters })
-        return "\(scope): \(days.count) Tage mit Daten, zusammen \(distance)."
+        return String(localized: "\(scope): \(days.count) Tage mit Daten, zusammen \(distance).")
     }
 
     private var months: [MonthGroup] {

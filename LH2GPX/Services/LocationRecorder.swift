@@ -42,12 +42,12 @@ final class LocationRecorder {
                 for try await update in CLLocationUpdate.liveUpdates(.fitness) {
                     guard let self, self.isRecording else { return }
                     if update.authorizationDenied || update.authorizationDeniedGlobally {
-                        self.message = "Kein Zugriff auf den Standort. Erlaube ihn in den Einstellungen unter Datenschutz → Ortungsdienste."
+                        self.message = String(localized: "Kein Zugriff auf den Standort. Erlaube ihn in den Einstellungen unter Datenschutz → Ortungsdienste.")
                     }
                     if let location = update.location { self.add(location) }
                 }
             } catch {
-                self?.message = "Die Standortabfrage wurde beendet."
+                self?.message = String(localized: "Die Standortabfrage wurde beendet.")
             }
         }
     }
@@ -118,8 +118,8 @@ final class LocationRecorder {
               let data = try? Data(contentsOf: Self.draftURL),
               let points = try? PointCodec.decode(data) else { return }
         let start = UserDefaults.standard.object(forKey: Self.draftStartKey) as? Date ?? points.first?.timestamp ?? .now
-        if Self.save(points: points, start: start, name: "Wiederhergestellte Aufnahme", in: context) != nil {
-            message = "Eine unterbrochene Aufnahme wurde gespeichert."
+        if Self.save(points: points, start: start, name: String(localized: "Wiederhergestellte Aufnahme"), in: context) != nil {
+            message = String(localized: "Eine unterbrochene Aufnahme wurde gespeichert.")
         }
         Self.clearDraft()
     }
@@ -133,7 +133,8 @@ final class LocationRecorder {
             context.insert(day)
             return day
         }()
-        let title = name ?? "Aufnahme \(start.formatted(date: .omitted, time: .shortened))"
+        let time = start.formatted(date: .omitted, time: .shortened)
+        let title = name ?? String(localized: "Aufnahme \(time)")
         let track = Track(name: title, source: .recording, points: points)
         context.insert(track)
         track.day = day

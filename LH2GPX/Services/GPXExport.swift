@@ -44,6 +44,7 @@ enum GPXExport {
         guard let first = dates.first, let last = dates.last else { return "LH2GPX.gpx" }
         let format = Date.ISO8601FormatStyle().year().month().day()
         if first == last { return "LH2GPX \(first.formatted(format)).gpx" }
-        return "LH2GPX \(first.formatted(format)) bis \(last.formatted(format)).gpx"
+        let from = first.formatted(format), to = last.formatted(format)
+        return String(localized: "LH2GPX \(from) bis \(to).gpx")
     }
 }

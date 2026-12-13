@@ -56,7 +56,7 @@ actor ImportService {
                 summary.tracks += 1
 
             case .path(let path):
-                let track = Track(name: "Aufgezeichneter Verlauf", source: .googleTimeline, points: path.points)
+                let track = Track(name: String(localized: "Aufgezeichneter Verlauf"), source: .googleTimeline, points: path.points)
                 modelContext.insert(track)
                 track.day = googleDay(for: path.start)
                 summary.tracks += 1
@@ -152,8 +152,8 @@ actor ImportService {
 
     private static func visitName(for semanticType: String?) -> String? {
         switch semanticType?.uppercased() {
-        case "HOME", "INFERRED_HOME": "Zuhause"
-        case "WORK", "INFERRED_WORK": "Arbeit"
+        case "HOME", "INFERRED_HOME": String(localized: "Zuhause")
+        case "WORK", "INFERRED_WORK": String(localized: "Arbeit")
         default: nil
         }
     }

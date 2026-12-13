@@ -115,7 +115,7 @@ private struct DaySummaryCard: View {
             try await DaySummaryService.summarize(day)
             errorText = nil
         } catch {
-            errorText = "Der Rückblick konnte nicht erstellt werden."
+            errorText = String(localized: "Der Rückblick konnte nicht erstellt werden.")
         }
     }
 }

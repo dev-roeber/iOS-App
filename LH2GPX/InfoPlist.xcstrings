@@ -1,0 +1,40 @@
+{
+  "sourceLanguage": "de",
+  "strings": {
+    "NSLocationAlwaysAndWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LH2GPX nutzt deinen Standort, um eine von dir gestartete Aufnahme auch im Hintergrund fortzusetzen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LH2GPX uses your location to continue a recording you started, even in the background."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LH2GPX zeigt deinen Standort auf der Karte und zeichnet Wege auf, die du selbst startest."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LH2GPX shows your location on the map and records routes that you start yourself."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

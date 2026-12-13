@@ -41,12 +41,12 @@ struct RecordControl: View {
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
-            .accessibilityLabel(recorder.isRecording ? "Aufnahme beenden" : "Aufnahme starten")
+            .accessibilityLabel(recorder.isRecording ? Text("Aufnahme beenden") : Text("Aufnahme starten"))
         }
         .confirmationDialog("Aufnahme beenden?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Beenden und speichern") {
                 if recorder.stop(in: context) == nil {
-                    recorder.message = "Zu wenige Punkte – die Aufnahme wurde nicht gespeichert."
+                    recorder.message = String(localized: "Zu wenige Punkte – die Aufnahme wurde nicht gespeichert.")
                 }
             }
             Button("Weiter aufnehmen", role: .cancel) {}

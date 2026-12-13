@@ -14,13 +14,13 @@ enum DaySummaryService {
         case .available:
             return .available
         case .unavailable(.appleIntelligenceNotEnabled):
-            return .unavailable("Apple Intelligence ist in den Einstellungen ausgeschaltet.")
+            return .unavailable(String(localized: "Apple Intelligence ist in den Einstellungen ausgeschaltet."))
         case .unavailable(.modelNotReady):
-            return .unavailable("Apple Intelligence wird noch vorbereitet. Versuche es später erneut.")
+            return .unavailable(String(localized: "Apple Intelligence wird noch vorbereitet. Versuche es später erneut."))
         case .unavailable(.deviceNotEligible):
-            return .unavailable("Dieses Gerät unterstützt Apple Intelligence nicht.")
+            return .unavailable(String(localized: "Dieses Gerät unterstützt Apple Intelligence nicht."))
         @unknown default:
-            return .unavailable("Apple Intelligence ist gerade nicht verfügbar.")
+            return .unavailable(String(localized: "Apple Intelligence ist gerade nicht verfügbar."))
         }
     }
 
@@ -29,10 +29,15 @@ enum DaySummaryService {
         let session = LanguageModelSession(instructions: """
             Du schreibst kurze, freundliche Tagesrückblicke auf Deutsch für ein persönliches \
             Bewegungstagebuch. Höchstens drei Sätze. Erfinde keine Orte oder Zahlen, \
-            nutze nur die gegebenen Fakten.
+            nutze nur die gegebenen Fakten. \(answerLanguageHint)
             """)
         let response = try await session.respond(to: facts(for: day))
         day.aiSummary = response.content
+    }
+
+    /// Antwortsprache passend zur Gerätesprache.
+    static var answerLanguageHint: String {
+        Locale.current.language.languageCode == .german ? "Antworte auf Deutsch." : "Antworte auf Englisch (write in English)."
     }
 
     static func facts(for day: Day) -> String {

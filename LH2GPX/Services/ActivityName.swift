@@ -4,16 +4,16 @@ import Foundation
 nonisolated enum ActivityName {
     static func display(for type: String?) -> String {
         switch normalized(type) {
-        case "walking", "on_foot": "Zu Fuß"
-        case "running": "Laufen"
-        case "cycling", "on_bicycle": "Fahrrad"
-        case "in_passenger_vehicle", "in_vehicle", "driving", "in_car", "motorcycling": "Auto"
-        case "in_bus": "Bus"
-        case "in_subway", "in_tram": "U-Bahn / Tram"
-        case "in_train": "Zug"
-        case "flying": "Flug"
-        case "in_ferry", "sailing": "Schiff"
-        default: "Unterwegs"
+        case "walking", "on_foot": String(localized: "Zu Fuß")
+        case "running": String(localized: "Laufen")
+        case "cycling", "on_bicycle": String(localized: "Fahrrad")
+        case "in_passenger_vehicle", "in_vehicle", "driving", "in_car", "motorcycling": String(localized: "Auto")
+        case "in_bus": String(localized: "Bus")
+        case "in_subway", "in_tram": String(localized: "U-Bahn / Tram")
+        case "in_train": String(localized: "Zug")
+        case "flying": String(localized: "Flug")
+        case "in_ferry", "sailing": String(localized: "Schiff")
+        default: String(localized: "Unterwegs")
         }
     }
 

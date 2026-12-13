@@ -17,7 +17,7 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("iCloud-Sync", isOn: $iCloudSyncEnabled)
-                    LabeledContent("iCloud-Konto", value: iCloudAvailable ? "Angemeldet" : "Nicht angemeldet")
+                    LabeledContent("iCloud-Konto", value: iCloudAvailable ? String(localized: "Angemeldet") : String(localized: "Nicht angemeldet"))
                 } header: {
                     Text("iCloud")
                 } footer: {

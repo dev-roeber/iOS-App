@@ -76,9 +76,9 @@ struct ImportSection: View {
                 let summary = try await Task.detached(priority: .userInitiated) {
                     try await work(ImportService(modelContainer: container))
                 }.value
-                resultMessage = "\(summary.days) Tage, \(summary.tracks) Wege und \(summary.visits) Orte importiert."
+                resultMessage = String(localized: "\(summary.days) Tage, \(summary.tracks) Wege und \(summary.visits) Orte importiert.")
             } catch {
-                resultMessage = "Die Datei konnte nicht gelesen werden. Ist es ein Export der Google-Zeitachse oder eine GPX-Datei?"
+                resultMessage = String(localized: "Die Datei konnte nicht gelesen werden. Ist es ein Export der Google-Zeitachse oder eine GPX-Datei?")
             }
             isImporting = false
         }
