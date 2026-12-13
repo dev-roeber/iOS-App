@@ -241,8 +241,6 @@ enum DataEntities {
 
 @MainActor
 enum SpotlightService {
-    private static let index = CSSearchableIndex(name: "LH2GPX")
-
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: AppSettings.spotlightKey) as? Bool ?? true
     }
@@ -252,11 +250,18 @@ enum SpotlightService {
         guard isEnabled else { return }
         let days = DataEntities.fetchDays(limit: dayLimit).map(DataEntities.entity(for:))
         let places = Array(DataEntities.places().prefix(300))
+        await index(days: days, places: places)
+    }
+
+    /// Der Index wird pro Aufruf außerhalb des Main Actors erzeugt (CSSearchableIndex ist nicht Sendable).
+    private nonisolated static func index(days: [DayEntity], places: [PlaceEntity]) async {
+        let index = CSSearchableIndex(name: "LH2GPX")
         try? await index.indexAppEntities(days)
         try? await index.indexAppEntities(places)
     }
 
-    static func removeAll() async {
+    nonisolated static func removeAll() async {
+        let index = CSSearchableIndex(name: "LH2GPX")
         try? await index.deleteAllSearchableItems()
     }
 }

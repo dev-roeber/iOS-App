@@ -57,7 +57,7 @@ enum TitleService {
     }
 
     /// Platzhalternamen aus Import und Aufnahme, die ein besserer Titel ersetzen darf.
-    static func isPlaceholder(_ name: String) -> Bool {
+    nonisolated static func isPlaceholder(_ name: String) -> Bool {
         let placeholders = [
             String(localized: "Aufgezeichneter Verlauf"),
             String(localized: "Wiederhergestellte Aufnahme"),
