@@ -4,7 +4,7 @@ import SwiftData
 /// Baut den SwiftData-Container. Mit aktivem Sync landen alle Daten
 /// automatisch im privaten CloudKit-Container des Nutzers.
 enum DataStore {
-    static let cloudKitContainerID = "iCloud.de.roeber.LH2GPXWrapper"
+    nonisolated static let cloudKitContainerID = "iCloud.de.roeber.LH2GPXWrapper"
     static let schema = Schema([Day.self, Track.self, Visit.self])
 
     static func makeContainer(syncEnabled: Bool) -> ModelContainer {
