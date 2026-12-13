@@ -11,12 +11,32 @@
         }
       }
     },
+    "%@: %@ an %lld Tagen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@ over %3$lld days."
+          }
+        }
+      }
+    },
     "%@: %lld Tage mit Daten, zusammen %@.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "%1$@: %2$lld days with data, %3$@ in total."
+          }
+        }
+      }
+    },
+    "%lld Tage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld days"
           }
         }
       }
@@ -37,6 +57,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "1. Open Google Maps and tap your profile picture."
+          }
+        }
+      }
+    },
+    "10 Tage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 Days"
           }
         }
       }
@@ -71,12 +101,42 @@
         }
       }
     },
+    "Abstieg": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descent"
+          }
+        }
+      }
+    },
+    "Aktuelle Serie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current Streak"
+          }
+        }
+      }
+    },
     "Alle Daten löschen": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Delete All Data"
+          }
+        }
+      }
+    },
+    "Alle Jahre": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Years"
           }
         }
       }
@@ -131,12 +191,32 @@
         }
       }
     },
+    "Anstieg": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ascent"
+          }
+        }
+      }
+    },
     "Antwort": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Answer"
+          }
+        }
+      }
+    },
+    "Anzeige": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display"
           }
         }
       }
@@ -201,12 +281,32 @@
         }
       }
     },
+    "Apple Weather – Datenquellen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Weather – data sources"
+          }
+        }
+      }
+    },
     "Arbeit": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Work"
+          }
+        }
+      }
+    },
+    "Art": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type"
           }
         }
       }
@@ -261,6 +361,26 @@
         }
       }
     },
+    "Aufnahme gespeichert: %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording saved: %@."
+          }
+        }
+      }
+    },
+    "Aufnahme gestartet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording started."
+          }
+        }
+      }
+    },
     "Aufnahme starten": {
       "localizations": {
         "en": {
@@ -277,6 +397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Car"
+          }
+        }
+      }
+    },
+    "Bahn, Schiff, sonstige": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Train, boat, other"
           }
         }
       }
@@ -301,12 +431,32 @@
         }
       }
     },
+    "Beendet die laufende Aufnahme und speichert den Weg.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stops the current recording and saves the route."
+          }
+        }
+      }
+    },
     "Beispieldaten anlegen": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Create Sample Data"
+          }
+        }
+      }
+    },
+    "Bewölkung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud Cover"
           }
         }
       }
@@ -327,6 +477,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bus"
+          }
+        }
+      }
+    },
+    "Böen %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gusts %@"
+          }
+        }
+      }
+    },
+    "Böen bis %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gusts up to %@"
           }
         }
       }
@@ -381,6 +551,26 @@
         }
       }
     },
+    "Die Art hilft dem iPhone, Positionen passend zu glätten. Ein größerer Punktabstand spart Speicher bei langen Strecken. Gilt ab der nächsten Aufnahme.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The type helps iPhone smooth positions appropriately. A larger point spacing saves storage on long routes. Applies from the next recording."
+          }
+        }
+      }
+    },
+    "Die Aufnahme läuft bereits.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording is already running."
+          }
+        }
+      }
+    },
     "Die Datei konnte nicht gelesen werden. Ist es ein Export der Google-Zeitachse oder eine GPX-Datei?": {
       "localizations": {
         "en": {
@@ -411,6 +601,26 @@
         }
       }
     },
+    "Diese Woche": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Week"
+          }
+        }
+      }
+    },
+    "Diesen Monat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Month"
+          }
+        }
+      }
+    },
     "Dieser Build nutzt die Development-Umgebung. Lege das Schema einmal an und übertrage es dann in der CloudKit Console nach Production.": {
       "localizations": {
         "en": {
@@ -431,6 +641,26 @@
         }
       }
     },
+    "Dieses Jahr": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Year"
+          }
+        }
+      }
+    },
+    "Eigene Aufnahmen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Own Recordings"
+          }
+        }
+      }
+    },
     "Ein erneuter Import der Zeitachse ersetzt die Google-Daten der betroffenen Tage. Eigene Aufnahmen bleiben erhalten.": {
       "localizations": {
         "en": {
@@ -447,6 +677,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "An interrupted recording was saved."
+          }
+        }
+      }
+    },
+    "Einheiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Units"
           }
         }
       }
@@ -491,6 +731,16 @@
         }
       }
     },
+    "Es läuft keine Aufnahme.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recording is running."
+          }
+        }
+      }
+    },
     "Exportieren": {
       "localizations": {
         "en": {
@@ -521,12 +771,42 @@
         }
       }
     },
+    "Fein (5 m)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fine (5 m)"
+          }
+        }
+      }
+    },
     "Flug": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Flight"
+          }
+        }
+      }
+    },
+    "Flugzeug": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Airplane"
+          }
+        }
+      }
+    },
+    "Fortbewegung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting Around"
           }
         }
       }
@@ -581,12 +861,82 @@
         }
       }
     },
+    "GPX-Import": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPX Import"
+          }
+        }
+      }
+    },
+    "Gelände": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terrain"
+          }
+        }
+      }
+    },
     "Google-Zeitachse importieren": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Import Google Timeline"
+          }
+        }
+      }
+    },
+    "H: %@  T: %@  · gefühlt %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "H: %1$@  L: %2$@  · feels like %3$@"
+          }
+        }
+      }
+    },
+    "Heute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        }
+      }
+    },
+    "Hybrid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hybrid"
+          }
+        }
+      }
+    },
+    "Häufigste Orte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top Places"
+          }
+        }
+      }
+    },
+    "Höhe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elevation"
           }
         }
       }
@@ -607,6 +957,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Contour Lines on Map"
+          }
+        }
+      }
+    },
+    "Höhenprofil": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elevation Profile"
+          }
+        }
+      }
+    },
+    "Imperial (mi, °F)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imperial (mi, °F)"
           }
         }
       }
@@ -651,6 +1021,16 @@
         }
       }
     },
+    "In diesem Zeitraum gibt es keine Daten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no data for this period."
+          }
+        }
+      }
+    },
     "Info": {
       "localizations": {
         "en": {
@@ -671,12 +1051,62 @@
         }
       }
     },
+    "Karte vergrößern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlarge Map"
+          }
+        }
+      }
+    },
+    "Karte verkleinern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shrink Map"
+          }
+        }
+      }
+    },
+    "Kartenstil": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map Style"
+          }
+        }
+      }
+    },
+    "Kein Ort für das Wetter bekannt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No location known for weather."
+          }
+        }
+      }
+    },
     "Kein Zugriff auf den Standort. Erlaube ihn in den Einstellungen unter Datenschutz → Ortungsdienste.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "No access to your location. Allow it in Settings under Privacy → Location Services."
+          }
+        }
+      }
+    },
+    "Keine Daten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No data."
           }
         }
       }
@@ -711,12 +1141,92 @@
         }
       }
     },
+    "Letzte 12 Monate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 12 Months"
+          }
+        }
+      }
+    },
+    "Letzte 30 Tage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 30 Days"
+          }
+        }
+      }
+    },
+    "Letzte 7 Tage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 7 Days"
+          }
+        }
+      }
+    },
+    "Luftdruck": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressure"
+          }
+        }
+      }
+    },
+    "Luftfeuchte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Humidity"
+          }
+        }
+      }
+    },
+    "Längste Serie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longest Streak"
+          }
+        }
+      }
+    },
     "Längster Tag": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Longest Day"
+          }
+        }
+      }
+    },
+    "Längster Weg": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longest Route"
+          }
+        }
+      }
+    },
+    "Max. Tempo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top Speed"
           }
         }
       }
@@ -731,6 +1241,16 @@
         }
       }
     },
+    "Metrisch (km, °C)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metric (km, °C)"
+          }
+        }
+      }
+    },
     "Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht.": {
       "localizations": {
         "en": {
@@ -741,12 +1261,52 @@
         }
       }
     },
+    "Monat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Month"
+          }
+        }
+      }
+    },
+    "Mond": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moon"
+          }
+        }
+      }
+    },
+    "Neu erstellen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Again"
+          }
+        }
+      }
+    },
     "Nicht angemeldet": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Not signed in"
+          }
+        }
+      }
+    },
+    "Niederschlag": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precipitation"
           }
         }
       }
@@ -771,6 +1331,26 @@
         }
       }
     },
+    "Normal (10 m)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal (10 m)"
+          }
+        }
+      }
+    },
+    "Nächste 24 Stunden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next 24 Hours"
+          }
+        }
+      }
+    },
     "OK": {
       "localizations": {
         "en": {
@@ -787,6 +1367,126 @@
           "stringUnit": {
             "state": "translated",
             "value": "Places"
+          }
+        }
+      }
+    },
+    "Profil": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile"
+          }
+        }
+      }
+    },
+    "Punktabstand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Point Spacing"
+          }
+        }
+      }
+    },
+    "Regen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rain"
+          }
+        }
+      }
+    },
+    "Regen heute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rain Today"
+          }
+        }
+      }
+    },
+    "Regen in der nächsten Stunde": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rain in the Next Hour"
+          }
+        }
+      }
+    },
+    "Regenwahrscheinlichkeit pro Stunde": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chance of rain per hour"
+          }
+        }
+      }
+    },
+    "Rekorde": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Records"
+          }
+        }
+      }
+    },
+    "Rückblick": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review"
+          }
+        }
+      }
+    },
+    "Rückblick erstellen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Review"
+          }
+        }
+      }
+    },
+    "Sag zum Beispiel „Starte eine Aufnahme mit LH2GPX“ oder „Wie weit war ich unterwegs mit LH2GPX“.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For example, say “Start a recording with LH2GPX” or “How far did I travel with LH2GPX”."
+          }
+        }
+      }
+    },
+    "Sagt, wie weit du in einem Zeitraum unterwegs warst.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tells you how far you travelled in a period."
+          }
+        }
+      }
+    },
+    "Satellit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satellite"
           }
         }
       }
@@ -821,12 +1521,82 @@
         }
       }
     },
+    "Sicht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visibility"
+          }
+        }
+      }
+    },
+    "Siri und Kurzbefehle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siri & Shortcuts"
+          }
+        }
+      }
+    },
     "So exportierst du deine Zeitachse": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "How to Export Your Timeline"
+          }
+        }
+      }
+    },
+    "Sonne": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sun"
+          }
+        }
+      }
+    },
+    "Sonnenaufgang": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunrise"
+          }
+        }
+      }
+    },
+    "Sonnenuntergang": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunset"
+          }
+        }
+      }
+    },
+    "Sparsam (25 m)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Economical (25 m)"
+          }
+        }
+      }
+    },
+    "Startet in LH2GPX die Aufnahme eines Weges.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts recording a route in LH2GPX."
           }
         }
       }
@@ -851,6 +1621,16 @@
         }
       }
     },
+    "Strecke abfragen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Distance"
+          }
+        }
+      }
+    },
     "Strecke dieses Jahr": {
       "localizations": {
         "en": {
@@ -867,6 +1647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Total Distance"
+          }
+        }
+      }
+    },
+    "Tag": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day"
           }
         }
       }
@@ -901,6 +1691,16 @@
         }
       }
     },
+    "Tages- und Zeitraum-Rückblicke, Fragesuche verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day and period reviews, question search available"
+          }
+        }
+      }
+    },
     "Tagesrückblick erstellen": {
       "localizations": {
         "en": {
@@ -921,6 +1721,46 @@
         }
       }
     },
+    "Taupunkt %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dew point %@"
+          }
+        }
+      }
+    },
+    "Temperatur": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temperature"
+          }
+        }
+      }
+    },
+    "Tempo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed"
+          }
+        }
+      }
+    },
+    "Tempoprofil": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed Profile"
+          }
+        }
+      }
+    },
     "U-Bahn / Tram": {
       "localizations": {
         "en": {
@@ -931,12 +1771,42 @@
         }
       }
     },
+    "UV-Index": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UV Index"
+          }
+        }
+      }
+    },
+    "Unbekannter Ort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown Place"
+          }
+        }
+      }
+    },
     "Unterwegs": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "On the Move"
+          }
+        }
+      }
+    },
+    "Unterwegs mit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Travelling by"
           }
         }
       }
@@ -961,6 +1831,16 @@
         }
       }
     },
+    "Wahrscheinlichkeit %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chance %@"
+          }
+        }
+      }
+    },
     "Wege": {
       "localizations": {
         "en": {
@@ -981,6 +1861,86 @@
         }
       }
     },
+    "Wetter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather"
+          }
+        }
+      }
+    },
+    "Wetter auf der Karte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather on Map"
+          }
+        }
+      }
+    },
+    "Wetter kommt von Apple Weather. Vergangene Tage werden einmal geladen und auf dem iPhone gespeichert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather comes from Apple Weather. Past days are loaded once and stored on your iPhone."
+          }
+        }
+      }
+    },
+    "Wetter laden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load Weather"
+          }
+        }
+      }
+    },
+    "Wetter nicht verfügbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather unavailable."
+          }
+        }
+      }
+    },
+    "Wetter-Cache geleert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather Cache Cleared"
+          }
+        }
+      }
+    },
+    "Wetter-Cache leeren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Weather Cache"
+          }
+        }
+      }
+    },
+    "Wie System": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Default"
+          }
+        }
+      }
+    },
     "Wiederhergestellte Aufnahme": {
       "localizations": {
         "en": {
@@ -991,12 +1951,52 @@
         }
       }
     },
+    "Wind": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wind"
+          }
+        }
+      }
+    },
+    "Zeit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time"
+          }
+        }
+      }
+    },
     "Zeitachse exportieren": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Export Timeline"
+          }
+        }
+      }
+    },
+    "Zeitleiste": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timeline"
+          }
+        }
+      }
+    },
+    "Zeitraum": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Period"
           }
         }
       }
@@ -1017,6 +2017,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Walking"
+          }
+        }
+      }
+    },
+    "Zu Fuß, Laufen, Rad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walking, running, cycling"
           }
         }
       }
@@ -1047,6 +2057,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Home"
+          }
+        }
+      }
+    },
+    "Zurückgelegte Strecke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance Travelled"
+          }
+        }
+      }
+    },
+    "gefühlt %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "feels like %@"
           }
         }
       }
@@ -1097,6 +2127,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Older Google Takeout Export"
+          }
+        }
+      }
+    },
+    "Ø Strecke je Wochentag": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avg. Distance per Weekday"
+          }
+        }
+      }
+    },
+    "Ø pro Tag": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avg. per Day"
           }
         }
       }
