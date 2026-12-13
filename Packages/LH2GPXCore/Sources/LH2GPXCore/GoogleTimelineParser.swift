@@ -276,19 +276,18 @@ struct RecordsCollector {
 }
 
 enum DateParsing {
-    nonisolated(unsafe) private static let withFraction: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-
-    nonisolated(unsafe) private static let plain: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
+    // Format-Styles sind Werttypen und threadsicher, anders als ISO8601DateFormatter.
+    // Google schreibt Offsets mit Doppelpunkt (+02:00), andere Quellen manchmal ohne.
+    private static let styles: [Date.ISO8601FormatStyle] = [true, false].flatMap { fraction in
+        [Date.ISO8601FormatStyle.TimeZoneSeparator.colon, .omitted].map { separator in
+            Date.ISO8601FormatStyle(timeZoneSeparator: separator, includingFractionalSeconds: fraction)
+        }
+    }
 
     static func iso8601(_ text: String) -> Date? {
-        withFraction.date(from: text) ?? plain.date(from: text)
+        for style in styles {
+            if let date = try? style.parse(text) { return date }
+        }
+        return nil
     }
 }

@@ -92,6 +92,15 @@ struct GoogleTimelineParserTests {
         }
     }
 
+    @Test func parsesDateFormats() {
+        let expected = Date(timeIntervalSince1970: 1_714_543_200) // 2024-05-01T06:00:00Z
+        #expect(DateParsing.iso8601("2024-05-01T08:00:00.000+02:00") == expected)
+        #expect(DateParsing.iso8601("2024-05-01T08:00:00+02:00") == expected)
+        #expect(DateParsing.iso8601("2024-05-01T06:00:00Z") == expected)
+        #expect(DateParsing.iso8601("2024-05-01T06:00:00.250Z") == expected.addingTimeInterval(0.25))
+        #expect(DateParsing.iso8601("kein Datum") == nil)
+    }
+
     @Test func parsesCoordinateFormats() {
         #expect(GoogleTimelineParser.coordinate(from: "geo:52.5,13.4,34") == TrackPoint(latitude: 52.5, longitude: 13.4))
         #expect(GoogleTimelineParser.coordinate(from: "52.5°, 13.4°") == TrackPoint(latitude: 52.5, longitude: 13.4))
