@@ -5,6 +5,9 @@ import SwiftUI
 struct HistoryView: View {
     @Query(sort: \Day.date, order: .reverse) private var days: [Day]
     @State private var showingExport = false
+    @State private var question = ""
+    @State private var answer: QuestionAnswer?
+    @State private var isAsking = false
 
     var body: some View {
         NavigationStack {
@@ -17,7 +20,31 @@ struct HistoryView: View {
                     )
                 } else {
                     List {
-                        ForEach(months) { month in
+                        if isAsking {
+                            HStack(spacing: Theme.Spacing.s) {
+                                ProgressView()
+                                Text("Apple Intelligence denkt nach …")
+                                    .foregroundStyle(Theme.ink2)
+                            }
+                        } else if let answer {
+                            Section {
+                                Label {
+                                    Text(answer.summary)
+                                        .foregroundStyle(Theme.ink)
+                                } icon: {
+                                    Image(systemName: "sparkles")
+                                        .foregroundStyle(Theme.accent)
+                                }
+                                ForEach(answer.days) { day in
+                                    NavigationLink(value: day) {
+                                        DayRow(day: day)
+                                    }
+                                }
+                            } header: {
+                                Text("Antwort")
+                            }
+                        }
+                        ForEach(answer == nil ? months : []) { month in
                             Section(month.start.formatted(.dateTime.month(.wide).year())) {
                                 ForEach(month.days) { day in
                                     NavigationLink(value: day) {
@@ -32,6 +59,13 @@ struct HistoryView: View {
             }
             .background(Theme.background)
             .navigationTitle("Tage")
+            .searchable(text: $question, prompt: Text("Frag: Wo war ich im Mai?"))
+            .onSubmit(of: .search) {
+                Task { await ask() }
+            }
+            .onChange(of: question) {
+                if question.isEmpty { answer = nil }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -52,6 +86,39 @@ struct HistoryView: View {
         }
     }
 
+    private func ask() async {
+        let text = question.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        isAsking = true
+        defer { isAsking = false }
+
+        var interpretation = QuestionService.Interpretation(interval: nil, place: text)
+        var usedAI = false
+        if DaySummaryService.status == .available,
+           let result = try? await QuestionService.interpret(text) {
+            interpretation = result
+            usedAI = true
+        }
+        let found = QuestionService.matchingDays(days, interpretation: interpretation)
+        answer = QuestionAnswer(days: found, summary: Self.summary(for: found, interpretation: interpretation, usedAI: usedAI))
+    }
+
+    private static func summary(for days: [Day], interpretation: QuestionService.Interpretation, usedAI: Bool) -> String {
+        var scope = ""
+        if let interval = interpretation.interval {
+            let last = interval.end.addingTimeInterval(-1)
+            scope = "\(interval.start.formatted(date: .abbreviated, time: .omitted)) bis \(last.formatted(date: .abbreviated, time: .omitted))"
+        }
+        if let place = interpretation.place {
+            scope += scope.isEmpty ? "„\(place)“" : ", „\(place)“"
+        }
+        guard !days.isEmpty else {
+            return usedAI ? "Für \(scope) habe ich nichts gefunden." : "Keine Tage mit „\(interpretation.place ?? "")“ gefunden."
+        }
+        let distance = Formatting.distance(days.reduce(0) { $0 + $1.distanceMeters })
+        return "\(scope): \(days.count) Tage mit Daten, zusammen \(distance)."
+    }
+
     private var months: [MonthGroup] {
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: days) {
@@ -59,6 +126,11 @@ struct HistoryView: View {
         }
         return grouped.keys.sorted(by: >).map { MonthGroup(start: $0, days: grouped[$0] ?? []) }
     }
+}
+
+private struct QuestionAnswer {
+    let days: [Day]
+    let summary: String
 }
 
 private struct MonthGroup: Identifiable {

@@ -43,5 +43,6 @@ ci_scripts/             Xcode-Cloud-Skripte
 - [x] GPX-Export (Tag oder Zeitraum, Aufenthalte als Wegpunkte)
 - [ ] Wetter pro Tag (Grundgerüst vorhanden)
 - [ ] Tagesrückblick mit Apple Intelligence (Grundgerüst vorhanden)
-- [ ] Aufnahme eigener Wege
+- [x] Aufnahme eigener Wege (Hintergrund, Zwischenspeicher, Wiederherstellung)
+- [x] Fragesuche mit Apple Intelligence in „Tage“ (Zeitraum und Ort aus der Frage, ohne KI Textsuche)
 - [ ] Sync-Test auf zwei Geräten, TestFlight
