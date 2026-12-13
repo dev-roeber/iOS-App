@@ -32,7 +32,7 @@ enum DaySummaryService {
             nutze nur die gegebenen Fakten. \(answerLanguageHint)
             """)
         let response = try await session.respond(to: facts(for: day))
-        day.aiSummary = response.content
+        day.summaryText = response.content
     }
 
     /// Antwortsprache passend zur Gerätesprache.
@@ -43,7 +43,7 @@ enum DaySummaryService {
     static func facts(for day: Day) -> String {
         var lines = ["Datum: \(day.date.formatted(date: .complete, time: .omitted))"]
         lines.append("Gesamtstrecke: \(Formatting.distance(day.distanceMeters))")
-        for track in day.tracks ?? [] {
+        for track in day.tracks ?? [] where track.isGoogleActivity || track.source != .googleTimeline {
             var line = "Weg: \(Formatting.distance(track.distanceMeters))"
             if let activity = track.activityType { line += ", Aktivität \(activity)" }
             if let duration = Formatting.duration(from: track.startDate, to: track.endDate) { line += ", Dauer \(duration)" }

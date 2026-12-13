@@ -6,6 +6,8 @@ struct DayDetailView: View {
     let day: Day
     @Environment(\.modelContext) private var context
     @State private var weather: DayWeatherDetail?
+    @State private var weatherInsight: String?
+    @State private var isTitling = false
     @State private var mapExpanded = false
 
     var body: some View {
@@ -26,10 +28,11 @@ struct DayDetailView: View {
                         .accessibilityLabel(mapExpanded ? Text("Karte verkleinern") : Text("Karte vergrößern"))
                     }
 
+                titleRow
                 summary
                 DaySummaryCard(day: day)
                 if let weather {
-                    DayWeatherCard(detail: weather)
+                    DayWeatherCard(detail: weather, insight: weatherInsight)
                 }
                 DayProfileCard(tracks: day.displayTracks.filter { !$0.isGoogleActivity })
                 DayTimelineCard(day: day)
@@ -54,6 +57,58 @@ struct DayDetailView: View {
             await DayWeatherService.loadIfNeeded(for: day)
             weather = await WeatherDetailService.detail(for: day)
             await PlaceNameService.fillNames(for: day, in: context)
+            weatherInsight = WeatherInsightService.cached(for: day)
+            if day.aiTitle == nil, TitleService.isEnabled {
+                isTitling = true
+                await TitleService.titleIfNeeded(day)
+                isTitling = false
+            }
+            if weatherInsight == nil, weather != nil {
+                weatherInsight = await WeatherInsightService.insight(for: day)
+            }
+        }
+    }
+
+    /// KI-Titel des Tages, z. B. „Radtour zum Ammersee“.
+    @ViewBuilder
+    private var titleRow: some View {
+        if let title = day.aiTitle {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.display(.title2, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Menu {
+                    Button {
+                        Task {
+                            day.aiTitle = nil
+                            isTitling = true
+                            await TitleService.titleIfNeeded(day)
+                            isTitling = false
+                        }
+                    } label: {
+                        Label("Neuen Titel vorschlagen", systemImage: "sparkles")
+                    }
+                    Button(role: .destructive) {
+                        day.aiTitle = nil
+                        try? context.save()
+                    } label: {
+                        Label("Titel entfernen", systemImage: "xmark")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .foregroundStyle(Theme.ink2)
+                }
+                .accessibilityLabel(Text("Titel bearbeiten"))
+            }
+        } else if isTitling {
+            HStack(spacing: Theme.Spacing.s) {
+                ProgressView()
+                Text("Titel wird erstellt …")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink2)
+                Spacer()
+            }
         }
     }
 
@@ -99,7 +154,7 @@ private struct DaySummaryCard: View {
     @State private var errorText: String?
 
     var body: some View {
-        if let text = day.aiSummary {
+        if let text = day.summaryText {
             Label {
                 Text(text)
                     .font(.callout)

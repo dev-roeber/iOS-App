@@ -135,6 +135,7 @@ struct HourlyWeatherChart: View {
 /// Wetter eines vergangenen Tages im Tag-Detail.
 struct DayWeatherCard: View {
     let detail: DayWeatherDetail
+    var insight: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -154,6 +155,18 @@ struct DayWeatherCard: View {
                     }
                     Spacer()
                 }
+            }
+
+            if let insight {
+                Label {
+                    Text(insight)
+                        .font(.callout)
+                        .foregroundStyle(Theme.ink)
+                } icon: {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(Theme.weather)
+                }
+                .accessibilityLabel(Text("Wetter-Einordnung: \(insight)"))
             }
 
             if detail.hours.count > 3 {

@@ -14,6 +14,12 @@ struct SettingsView: View {
     @AppStorage(AppSettings.weatherEnabledKey) private var weatherEnabled = true
     @AppStorage(AppSettings.mapWeatherKey) private var showMapWeather = true
     @State private var cacheCleared = false
+    @AppStorage(AppSettings.autoTitlesKey) private var autoTitles = true
+    @AppStorage(AppSettings.weatherInsightKey) private var weatherInsight = true
+    @AppStorage(AppSettings.spotlightKey) private var spotlightEnabled = true
+    @State private var isTitling = false
+    @State private var titledCount = 0
+    @State private var titleTask: Task<Void, Never>?
     @Environment(\.colorScheme) private var colorScheme
     @State private var attribution: WeatherAttribution?
     @State private var confirmDeleteAll = false
@@ -113,6 +119,7 @@ struct SettingsView: View {
                     .disabled(!weatherEnabled)
                     Button {
                         WeatherDetailService.clearCache()
+                        WeatherInsightService.clear()
                         cacheCleared = true
                     } label: {
                         Label(cacheCleared ? LocalizedStringKey("Wetter-Cache geleert") : "Wetter-Cache leeren", systemImage: "trash")
@@ -131,18 +138,59 @@ struct SettingsView: View {
                 } header: {
                     Text("Siri und Kurzbefehle")
                 } footer: {
-                    Text("Sag zum Beispiel „Starte eine Aufnahme mit LH2GPX“ oder „Wie weit war ich unterwegs mit LH2GPX“.")
+                    Text("Sag zum Beispiel „Frag LH2GPX“, „Starte eine Aufnahme mit LH2GPX“ oder „Wie weit war ich unterwegs mit LH2GPX“.")
                 }
 
-                Section("Apple Intelligence") {
+                Section {
                     switch DaySummaryService.status {
                     case .available:
-                        Label("Tages- und Zeitraum-Rückblicke, Fragesuche verfügbar", systemImage: "sparkles")
-                            .foregroundStyle(Theme.accent)
+                        Button {
+                            AppNavigation.shared.ask()
+                        } label: {
+                            Label("Frag deine Wege", systemImage: "sparkles")
+                        }
+                        Toggle("Automatische Titel", isOn: $autoTitles)
+                        Toggle("Wetter-Einordnung", isOn: $weatherInsight)
+                        Button {
+                            titleTask = Task {
+                                titledCount = 0
+                                isTitling = true
+                                await TitleService.titleRecentDays(in: context) { titledCount = $0 }
+                                isTitling = false
+                                await SpotlightService.reindexRecent()
+                            }
+                        } label: {
+                            if isTitling {
+                                HStack {
+                                    ProgressView()
+                                    Text("\(titledCount) Titel erstellt …")
+                                }
+                            } else {
+                                Text("Titel für die letzten 30 Tage erstellen")
+                            }
+                        }
+                        .disabled(isTitling || !autoTitles)
                     case .unavailable(let reason):
                         Label(reason, systemImage: "sparkles")
                             .foregroundStyle(.secondary)
                     }
+                } header: {
+                    Text("Apple Intelligence")
+                } footer: {
+                    Text("Alles läuft auf deinem Gerät. Titel wie „Radtour zum Ammersee“ entstehen beim Öffnen eines Tages und nach jeder Aufnahme und werden mit iCloud synchronisiert.")
+                }
+
+                Section {
+                    Toggle("In Spotlight zeigen", isOn: $spotlightEnabled)
+                        .onChange(of: spotlightEnabled) {
+                            Task {
+                                if spotlightEnabled { await SpotlightService.reindexRecent() } else { await SpotlightService.removeAll() }
+                            }
+                        }
+                } header: {
+                    Text("Suche")
+                } footer: {
+                    Text("Tage und Orte erscheinen in der Spotlight-Suche und können per Siri abgerufen werden.")
                 }
 
                 Section {

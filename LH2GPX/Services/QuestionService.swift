@@ -54,7 +54,7 @@ enum QuestionService {
 
 extension Day {
     func mentions(_ text: String) -> Bool {
-        let names = (visits ?? []).compactMap(\.name) + (tracks ?? []).map(\.name)
+        let names = (visits ?? []).compactMap(\.name) + (tracks ?? []).map(\.name) + [aiTitle].compactMap { $0 }
         return names.contains { $0.localizedStandardContains(text) }
     }
 }

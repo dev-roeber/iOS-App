@@ -12,7 +12,11 @@ struct LH2GPXApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .task { await CloudKitSchema.runIfPending() }
+                .task {
+                    await CloudKitSchema.runIfPending()
+                    LH2GPXShortcuts.updateAppShortcutParameters()
+                    await SpotlightService.reindexRecent()
+                }
         }
         .modelContainer(container)
     }

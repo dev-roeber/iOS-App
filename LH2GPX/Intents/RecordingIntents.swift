@@ -120,5 +120,23 @@ nonisolated struct LH2GPXShortcuts: AppShortcutsProvider {
             shortTitle: "Strecke abfragen",
             systemImageName: "point.topleft.down.to.point.bottomright.curvepath"
         )
+        AppShortcut(
+            intent: AskAssistantIntent(),
+            phrases: [
+                "Frag \(.applicationName)",
+                "Frag meine Wege in \(.applicationName)",
+            ],
+            shortTitle: "Frag deine Wege",
+            systemImageName: "sparkles"
+        )
+        AppShortcut(
+            intent: LastVisitIntent(),
+            phrases: [
+                "Wann war ich zuletzt in \(\.$place) laut \(.applicationName)",
+                "Letzter Besuch in \(.applicationName)",
+            ],
+            shortTitle: "Letzter Besuch",
+            systemImageName: "mappin.and.ellipse"
+        )
     }
 }

@@ -50,6 +50,9 @@ nonisolated enum AppSettings {
     static let recordingSpacingKey = "recordingSpacing"
     static let weatherEnabledKey = "weatherEnabled"
     static let mapWeatherKey = "showMapWeather"
+    static let autoTitlesKey = "autoTitles"
+    static let weatherInsightKey = "weatherInsight"
+    static let spotlightKey = "spotlightIndex"
 
     static var iCloudSyncEnabled: Bool {
         UserDefaults.standard.object(forKey: iCloudSyncKey) as? Bool ?? true

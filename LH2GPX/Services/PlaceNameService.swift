@@ -27,6 +27,13 @@ enum PlaceNameService {
         try? context.save()
     }
 
+    /// Name eines Punktes (Ort oder Straße), für Titel und Assistent.
+    static func name(latitude: Double, longitude: Double) async -> String? {
+        guard let request = MKReverseGeocodingRequest(location: CLLocation(latitude: latitude, longitude: longitude)),
+              let item = try? await request.mapItems.first else { return nil }
+        return item.addressRepresentations?.cityName ?? item.name ?? item.address?.shortAddress
+    }
+
     private static func knownName(for placeID: String?, in context: ModelContext) -> String? {
         guard let placeID else { return nil }
         var descriptor = FetchDescriptor<Visit>(predicate: #Predicate { $0.placeID == placeID && $0.name != nil })

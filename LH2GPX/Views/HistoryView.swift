@@ -9,9 +9,11 @@ struct HistoryView: View {
     @State private var question = ""
     @State private var answer: QuestionAnswer?
     @State private var isAsking = false
+    @State private var path: [Day] = []
+    private var navigation = AppNavigation.shared
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if days.isEmpty {
                     ContentUnavailableView(
@@ -72,6 +74,9 @@ struct HistoryView: View {
                 if question.isEmpty { answer = nil }
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    AssistantToolbarButton()
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingExport = true
@@ -88,7 +93,23 @@ struct HistoryView: View {
             .navigationDestination(for: Day.self) { day in
                 DayDetailView(day: day)
             }
+            .onChange(of: navigation.dayToOpen, initial: true) { openRequestedDay() }
+            .onChange(of: days.count) { openRequestedDay() }
+            .onChange(of: navigation.searchToApply, initial: true) {
+                guard let text = navigation.searchToApply else { return }
+                navigation.searchToApply = nil
+                path = []
+                question = text
+                Task { await ask() }
+            }
         }
+    }
+
+    /// Springt zu einem Tag, den Siri oder Spotlight angefordert haben.
+    private func openRequestedDay() {
+        guard let date = navigation.dayToOpen, let day = days.first(where: { $0.date == date }) else { return }
+        navigation.dayToOpen = nil
+        path = [day]
     }
 
     private func ask() async {
@@ -154,9 +175,19 @@ private struct DayRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(day.date.formatted(.dateTime.weekday(.wide).day().month()))
-                    .font(.body)
-                    .foregroundStyle(Theme.ink)
+                if let title = day.aiTitle {
+                    Text(title)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    Text(day.date.formatted(.dateTime.weekday(.wide).day().month()))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink2)
+                } else {
+                    Text(day.date.formatted(.dateTime.weekday(.wide).day().month()))
+                        .font(.body)
+                        .foregroundStyle(Theme.ink)
+                }
                 Text(Formatting.distance(day.distanceMeters))
                     .font(.display(.subheadline, weight: .medium))
                     .monospacedDigit()

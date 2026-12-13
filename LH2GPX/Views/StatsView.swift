@@ -33,6 +33,9 @@ struct StatsView: View {
                 DayDetailView(day: day)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    AssistantToolbarButton()
+                }
                 if !years.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
