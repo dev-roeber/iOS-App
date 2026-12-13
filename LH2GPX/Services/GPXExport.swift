@@ -4,7 +4,7 @@ import LH2GPXCore
 import UniformTypeIdentifiers
 
 extension UTType {
-    static let gpx = UTType(importedAs: "com.topografix.gpx", conformingTo: .xml)
+    nonisolated static let gpx = UTType(importedAs: "com.topografix.gpx", conformingTo: .xml)
 }
 
 /// Eine fertige GPX-Datei zum Teilen.
