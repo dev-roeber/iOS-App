@@ -7,11 +7,6 @@
 	<array>
 		<string>iCloud.de.roeber.LH2GPXWrapper</string>
 	</array>
-	<!-- Debug: Development, Release: Production. Für den ersten TestFlight-Build
-	     lässt sich per Xcode-Cloud-Variable LH2GPX_CLOUDKIT_ENV=Development
-	     umschalten, um das Schema ohne Mac anzulegen (siehe docs/XCODE-CLOUD.md). -->
-	<key>com.apple.developer.icloud-container-environment</key>
-	<string>$(CLOUDKIT_ENVIRONMENT)</string>
 	<key>com.apple.developer.icloud-services</key>
 	<array>
 		<string>CloudKit</string>

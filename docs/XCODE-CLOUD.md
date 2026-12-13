@@ -1,4 +1,4 @@
-# LH2GPX 2.0 – Build und TestFlight über GitHub + Xcode Cloud (ohne Mac)
+# LH2GPX 2.0 – Build und TestFlight über GitHub + Xcode Cloud
 
 Aufteilung:
 - **GitHub Actions** (`.github/workflows/ci.yml`): bei jedem Push Core-Tests (Linux) und App-Build (macOS 26). Läuft schon.
@@ -19,7 +19,7 @@ Das geht im Web, weil das Xcode-Cloud-Produkt von der 1.x schon existiert. Ist �
 | Bereich | Einstellung |
 |---|---|
 | General | Name „TestFlight“, Projekt `LH2GPX.xcodeproj` (nicht mehr `wrapper/…`) |
-| Environment | Xcode: Latest Release (26.x), macOS: Latest. Umgebungsvariable `LH2GPX_CLOUDKIT_ENV` = `Development` (nur für den ersten Build, siehe 4.) |
+| Environment | Xcode: Latest Release (26.x), macOS: Latest. |
 | Start Conditions | Branch Changes, Branch `claude/lh2gpx-v2` (nach dem Merge: `main`) |
 | Actions | Archive, Plattform iOS, Scheme `LH2GPXWrapper` (Hilfsschema, siehe unten), Deployment Preparation „TestFlight (Internal Testing Only)“ |
 | Post-Actions | TestFlight Internal Testing → Gruppe aus 3. |
@@ -32,18 +32,17 @@ Den alten 1.x-Workflow deaktivieren oder löschen: Er zeigt auf `wrapper/`, das 
 
 App Store Connect → LH2GPX → TestFlight → Internal Testing → „+“ → Gruppe „Intern“, dich hinzufügen, „Automatic Distribution“ an. Auf dem iPhone die TestFlight-App installieren.
 
-## 4. CloudKit-Schema ohne Mac nach Production
+## 4. CloudKit-Schema nach Production (einmalig, MacBook)
 
-TestFlight-Builds nutzen sonst Production, dort gibt es das Schema noch nicht, also kein Sync. Ablauf:
+TestFlight-Builds nutzen Production; dort gibt es das Schema erst nach dem Deploy, sonst kein Sync.
+Ein TestFlight-Build kann das Schema nicht selbst anlegen (Production erlaubt das nicht, und ein umgeschaltetes Entitlement bricht den Export in Xcode Cloud).
 
-1. Workflow mit `LH2GPX_CLOUDKIT_ENV = Development` starten (Start Build oder Push).
-2. Build aus TestFlight installieren, mit iCloud angemeldet. In der App: Mehr → „CloudKit-Schema anlegen“ → warten auf „Schema angelegt“.
+1. Auf dem MacBook: Branch auschecken, `LH2GPX.xcodeproj` öffnen, iPhone anschließen, ⌘R (Debug = Development-Umgebung).
+2. In der App: Mehr → „CloudKit-Schema anlegen“ → warten auf „Schema angelegt“.
 3. https://icloud.developer.apple.com → CloudKit Database → `iCloud.de.roeber.LH2GPXWrapper` → Development → Record Types: `CD_Day`, `CD_Track`, `CD_Visit` vorhanden.
 4. „Deploy Schema Changes…“ → Deploy.
-5. Im Workflow die Variable löschen (oder auf `Production` setzen) und neu bauen. Ab jetzt laufen alle TestFlight-Builds auf Production.
 
-Daten aus dem Development-Build wandern nicht nach Production; nach dem Umschalten einmal neu importieren.
-Später gilt: Modelländerungen nur additiv, und vor jedem Release mit neuen Feldern Schritte 1–5 wiederholen.
+Später gilt: Modelländerungen nur additiv, vor jedem Release mit neuen Feldern Schritte 1–4 wiederholen.
 
 ## 5. Build-Nummern
 

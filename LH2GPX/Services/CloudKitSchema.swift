@@ -4,8 +4,9 @@ import SwiftData
 
 /// Legt das CloudKit-Schema (CD_Day, CD_Track, CD_Visit mit allen Feldern) an.
 /// Funktioniert nur, wenn der Build die Development-Umgebung nutzt. Danach wird
-/// das Schema in der CloudKit Console nach Production übertragen. So geht das
-/// ohne Mac: ein TestFlight-Build mit LH2GPX_CLOUDKIT_ENV=Development reicht.
+/// das Schema in der CloudKit Console nach Production übertragen.
+/// Nur in Debug-Builds aus Xcode sichtbar: TestFlight-/App-Store-Builds laufen
+/// immer auf Production, der Export setzt die Umgebung fest (CKError 12/2006).
 /// Läuft beim nächsten App-Start, solange der SwiftData-Sync für diesen Start
 /// aus ist, damit sich zwei CloudKit-Spiegelungen nicht in die Quere kommen.
 nonisolated enum CloudKitSchema {
