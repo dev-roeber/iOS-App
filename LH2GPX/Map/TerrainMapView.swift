@@ -8,6 +8,9 @@ import SwiftUI
 struct TerrainMapView: UIViewRepresentable {
     let tracks: [Track]
     let visits: [Visit]
+    /// Punkte einer laufenden Aufnahme.
+    var livePoints: [TrackPoint] = []
+    var showsUserLocation = false
 
     @AppStorage(AppSettings.contoursKey) private var showContours = true
     @Environment(\.colorScheme) private var colorScheme
@@ -28,6 +31,11 @@ struct TerrainMapView: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.updateContours(on: map, enabled: showContours, isDark: colorScheme == .dark)
         coordinator.updateContent(on: map, tracks: tracks, visits: visits)
+        coordinator.updateLive(on: map, points: livePoints)
+        if map.showsUserLocation != showsUserLocation {
+            map.showsUserLocation = showsUserLocation
+            if showsUserLocation { map.setUserTrackingMode(.follow, animated: true) }
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -39,6 +47,21 @@ struct TerrainMapView: UIViewRepresentable {
 
         private var contourOverlay: ContourTileOverlay?
         private var contentKey: [PersistentIdentifier] = []
+        private var livePolyline: TrackPolyline?
+        private var liveCount = 0
+
+        func updateLive(on map: MKMapView, points: [TrackPoint]) {
+            guard points.count != liveCount else { return }
+            liveCount = points.count
+            if let livePolyline { map.removeOverlay(livePolyline) }
+            livePolyline = nil
+            guard points.count > 1 else { return }
+            let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            let polyline = TrackPolyline(coordinates: coordinates, count: coordinates.count)
+            polyline.isLive = true
+            map.addOverlay(polyline, level: .aboveRoads)
+            livePolyline = polyline
+        }
 
         func updateContours(on map: MKMapView, enabled: Bool, isDark: Bool) {
             if let current = contourOverlay, !enabled || current.isDark != isDark {
@@ -62,7 +85,7 @@ struct TerrainMapView: UIViewRepresentable {
             guard key != contentKey else { return }
             contentKey = key
 
-            map.removeOverlays(map.overlays.filter { $0 is TrackPolyline })
+            map.removeOverlays(map.overlays.filter { ($0 as? TrackPolyline)?.isLive == false })
             map.removeAnnotations(map.annotations.filter { $0 is MKPointAnnotation })
 
             for track in tracks {
@@ -83,7 +106,7 @@ struct TerrainMapView: UIViewRepresentable {
 
         private func zoomToContent(_ map: MKMapView) {
             var rect = MKMapRect.null
-            for overlay in map.overlays where overlay is TrackPolyline {
+            for overlay in map.overlays where (overlay as? TrackPolyline)?.isLive == false {
                 rect = rect.union(overlay.boundingMapRect)
             }
             for annotation in map.annotations where annotation is MKPointAnnotation {
@@ -105,7 +128,7 @@ struct TerrainMapView: UIViewRepresentable {
             }
             if let polyline = overlay as? TrackPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
-                renderer.strokeColor = UIColor(named: "AccentColor")
+                renderer.strokeColor = polyline.isLive ? .systemRed : UIColor(named: "AccentColor")
                 renderer.lineWidth = polyline.isDashed ? 4 : 5
                 renderer.lineCap = .round
                 renderer.lineJoin = .round
@@ -129,4 +152,5 @@ struct TerrainMapView: UIViewRepresentable {
 /// Linie eines Weges; gestrichelt für Google-Aktivitäten (nur Luftlinie).
 nonisolated final class TrackPolyline: MKPolyline {
     var isDashed = false
+    var isLive = false
 }
