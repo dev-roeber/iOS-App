@@ -9,8 +9,8 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var attribution: WeatherAttribution?
     @State private var confirmDeleteAll = false
-    @State private var schemaStatus: LocalizedStringKey?
-    @State private var schemaRunning = false
+    @AppStorage(CloudKitSchema.pendingKey) private var schemaPending = false
+    @AppStorage(CloudKitSchema.resultKey) private var schemaResult = ""
 
     var body: some View {
         NavigationStack {
@@ -28,12 +28,15 @@ struct SettingsView: View {
 
                 if CloudKitSchema.isDevelopment {
                     Section {
-                        Button("CloudKit-Schema anlegen") { createSchema() }
-                            .disabled(schemaRunning || !iCloudAvailable)
-                        if schemaRunning {
-                            ProgressView()
-                        } else if let schemaStatus {
-                            Text(schemaStatus).font(.footnote)
+                        Button("CloudKit-Schema anlegen") { schemaPending = true }
+                            .disabled(schemaPending || !iCloudAvailable)
+                        if schemaPending {
+                            Text("Beende die App jetzt (in der App-Übersicht nach oben wischen) und öffne sie neu. Das Schema wird beim Start angelegt.")
+                                .font(.footnote)
+                        } else if !schemaResult.isEmpty {
+                            Text(verbatim: schemaResult)
+                                .font(.footnote.monospaced())
+                                .textSelection(.enabled)
                         }
                     } header: {
                         Text("CloudKit-Entwicklung")
@@ -107,26 +110,6 @@ struct SettingsView: View {
             .navigationTitle("Mehr")
             .task {
                 attribution = try? await WeatherService.shared.attribution
-            }
-        }
-    }
-
-    private func createSchema() {
-        schemaRunning = true
-        Task {
-            let error: String? = await Task.detached {
-                do {
-                    try CloudKitSchema.initialize()
-                    return nil
-                } catch {
-                    return error.localizedDescription
-                }
-            }.value
-            schemaRunning = false
-            if let error {
-                schemaStatus = "Fehler: \(error)"
-            } else {
-                schemaStatus = "Schema angelegt. Jetzt in der CloudKit Console „Deploy Schema Changes“."
             }
         }
     }

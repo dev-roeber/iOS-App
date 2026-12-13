@@ -281,6 +281,16 @@
         }
       }
     },
+    "Beende die App jetzt (in der App-Übersicht nach oben wischen) und öffne sie neu. Das Schema wird beim Start angelegt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit the app now (swipe it up in the app switcher) and open it again. The schema is created at launch."
+          }
+        }
+      }
+    },
     "Beenden und speichern": {
       "localizations": {
         "en": {
@@ -787,6 +797,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schema created. Now choose “Deploy Schema Changes” in the CloudKit Console."
+          }
+        }
+      }
+    },
+    "Schema wird angelegt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creating schema …"
           }
         }
       }
