@@ -17,7 +17,23 @@ final class LocationRecorder {
     private(set) var startDate: Date?
     /// Aktuelle Geschwindigkeit in m/s, falls Core Location sie liefert.
     private(set) var currentSpeed: Double?
+    /// Auto-Pause: steht man länger still, läuft die Bewegungszeit nicht weiter.
+    private(set) var isPaused = false
+    private(set) var pauseStart: Date?
+    private(set) var pausedSeconds: TimeInterval = 0
+    /// Während der Aufnahme gesetzte Wegpunkte.
+    private(set) var waypoints: [TrackPoint] = []
     var message: String?
+
+    /// Beginn für die Anzeige der Bewegungszeit (Start plus Pausen).
+    var movingTimerStart: Date? {
+        startDate?.addingTimeInterval(pausedSeconds)
+    }
+
+    @ObservationIgnored private var lastLocation: CLLocation?
+    @ObservationIgnored private var lastMovement: Date?
+    private static let pauseAfter: TimeInterval = 45
+    private static let pauseSpeed: Double = 0.4
 
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var serviceSession: CLServiceSession?
@@ -35,6 +51,12 @@ final class LocationRecorder {
         distanceMeters = 0
         startDate = .now
         message = nil
+        isPaused = false
+        pauseStart = nil
+        pausedSeconds = 0
+        waypoints = []
+        lastLocation = nil
+        lastMovement = .now
         UserDefaults.standard.set(startDate, forKey: Self.draftStartKey)
 
         minSpacing = AppSettings.recordingSpacing
@@ -74,12 +96,16 @@ final class LocationRecorder {
         serviceSession?.invalidate()
         serviceSession = nil
 
-        let track = Self.save(points: points, start: startDate ?? .now, name: nil, in: context)
+        let track = Self.save(points: points, start: startDate ?? .now, name: nil, waypoints: waypoints, in: context)
         Self.clearDraft()
         points = []
+        waypoints = []
         distanceMeters = 0
         startDate = nil
         currentSpeed = nil
+        isPaused = false
+        pauseStart = nil
+        pausedSeconds = 0
         if let track {
             // Titel wie „Abendrunde am Kanal“ per Apple Intelligence, danach Spotlight aktualisieren.
             Task {
@@ -91,9 +117,39 @@ final class LocationRecorder {
         return track
     }
 
+    /// Setzt einen Wegpunkt an der aktuellen Position.
+    func addWaypoint() {
+        guard isRecording else { return }
+        let point = lastLocation.map {
+            TrackPoint(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude, timestamp: .now,
+                       elevation: $0.verticalAccuracy >= 0 ? $0.altitude : nil)
+        } ?? points.last
+        guard let point else {
+            message = String(localized: "Noch keine Position – warte einen Moment.")
+            return
+        }
+        waypoints.append(point)
+    }
+
+    private func updatePause(moving: Bool, at time: Date) {
+        guard AppSettings.autoPauseEnabled else { return }
+        if moving {
+            lastMovement = time
+            if isPaused, let pauseStart {
+                pausedSeconds += time.timeIntervalSince(pauseStart)
+                isPaused = false
+                self.pauseStart = nil
+            }
+        } else if !isPaused, let lastMovement, time.timeIntervalSince(lastMovement) > Self.pauseAfter {
+            isPaused = true
+            pauseStart = lastMovement
+        }
+    }
+
     private func add(_ location: CLLocation) {
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= Self.maxAccuracy else { return }
         currentSpeed = location.speed >= 0 ? location.speed : nil
+        lastLocation = location
         let point = TrackPoint(
             latitude: location.coordinate.latitude,
             longitude: location.coordinate.longitude,
@@ -102,9 +158,14 @@ final class LocationRecorder {
         )
         if let last = points.last {
             let step = TrackStats.distance(last, point)
-            guard step >= minSpacing else { return }
+            let isSlow = location.speed >= 0 && location.speed < Self.pauseSpeed
+            guard step >= minSpacing, !(isSlow && step < max(minSpacing, location.horizontalAccuracy)) else {
+                updatePause(moving: false, at: location.timestamp)
+                return
+            }
             distanceMeters += step
         }
+        updatePause(moving: true, at: location.timestamp)
         points.append(point)
         unsavedCount += 1
         if unsavedCount >= 20 {
@@ -138,13 +199,13 @@ final class LocationRecorder {
               let data = try? Data(contentsOf: Self.draftURL),
               let points = try? PointCodec.decode(data) else { return }
         let start = UserDefaults.standard.object(forKey: Self.draftStartKey) as? Date ?? points.first?.timestamp ?? .now
-        if Self.save(points: points, start: start, name: String(localized: "Wiederhergestellte Aufnahme"), in: context) != nil {
+        if Self.save(points: points, start: start, name: String(localized: "Wiederhergestellte Aufnahme"), waypoints: [], in: context) != nil {
             message = String(localized: "Eine unterbrochene Aufnahme wurde gespeichert.")
         }
         Self.clearDraft()
     }
 
-    private static func save(points: [TrackPoint], start: Date, name: String?, in context: ModelContext) -> Track? {
+    private static func save(points: [TrackPoint], start: Date, name: String?, waypoints: [TrackPoint], in context: ModelContext) -> Track? {
         guard points.count >= 2 else { return nil }
         let dayStart = Calendar.current.startOfDay(for: start)
         let descriptor = FetchDescriptor<Day>(predicate: #Predicate { $0.date == dayStart })
@@ -158,6 +219,19 @@ final class LocationRecorder {
         let track = Track(name: title, source: .recording, points: points)
         context.insert(track)
         track.day = day
+        for (index, waypoint) in waypoints.enumerated() {
+            let time = (waypoint.timestamp ?? .now).formatted(date: .omitted, time: .shortened)
+            let visit = Visit(
+                name: String(localized: "Wegpunkt \(index + 1) · \(time)"),
+                latitude: waypoint.latitude,
+                longitude: waypoint.longitude,
+                startDate: waypoint.timestamp,
+                endDate: waypoint.timestamp,
+                placeID: Visit.waypointMarker
+            )
+            context.insert(visit)
+            visit.day = day
+        }
         day.recalculateDistance()
         try? context.save()
         return track

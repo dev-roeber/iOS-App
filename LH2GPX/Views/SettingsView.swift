@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.weatherInsightKey) private var weatherInsight = true
     @AppStorage(AppSettings.spotlightKey) private var spotlightEnabled = true
     @State private var isTitling = false
+    @AppStorage(AppSettings.autoPauseKey) private var autoPause = true
     @State private var titledCount = 0
     @State private var titleTask: Task<Void, Never>?
     @Environment(\.colorScheme) private var colorScheme
@@ -103,10 +104,11 @@ struct SettingsView: View {
                     } label: {
                         Label("Punktabstand", systemImage: "point.3.connected.trianglepath.dotted")
                     }
+                    Toggle("Auto-Pause bei Stillstand", isOn: $autoPause)
                 } header: {
                     Text("Aufnahme")
                 } footer: {
-                    Text("Die Art hilft dem iPhone, Positionen passend zu glätten. Ein größerer Punktabstand spart Speicher bei langen Strecken. Gilt ab der nächsten Aufnahme.")
+                    Text("Die Art hilft dem iPhone, Positionen passend zu glätten. Ein größerer Punktabstand spart Speicher bei langen Strecken. Auto-Pause hält die Bewegungszeit an, wenn du länger stehst. Wegpunkte setzt du während der Aufnahme mit der Fahne.")
                 }
 
                 Section {

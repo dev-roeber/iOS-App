@@ -16,18 +16,47 @@ struct RecordControl: View {
                         StatValue(title: "Tempo", value: Formatting.speed(speed))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Dauer")
+                        Text(recorder.isPaused ? "Pause" : "Bewegt")
                             .font(.caption)
-                            .foregroundStyle(Theme.ink2)
-                        Text(timerInterval: start...Date.distantFuture, countsDown: false)
+                            .foregroundStyle(recorder.isPaused ? Theme.weather : Theme.ink2)
+                        Text(timerInterval: (recorder.movingTimerStart ?? start)...Date.distantFuture,
+                             pauseTime: recorder.pauseStart,
+                             countsDown: false)
                             .font(.display(.headline))
                             .monospacedDigit()
-                            .foregroundStyle(Theme.ink)
+                            .foregroundStyle(recorder.isPaused ? Theme.ink2 : Theme.ink)
                     }
                 }
+                .contentTransition(.numericText())
+                .animation(.smooth, value: recorder.isPaused)
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.vertical, Theme.Spacing.m)
                 .glassEffect(.regular, in: .capsule)
+            }
+
+            if recorder.isRecording {
+                Button {
+                    recorder.addWaypoint()
+                } label: {
+                    Image(systemName: "flag.fill")
+                        .font(.headline)
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 44, height: 44)
+                        .overlay(alignment: .topTrailing) {
+                            if !recorder.waypoints.isEmpty {
+                                Text("\(recorder.waypoints.count)")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Theme.onAccent)
+                                    .padding(4)
+                                    .background(Theme.accent, in: .circle)
+                                    .offset(x: 6, y: -6)
+                            }
+                        }
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel(Text("Wegpunkt setzen"))
+                .sensoryFeedback(.impact, trigger: recorder.waypoints.count)
             }
 
             Button {

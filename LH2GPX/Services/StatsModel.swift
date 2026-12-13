@@ -133,11 +133,47 @@ struct StatsModel {
     func topPlaces(limit: Int = 5) -> [PlaceValue] {
         var counts: [String: Int] = [:]
         for visit in days.flatMap({ $0.visits ?? [] }) {
-            if let name = visit.name, !name.isEmpty { counts[name, default: 0] += 1 }
+            if let name = visit.name, !name.isEmpty, !visit.isWaypoint { counts[name, default: 0] += 1 }
         }
         return counts.map { PlaceValue(name: $0.key, count: $0.value) }
             .sorted { $0.count > $1.count }
             .prefix(limit)
             .map { $0 }
+    }
+
+    struct CumulativeValue: Identifiable {
+        var year: Int
+        var dayOfYear: Int
+        var meters: Double
+        var id: String { "\(year)-\(dayOfYear)" }
+    }
+
+    /// Aufsummierte Strecke über das Jahr, in Wochenschritten, für den Vergleich mit dem Vorjahr.
+    /// Das laufende Jahr endet am heutigen Tag.
+    func cumulative(year: Int, now: Date = .now) -> [CumulativeValue] {
+        let calendar = Calendar.current
+        var perDay: [Int: Double] = [:]
+        for day in days where calendar.component(.year, from: day.date) == year {
+            perDay[calendar.ordinality(of: .day, in: .year, for: day.date) ?? 1, default: 0] += day.distanceMeters
+        }
+        let isCurrent = calendar.component(.year, from: now) == year
+        let lastDay = isCurrent ? (calendar.ordinality(of: .day, in: .year, for: now) ?? 365) : 365
+        var total = 0.0
+        var values: [CumulativeValue] = []
+        for dayOfYear in 1...max(1, lastDay) {
+            total += perDay[dayOfYear] ?? 0
+            if dayOfYear % 7 == 0 || dayOfYear == lastDay {
+                values.append(CumulativeValue(year: year, dayOfYear: dayOfYear, meters: total))
+            }
+        }
+        return values
+    }
+
+    /// Strecke eines Jahres bis zum gleichen Kalendertag wie heute.
+    func total(year: Int, untilDayOfYear limit: Int) -> Double {
+        let calendar = Calendar.current
+        return days
+            .filter { calendar.component(.year, from: $0.date) == year && (calendar.ordinality(of: .day, in: .year, for: $0.date) ?? 0) <= limit }
+            .reduce(0) { $0 + $1.distanceMeters }
     }
 }

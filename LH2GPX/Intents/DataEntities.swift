@@ -227,7 +227,7 @@ enum DataEntities {
         let visits = (try? DataStore.shared.mainContext.fetch(FetchDescriptor<Visit>())) ?? []
         var grouped: [String: (count: Int, last: Date?, lat: Double, lon: Double)] = [:]
         for visit in visits {
-            guard let name = visit.name, !name.isEmpty else { continue }
+            guard let name = visit.name, !name.isEmpty, !visit.isWaypoint else { continue }
             var entry = grouped[name] ?? (0, nil, visit.latitude, visit.longitude)
             entry.count += 1
             if let start = visit.startDate, start > (entry.last ?? .distantPast) { entry.last = start }

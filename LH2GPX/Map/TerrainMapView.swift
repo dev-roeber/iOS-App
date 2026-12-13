@@ -13,6 +13,10 @@ struct TerrainMapView: UIViewRepresentable {
     var showsUserLocation = false
     /// Platz unten für Bedienelemente über der Karte.
     var bottomPadding: CGFloat = 220
+    /// Alle Wege dünn und halbtransparent: häufige Strecken leuchten kräftiger.
+    var heatmap = false
+    /// Meldet den sichtbaren Ausschnitt (z. B. für Offline-Gebiete).
+    var onRegionChange: ((MKMapRect) -> Void)?
 
     @AppStorage(AppSettings.contoursKey) private var showContours = true
     @AppStorage(AppSettings.mapStyleKey) private var mapStyle = MapStyle.terrain.rawValue
@@ -30,8 +34,10 @@ struct TerrainMapView: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.bottomPadding = bottomPadding
+        coordinator.heatmap = heatmap
+        coordinator.onRegionChange = onRegionChange
         coordinator.updateStyle(on: map, style: MapStyle(rawValue: mapStyle) ?? .terrain)
-        coordinator.updateContours(on: map, enabled: showContours, isDark: colorScheme == .dark)
+        coordinator.updateContours(on: map, enabled: showContours && !heatmap, isDark: colorScheme == .dark)
         coordinator.updateContent(on: map, tracks: tracks, visits: visits)
         coordinator.updateLive(on: map, points: livePoints)
         if map.showsUserLocation != showsUserLocation {
@@ -53,6 +59,8 @@ struct TerrainMapView: UIViewRepresentable {
         private var liveCount = 0
         private var style: MapStyle?
         var bottomPadding: CGFloat = 220
+        var heatmap = false
+        var onRegionChange: ((MKMapRect) -> Void)?
 
         func updateStyle(on map: MKMapView, style: MapStyle) {
             guard style != self.style else { return }
@@ -109,15 +117,19 @@ struct TerrainMapView: UIViewRepresentable {
             map.removeOverlays(map.overlays.filter { ($0 as? TrackPolyline)?.isLive == false })
             map.removeAnnotations(map.annotations.filter { $0 is MKPointAnnotation })
 
+            // Viele Punkte vereinfachen, damit die Karte flüssig bleibt.
+            let totalPoints = tracks.reduce(0) { $0 + $1.pointCount }
+            let tolerance = TrackSimplifier.tolerance(forTotalPoints: totalPoints) * (heatmap ? 2 : 1)
             for track in tracks {
-                let coordinates = track.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+                let points = totalPoints > 3_000 ? TrackSimplifier.simplify(track.points, tolerance: tolerance) : track.points
+                let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
                 guard coordinates.count > 1 else { continue }
                 let polyline = TrackPolyline(coordinates: coordinates, count: coordinates.count)
                 polyline.isDashed = track.isGoogleActivity
                 map.addOverlay(polyline, level: .aboveRoads)
             }
             for visit in visits {
-                let annotation = MKPointAnnotation()
+                let annotation = visit.isWaypoint ? WaypointAnnotation() : MKPointAnnotation()
                 annotation.coordinate = CLLocationCoordinate2D(latitude: visit.latitude, longitude: visit.longitude)
                 annotation.title = visit.name
                 map.addAnnotation(annotation)
@@ -149,6 +161,13 @@ struct TerrainMapView: UIViewRepresentable {
             }
             if let polyline = overlay as? TrackPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
+                if heatmap && !polyline.isLive {
+                    renderer.strokeColor = (UIColor(named: "HeatLine") ?? .systemOrange).withAlphaComponent(0.35)
+                    renderer.lineWidth = 3
+                    renderer.lineCap = .round
+                    renderer.lineJoin = .round
+                    return renderer
+                }
                 renderer.strokeColor = polyline.isLive ? .systemRed : UIColor(named: "AccentColor")
                 renderer.lineWidth = polyline.isDashed ? 4 : 5
                 renderer.lineCap = .round
@@ -159,16 +178,24 @@ struct TerrainMapView: UIViewRepresentable {
             return MKOverlayRenderer(overlay: overlay)
         }
 
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            onRegionChange?(mapView.visibleMapRect)
+        }
+
         func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
             guard annotation is MKPointAnnotation,
                   let view = mapView.dequeueReusableAnnotationView(withIdentifier: Self.visitID, for: annotation) as? MKMarkerAnnotationView
             else { return nil }
-            view.markerTintColor = UIColor(named: "Contour")
-            view.glyphImage = UIImage(systemName: "mappin")
+            let isWaypoint = annotation is WaypointAnnotation
+            view.markerTintColor = isWaypoint ? UIColor(named: "AccentColor") : UIColor(named: "Contour")
+            view.glyphImage = UIImage(systemName: isWaypoint ? "flag.fill" : "mappin")
             return view
         }
     }
 }
+
+/// Wegpunkt aus einer Aufnahme (eigenes Symbol).
+nonisolated final class WaypointAnnotation: MKPointAnnotation {}
 
 /// Linie eines Weges; gestrichelt für Google-Aktivitäten (nur Luftlinie).
 nonisolated final class TrackPolyline: MKPolyline {

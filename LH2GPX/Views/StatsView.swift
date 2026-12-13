@@ -19,6 +19,8 @@ struct StatsView: View {
                         ReviewCard(days: allDays)
                         overview(stats)
                         monthsCard(StatsModel(days: allDays))
+                        yearComparisonCard(StatsModel(days: allDays))
+                        heatmapLink
                         activitiesCard(stats)
                         weekdayCard(stats)
                         recordsCard(stats)
@@ -62,6 +64,89 @@ struct StatsView: View {
     private var days: [Day] {
         guard let year else { return allDays }
         return allDays.filter { Calendar.current.component(.year, from: $0.date) == year }
+    }
+
+    /// Dieses Jahr gegen das Vorjahr, aufsummiert.
+    @ViewBuilder
+    private func yearComparisonCard(_ stats: StatsModel) -> some View {
+        let calendar = Calendar.current
+        let current = year ?? calendar.component(.year, from: .now)
+        let previous = current - 1
+        let thisYear = stats.cumulative(year: current)
+        let lastYear = stats.cumulative(year: previous)
+        if (lastYear.last?.meters ?? 0) > 0 || (thisYear.last?.meters ?? 0) > 0 {
+            let today = thisYear.last?.dayOfYear ?? 365
+            let now = thisYear.last?.meters ?? 0
+            let then = stats.total(year: previous, untilDayOfYear: today)
+            card("Vergleich mit dem Vorjahr", symbol: "chart.line.uptrend.xyaxis") {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    if then > 0 {
+                        let change = (now - then) / then
+                        Group {
+                            if change >= 0 {
+                                Text("\(Formatting.percent(change)) mehr als \(String(previous)) bis heute")
+                            } else {
+                                Text("\(Formatting.percent(-change)) weniger als \(String(previous)) bis heute")
+                            }
+                        }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(change >= 0 ? Theme.accent : Theme.ink2)
+                    }
+                    Chart {
+                        ForEach(lastYear) { value in
+                            LineMark(x: .value("Tag", value.dayOfYear), y: .value("Strecke", Formatting.distanceValue(value.meters)))
+                                .foregroundStyle(by: .value("Jahr", String(value.year)))
+                                .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                        }
+                        ForEach(thisYear) { value in
+                            LineMark(x: .value("Tag", value.dayOfYear), y: .value("Strecke", Formatting.distanceValue(value.meters)))
+                                .foregroundStyle(by: .value("Jahr", String(value.year)))
+                                .lineStyle(StrokeStyle(lineWidth: 3))
+                        }
+                    }
+                    .chartForegroundStyleScale([String(previous): Theme.ink2.opacity(0.6), String(current): Theme.accent])
+                    .chartXScale(domain: 1...366)
+                    .chartXAxis {
+                        AxisMarks(values: [1, 91, 182, 274]) { value in
+                            AxisValueLabel {
+                                if let day = value.as(Int.self),
+                                   let date = calendar.date(from: DateComponents(year: current, day: day)) {
+                                    Text(date, format: .dateTime.month(.abbreviated))
+                                }
+                            }
+                        }
+                    }
+                    .chartYAxisLabel(Formatting.distanceUnitSymbol)
+                    .frame(height: 180)
+                    .accessibilityLabel(Text("Strecke \(String(current)) gegen \(String(previous))"))
+                }
+            }
+        }
+    }
+
+    private var heatmapLink: some View {
+        NavigationLink {
+            HeatmapView(days: days, title: year.map { String($0) } ?? String(localized: "Alle Jahre"))
+        } label: {
+            HStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "flame.fill")
+                    .font(.title2)
+                    .foregroundStyle(Color("HeatLine"))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Heatmap")
+                        .font(.display(.headline))
+                        .foregroundStyle(Theme.ink)
+                    Text("Alle Wege auf einer Karte, häufige Strecken leuchten")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(Theme.ink2)
+            }
+            .cardStyle()
+        }
+        .buttonStyle(.plain)
     }
 
     private func overview(_ stats: StatsModel) -> some View {

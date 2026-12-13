@@ -53,6 +53,12 @@ nonisolated enum AppSettings {
     static let autoTitlesKey = "autoTitles"
     static let weatherInsightKey = "weatherInsight"
     static let spotlightKey = "spotlightIndex"
+    static let autoPauseKey = "autoPause"
+    static let onboardingDoneKey = "onboardingDone"
+
+    static var autoPauseEnabled: Bool {
+        UserDefaults.standard.object(forKey: autoPauseKey) as? Bool ?? true
+    }
 
     static var iCloudSyncEnabled: Bool {
         UserDefaults.standard.object(forKey: iCloudSyncKey) as? Bool ?? true
