@@ -68,7 +68,7 @@ nonisolated enum DistancePeriod: String, AppEnum {
     }
 }
 
-nonisolated struct DistanceIntent: AppIntent {
+struct DistanceIntent: AppIntent {
     static let title: LocalizedStringResource = "Zurückgelegte Strecke"
     static let description = IntentDescription("Sagt, wie weit du in einem Zeitraum unterwegs warst.")
 
