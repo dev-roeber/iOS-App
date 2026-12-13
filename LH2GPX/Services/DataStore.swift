@@ -25,6 +25,7 @@ enum DataStore {
 /// Einstellungen, die vor dem Erstellen des Containers gelesen werden müssen.
 enum AppSettings {
     static let iCloudSyncKey = "iCloudSyncEnabled"
+    static let contoursKey = "showContours"
 
     static var iCloudSyncEnabled: Bool {
         UserDefaults.standard.object(forKey: iCloudSyncKey) as? Bool ?? true

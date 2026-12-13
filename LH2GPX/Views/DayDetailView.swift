@@ -1,5 +1,3 @@
-import LH2GPXCore
-import MapKit
 import SwiftUI
 
 /// Ein Tag: Karte mit allen Wegen und Aufenthalten, darüber eine Glas-Karte mit Kennzahlen.
@@ -59,37 +57,13 @@ struct DayDetailView: View {
     }
 }
 
-/// Karte mit Wegen als Linien und Aufenthalten als Markierungen.
+/// Karte mit Wegen und Aufenthalten im Gelände-Stil (inkl. Höhenlinien).
 struct DayMap: View {
     let tracks: [Track]
     let visits: [Visit]
 
-    private static let solid = StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
-    private static let dashed = StrokeStyle(lineWidth: 4, lineCap: .round, dash: [6, 8])
-
     var body: some View {
-        Map {
-            ForEach(tracks) { track in
-                MapPolyline(coordinates: track.points.map {
-                    CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
-                })
-                .stroke(Theme.accent, style: track.isGoogleActivity ? Self.dashed : Self.solid)
-            }
-            ForEach(visits) { visit in
-                Marker(
-                    visit.name ?? "Ort",
-                    systemImage: "mappin",
-                    coordinate: CLLocationCoordinate2D(latitude: visit.latitude, longitude: visit.longitude)
-                )
-                .tint(Theme.contour)
-            }
-        }
-        .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll))
-        .mapControls {
-            MapUserLocationButton()
-            MapCompass()
-            MapScaleView()
-        }
+        TerrainMapView(tracks: tracks, visits: visits)
     }
 }
 

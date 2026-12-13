@@ -1,0 +1,132 @@
+import LH2GPXCore
+import MapKit
+import SwiftData
+import SwiftUI
+
+/// Gelände-Karte: Apple-Karte mit Relief, eigenen Höhenlinien, Wegen und Orten.
+/// Nutzt MKMapView, weil nur dort eigene Kachel-Overlays möglich sind.
+struct TerrainMapView: UIViewRepresentable {
+    let tracks: [Track]
+    let visits: [Visit]
+
+    @AppStorage(AppSettings.contoursKey) private var showContours = true
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        let configuration = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .muted)
+        configuration.pointOfInterestFilter = .excludingAll
+        map.preferredConfiguration = configuration
+        map.showsCompass = true
+        map.showsScale = true
+        map.delegate = context.coordinator
+        map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.visitID)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.updateContours(on: map, enabled: showContours, isDark: colorScheme == .dark)
+        coordinator.updateContent(on: map, tracks: tracks, visits: visits)
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    final class Coordinator: NSObject, @preconcurrency MKMapViewDelegate {
+        static let visitID = "visit"
+
+        private var contourOverlay: ContourTileOverlay?
+        private var contentKey: [PersistentIdentifier] = []
+
+        func updateContours(on map: MKMapView, enabled: Bool, isDark: Bool) {
+            if let current = contourOverlay, !enabled || current.isDark != isDark {
+                map.removeOverlay(current)
+                contourOverlay = nil
+            }
+            guard enabled, contourOverlay == nil else { return }
+            let color = UIColor(named: "Contour")?.resolvedColor(with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)) ?? .systemOrange
+            let overlay = ContourTileOverlay(lineColor: color, isDark: isDark)
+            map.addOverlay(overlay, level: .aboveRoads)
+            contourOverlay = overlay
+            // Wege bleiben über den Höhenlinien.
+            for polyline in map.overlays.compactMap({ $0 as? TrackPolyline }) {
+                map.removeOverlay(polyline)
+                map.addOverlay(polyline, level: .aboveRoads)
+            }
+        }
+
+        func updateContent(on map: MKMapView, tracks: [Track], visits: [Visit]) {
+            let key = tracks.map(\.persistentModelID) + visits.map(\.persistentModelID)
+            guard key != contentKey else { return }
+            contentKey = key
+
+            map.removeOverlays(map.overlays.filter { $0 is TrackPolyline })
+            map.removeAnnotations(map.annotations.filter { $0 is MKPointAnnotation })
+
+            for track in tracks {
+                let coordinates = track.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+                guard coordinates.count > 1 else { continue }
+                let polyline = TrackPolyline(coordinates: coordinates, count: coordinates.count)
+                polyline.isDashed = track.isGoogleActivity
+                map.addOverlay(polyline, level: .aboveRoads)
+            }
+            for visit in visits {
+                let annotation = MKPointAnnotation()
+                annotation.coordinate = CLLocationCoordinate2D(latitude: visit.latitude, longitude: visit.longitude)
+                annotation.title = visit.name
+                map.addAnnotation(annotation)
+            }
+            zoomToContent(map)
+        }
+
+        private func zoomToContent(_ map: MKMapView) {
+            var rect = MKMapRect.null
+            for overlay in map.overlays where overlay is TrackPolyline {
+                rect = rect.union(overlay.boundingMapRect)
+            }
+            for annotation in map.annotations where annotation is MKPointAnnotation {
+                let point = MKMapPoint(annotation.coordinate)
+                rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
+            }
+            guard !rect.isNull else { return }
+            // Mindestgröße, damit ein einzelner Ort nicht maximal herangezoomt wird.
+            let minimum = 2_000 * MKMapPointsPerMeterAtLatitude(rect.origin.coordinate.latitude)
+            if rect.size.width < minimum {
+                rect = rect.insetBy(dx: -(minimum - rect.size.width) / 2, dy: -(minimum - rect.size.height) / 2)
+            }
+            map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 220, right: 40), animated: false)
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+            if let tiles = overlay as? MKTileOverlay {
+                return MKTileOverlayRenderer(tileOverlay: tiles)
+            }
+            if let polyline = overlay as? TrackPolyline {
+                let renderer = MKPolylineRenderer(polyline: polyline)
+                renderer.strokeColor = UIColor(named: "AccentColor")
+                renderer.lineWidth = polyline.isDashed ? 4 : 5
+                renderer.lineCap = .round
+                renderer.lineJoin = .round
+                if polyline.isDashed { renderer.lineDashPattern = [6, 8] }
+                return renderer
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+            guard annotation is MKPointAnnotation,
+                  let view = mapView.dequeueReusableAnnotationView(withIdentifier: Self.visitID, for: annotation) as? MKMarkerAnnotationView
+            else { return nil }
+            view.markerTintColor = UIColor(named: "Contour")
+            view.glyphImage = UIImage(systemName: "mappin")
+            return view
+        }
+    }
+}
+
+/// Linie eines Weges; gestrichelt für Google-Aktivitäten (nur Luftlinie).
+nonisolated final class TrackPolyline: MKPolyline {
+    var isDashed = false
+}

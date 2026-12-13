@@ -5,6 +5,7 @@ import WeatherKit
 struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @AppStorage(AppSettings.iCloudSyncKey) private var iCloudSyncEnabled = true
+    @AppStorage(AppSettings.contoursKey) private var showContours = true
     @Environment(\.colorScheme) private var colorScheme
     @State private var attribution: WeatherAttribution?
 
@@ -20,6 +21,14 @@ struct SettingsView: View {
                     Text("iCloud")
                 } footer: {
                     Text("Deine Tage und Wege werden in deinem privaten iCloud gespeichert. Eine Änderung wirkt nach dem nächsten Start der App.")
+                }
+
+                Section {
+                    Toggle("Höhenlinien auf der Karte", isOn: $showContours)
+                } header: {
+                    Text("Karte")
+                } footer: {
+                    Text("Die Höhenlinien werden auf dem iPhone aus freien Höhendaten berechnet. Angesehene Gebiete bleiben offline verfügbar.")
                 }
 
                 Section("Apple Intelligence") {
@@ -42,6 +51,10 @@ struct SettingsView: View {
 
                 Section("Info") {
                     LabeledContent("Version", value: appVersion)
+                    Link(destination: URL(string: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md")!) {
+                        Text("Höhendaten: Terrain Tiles on AWS (Mapzen), SRTM/USGS, Copernicus EU-DEM u. a.")
+                            .font(.footnote)
+                    }
                     if let attribution {
                         Link(destination: attribution.legalPageURL) {
                             AsyncImage(url: colorScheme == .dark
