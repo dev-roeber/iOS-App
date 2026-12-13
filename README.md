@@ -37,8 +37,8 @@ ci_scripts/             Xcode-Cloud-Skripte
 ## Stand
 
 - [x] Gerüst: Projekt, Entitlements, Datenmodell, Tabs Verlauf / Karte / Einstellungen
-- [ ] Import Google-Zeitachse (JSON/ZIP) und GPX
-- [ ] GPX-Export
+- [x] Import Google-Zeitachse (iPhone-Export, Android `Timeline.json`, `Records.json`) und GPX. ZIP wird nicht gelesen.
+- [x] GPX-Export (Tag oder Zeitraum, Aufenthalte als Wegpunkte)
 - [ ] Wetter pro Tag (Grundgerüst vorhanden)
 - [ ] Tagesrückblick mit Apple Intelligence (Grundgerüst vorhanden)
 - [ ] Aufnahme eigener Wege

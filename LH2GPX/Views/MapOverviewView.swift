@@ -8,7 +8,7 @@ struct MapOverviewView: View {
     var body: some View {
         let recent = days.prefix(30)
         DayMap(
-            tracks: recent.flatMap { $0.tracks ?? [] },
+            tracks: recent.flatMap(\.displayTracks),
             visits: recent.flatMap { $0.visits ?? [] }
         )
     }

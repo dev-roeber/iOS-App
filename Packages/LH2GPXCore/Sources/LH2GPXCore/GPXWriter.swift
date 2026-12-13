@@ -11,8 +11,19 @@ public struct GPXTrack: Sendable {
     }
 }
 
+/// Ein Wegpunkt (`<wpt>`), z. B. ein Aufenthalt.
+public struct GPXWaypoint: Sendable {
+    public var name: String?
+    public var point: TrackPoint
+
+    public init(name: String?, point: TrackPoint) {
+        self.name = name
+        self.point = point
+    }
+}
+
 public enum GPXWriter {
-    public static func write(_ tracks: [GPXTrack], creator: String = "LH2GPX") -> String {
+    public static func write(_ tracks: [GPXTrack], waypoints: [GPXWaypoint] = [], creator: String = "LH2GPX") -> String {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime]
 
@@ -21,6 +32,12 @@ public enum GPXWriter {
         <gpx version="1.1" creator="\(escape(creator))" xmlns="http://www.topografix.com/GPX/1/1">
 
         """
+        for waypoint in waypoints where waypoint.point.isValid {
+            xml += "  <wpt lat=\"\(format(waypoint.point.latitude))\" lon=\"\(format(waypoint.point.longitude))\">"
+            if let time = waypoint.point.timestamp { xml += "<time>\(iso.string(from: time))</time>" }
+            if let name = waypoint.name { xml += "<name>\(escape(name))</name>" }
+            xml += "</wpt>\n"
+        }
         for track in tracks {
             xml += "  <trk>\n    <name>\(escape(track.name))</name>\n    <trkseg>\n"
             for point in track.points where point.isValid {

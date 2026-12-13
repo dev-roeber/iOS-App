@@ -12,8 +12,6 @@ struct ImportSection: View {
     @State private var resultMessage: String?
     @State private var showingHelp = false
 
-    private static let gpxType = UTType(filenameExtension: "gpx") ?? .xml
-
     var body: some View {
         Section {
             Button {
@@ -31,7 +29,7 @@ struct ImportSection: View {
             } label: {
                 Label("GPX importieren", systemImage: "doc.badge.plus")
             }
-            .fileImporter(isPresented: $showingGPXImporter, allowedContentTypes: [Self.gpxType], allowsMultipleSelection: true) { result in
+            .fileImporter(isPresented: $showingGPXImporter, allowedContentTypes: [.gpx], allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result, !urls.isEmpty else { return }
                 run { try await $0.importGPX(from: urls) }
             }

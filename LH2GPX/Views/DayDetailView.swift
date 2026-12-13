@@ -7,7 +7,7 @@ struct DayDetailView: View {
     let day: Day
 
     var body: some View {
-        DayMap(tracks: day.tracks ?? [], visits: day.visits ?? [])
+        DayMap(tracks: day.displayTracks, visits: day.visits ?? [])
             .ignoresSafeArea(edges: .bottom)
             .safeAreaInset(edge: .bottom) {
                 GlassEffectContainer(spacing: 12) {
@@ -20,6 +20,17 @@ struct DayDetailView: View {
             }
             .navigationTitle(day.date.formatted(.dateTime.day().month(.wide).year()))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(
+                        item: GPXExport.file(for: [day]),
+                        preview: SharePreview("GPX für diesen Tag")
+                    ) {
+                        Label("Als GPX teilen", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(day.tracks?.isEmpty ?? true)
+                }
+            }
             .task {
                 await DayWeatherService.loadIfNeeded(for: day)
             }
@@ -66,15 +77,9 @@ struct DayMap: View {
     private static let solid = StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
     private static let dashed = StrokeStyle(lineWidth: 4, lineCap: .round, dash: [6, 8])
 
-    /// Google-Aktivitäten sind nur Luftlinien. Gibt es echte Verläufe, werden nur diese gezeigt.
-    private var visibleTracks: [Track] {
-        let hasRealPaths = tracks.contains { !$0.isGoogleActivity }
-        return hasRealPaths ? tracks.filter { !$0.isGoogleActivity } : tracks
-    }
-
     var body: some View {
         Map {
-            ForEach(visibleTracks) { track in
+            ForEach(tracks) { track in
                 MapPolyline(coordinates: track.points.map {
                     CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
                 })

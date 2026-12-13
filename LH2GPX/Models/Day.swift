@@ -30,6 +30,14 @@ final class Day {
         self.date = Calendar.current.startOfDay(for: date)
     }
 
+    /// Wege für Karte und Export. Google-Aktivitäten sind nur Luftlinien;
+    /// gibt es echte Verläufe, werden nur diese gezeigt.
+    var displayTracks: [Track] {
+        let all = tracks ?? []
+        let hasRealPaths = all.contains { !$0.isGoogleActivity }
+        return hasRealPaths ? all.filter { !$0.isGoogleActivity } : all
+    }
+
     /// Google liefert Aktivitäten mit eigener Distanz und zusätzlich rohe Verläufe,
     /// die sich zeitlich überschneiden. Gibt es Aktivitäten, zählen nur diese plus
     /// eigene Aufnahmen und GPX-Wege, sonst alle Wege.

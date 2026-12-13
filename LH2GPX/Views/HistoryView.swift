@@ -4,6 +4,7 @@ import SwiftUI
 /// Alle Tage, neueste zuerst, nach Monat gruppiert.
 struct HistoryView: View {
     @Query(sort: \Day.date, order: .reverse) private var days: [Day]
+    @State private var showingExport = false
 
     var body: some View {
         NavigationStack {
@@ -29,6 +30,20 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("Verlauf")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingExport = true
+                    } label: {
+                        Label("Exportieren", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(days.isEmpty)
+                }
+            }
+            .sheet(isPresented: $showingExport) {
+                RangeExportSheet(days: days)
+                    .presentationDetents([.medium])
+            }
             .navigationDestination(for: Day.self) { day in
                 DayDetailView(day: day)
             }
@@ -67,6 +82,53 @@ private struct DayRow: View {
                 Image(systemName: symbol)
                     .symbolRenderingMode(.multicolor)
             }
+        }
+    }
+}
+
+/// Export eines Zeitraums als eine GPX-Datei.
+private struct RangeExportSheet: View {
+    let days: [Day]
+    @State private var from: Date
+    @State private var to: Date
+    @State private var file: GPXFile?
+
+    init(days: [Day]) {
+        self.days = days
+        let newest = days.first?.date ?? .now
+        _to = State(initialValue: newest)
+        _from = State(initialValue: Calendar.current.date(byAdding: .day, value: -6, to: newest) ?? newest)
+    }
+
+    private var selected: [Day] {
+        let start = Calendar.current.startOfDay(for: from)
+        let end = Calendar.current.startOfDay(for: to)
+        return days.filter { $0.date >= start && $0.date <= end }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker("Von", selection: $from, in: ...to, displayedComponents: .date)
+                DatePicker("Bis", selection: $to, in: from..., displayedComponents: .date)
+                LabeledContent("Tage mit Daten", value: "\(selected.count)")
+                if let file {
+                    ShareLink(item: file, preview: SharePreview(file.fileName)) {
+                        Label("Als GPX teilen", systemImage: "square.and.arrow.up")
+                    }
+                } else {
+                    Button {
+                        file = GPXExport.file(for: selected)
+                    } label: {
+                        Label("GPX-Datei erstellen", systemImage: "doc.badge.gearshape")
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+            .onChange(of: from) { file = nil }
+            .onChange(of: to) { file = nil }
+            .navigationTitle("Zeitraum exportieren")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }

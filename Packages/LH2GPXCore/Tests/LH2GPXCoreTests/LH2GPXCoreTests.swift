@@ -60,6 +60,16 @@ struct GPXWriterTests {
         #expect(gpx.contains("<trkpt lat=\"52.5000000\" lon=\"13.4000000\"><ele>10.0</ele><time>1970-01-01T00:00:00Z</time></trkpt>"))
     }
 
+    @Test func writesWaypointsBeforeTracks() {
+        let gpx = GPXWriter.write(
+            [GPXTrack(name: "t", points: [TrackPoint(latitude: 1, longitude: 1)])],
+            waypoints: [GPXWaypoint(name: "Café <1>", point: TrackPoint(latitude: 52.5, longitude: 13.4))]
+        )
+        #expect(gpx.contains("<wpt lat=\"52.5000000\" lon=\"13.4000000\"><name>Café &lt;1&gt;</name></wpt>"))
+        let wpt = gpx.range(of: "<wpt")!, trk = gpx.range(of: "<trk>")!
+        #expect(wpt.lowerBound < trk.lowerBound)
+    }
+
     @Test func skipsInvalidPoints() {
         let gpx = GPXWriter.write([GPXTrack(name: "x", points: [TrackPoint(latitude: 0, longitude: 0)])])
         #expect(!gpx.contains("<trkpt"))
