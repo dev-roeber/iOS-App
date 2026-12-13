@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// Ein Tag: Karte mit allen Wegen und Aufenthalten, darüber eine Glas-Karte mit Kennzahlen.

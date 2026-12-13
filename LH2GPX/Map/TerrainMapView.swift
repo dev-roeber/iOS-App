@@ -42,7 +42,7 @@ struct TerrainMapView: UIViewRepresentable {
         Coordinator()
     }
 
-    final class Coordinator: NSObject, @preconcurrency MKMapViewDelegate {
+    final class Coordinator: NSObject, MKMapViewDelegate {
         static let visitID = "visit"
 
         private var contourOverlay: ContourTileOverlay?
