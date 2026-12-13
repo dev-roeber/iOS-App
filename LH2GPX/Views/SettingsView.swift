@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.contoursKey) private var showContours = true
     @Environment(\.colorScheme) private var colorScheme
     @State private var attribution: WeatherAttribution?
+    @State private var confirmDeleteAll = false
 
     var body: some View {
         NavigationStack {
@@ -42,10 +43,24 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    Button("Alle Daten löschen", role: .destructive) { confirmDeleteAll = true }
+                } footer: {
+                    Text("Einzelne Tage löschst du in „Tage“ durch Wischen nach links.")
+                }
+                .confirmationDialog(
+                    "Alle Tage, Wege und Orte löschen?",
+                    isPresented: $confirmDeleteAll,
+                    titleVisibility: .visible
+                ) {
+                    Button("Alles löschen", role: .destructive) { DataStore.deleteAll(in: context) }
+                } message: {
+                    Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht.")
+                }
+
                 #if DEBUG
                 Section("Entwicklung") {
                     Button("Beispieldaten anlegen") { SampleData.insert(into: context) }
-                    Button("Alle Daten löschen", role: .destructive) { SampleData.deleteAll(in: context) }
                 }
                 #endif
 

@@ -38,12 +38,5 @@ enum SampleData {
         }
         try? context.save()
     }
-
-    static func deleteAll(in context: ModelContext) {
-        try? context.delete(model: Track.self)
-        try? context.delete(model: Visit.self)
-        try? context.delete(model: Day.self)
-        try? context.save()
-    }
 }
 #endif

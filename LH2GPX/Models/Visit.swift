@@ -10,11 +10,14 @@ final class Visit {
     var longitude: Double = 0
     var startDate: Date?
     var endDate: Date?
+    /// Google-Place-ID, damit gleiche Orte denselben Namen bekommen.
+    var placeID: String?
 
     var day: Day?
 
-    init(name: String?, latitude: Double, longitude: Double, startDate: Date?, endDate: Date?) {
+    init(name: String?, latitude: Double, longitude: Double, startDate: Date?, endDate: Date?, placeID: String? = nil) {
         self.name = name
+        self.placeID = placeID
         self.latitude = latitude
         self.longitude = longitude
         self.startDate = startDate

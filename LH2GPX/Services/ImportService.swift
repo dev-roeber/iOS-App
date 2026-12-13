@@ -36,7 +36,8 @@ actor ImportService {
                     latitude: visit.latitude,
                     longitude: visit.longitude,
                     startDate: visit.start,
-                    endDate: visit.end
+                    endDate: visit.end,
+                    placeID: visit.placeID
                 )
                 modelContext.insert(model)
                 model.day = day

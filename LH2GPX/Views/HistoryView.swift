@@ -5,6 +5,7 @@ import SwiftUI
 struct HistoryView: View {
     @Query(sort: \Day.date, order: .reverse) private var days: [Day]
     @State private var showingExport = false
+    @Environment(\.modelContext) private var context
     @State private var question = ""
     @State private var answer: QuestionAnswer?
     @State private var isAsking = false
@@ -50,6 +51,10 @@ struct HistoryView: View {
                                     NavigationLink(value: day) {
                                         DayRow(day: day)
                                     }
+                                }
+                                .onDelete { offsets in
+                                    for index in offsets { context.delete(month.days[index]) }
+                                    try? context.save()
                                 }
                             }
                         }

@@ -20,6 +20,17 @@ enum DataStore {
             fatalError("SwiftData-Container konnte nicht erstellt werden: \(error)")
         }
     }
+
+    /// Einzeln löschen statt Batch-Delete: nur so übernimmt der CloudKit-Sync die Löschung.
+    static func deleteAll(in context: ModelContext) {
+        for day in (try? context.fetch(FetchDescriptor<Day>())) ?? [] {
+            context.delete(day) // Wege und Orte folgen per Cascade
+        }
+        for track in (try? context.fetch(FetchDescriptor<Track>(predicate: #Predicate { $0.day == nil }))) ?? [] {
+            context.delete(track)
+        }
+        try? context.save()
+    }
 }
 
 /// Einstellungen, die vor dem Erstellen des Containers gelesen werden müssen.

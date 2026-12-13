@@ -3,6 +3,7 @@ import SwiftUI
 /// Ein Tag: Karte mit allen Wegen und Aufenthalten, darüber eine Glas-Karte mit Kennzahlen.
 struct DayDetailView: View {
     let day: Day
+    @Environment(\.modelContext) private var context
 
     var body: some View {
         DayMap(tracks: day.displayTracks, visits: day.visits ?? [])
@@ -29,6 +30,7 @@ struct DayDetailView: View {
             }
             .task {
                 await DayWeatherService.loadIfNeeded(for: day)
+                await PlaceNameService.fillNames(for: day, in: context)
             }
     }
 
