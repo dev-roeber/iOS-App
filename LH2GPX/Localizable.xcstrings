@@ -31,6 +31,16 @@
         }
       }
     },
+    "%lld Orte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld places"
+          }
+        }
+      }
+    },
     "%lld Tage": {
       "localizations": {
         "en": {
@@ -47,6 +57,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Imported %1$lld days, %2$lld routes and %3$lld places."
+          }
+        }
+      }
+    },
+    "%lld Titel erstellt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld titles created …"
+          }
+        }
+      }
+    },
+    "%lld× besucht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visited %lld×"
           }
         }
       }
@@ -151,6 +181,16 @@
         }
       }
     },
+    "Alles läuft auf deinem Gerät. Titel wie „Radtour zum Ammersee“ entstehen beim Öffnen eines Tages und nach jeder Aufnahme und werden mit iCloud synchronisiert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything runs on your device. Titles like “Bike ride to the lake” are created when you open a day and after each recording, and sync with iCloud."
+          }
+        }
+      }
+    },
     "Alles löschen": {
       "localizations": {
         "en": {
@@ -167,6 +207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Share as GPX"
+          }
+        }
+      }
+    },
+    "An welchen Tagen war ich am meisten unterwegs?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On which days did I travel the most?"
           }
         }
       }
@@ -261,6 +311,26 @@
         }
       }
     },
+    "Apple Intelligence nicht verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence not available"
+          }
+        }
+      }
+    },
+    "Apple Intelligence sucht und rechnet direkt in deinen Tagen, Wegen und Orten. Alles bleibt auf deinem iPhone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence searches and calculates right in your days, trips and places. Everything stays on your iPhone."
+          }
+        }
+      }
+    },
     "Apple Intelligence wird noch vorbereitet. Versuche es später erneut.": {
       "localizations": {
         "en": {
@@ -307,6 +377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Type"
+          }
+        }
+      }
+    },
+    "Assistent öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Assistant"
           }
         }
       }
@@ -401,12 +481,32 @@
         }
       }
     },
+    "Automatische Titel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic Titles"
+          }
+        }
+      }
+    },
     "Bahn, Schiff, sonstige": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Train, boat, other"
+          }
+        }
+      }
+    },
+    "Beantwortet eine Frage zu deinen Wegen, Strecken und Orten mit Apple Intelligence.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answers a question about your trips, distances and places with Apple Intelligence."
           }
         }
       }
@@ -521,12 +621,42 @@
         }
       }
     },
+    "Das hat nicht geklappt. Versuche es gleich noch einmal.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That didn't work. Please try again in a moment."
+          }
+        }
+      }
+    },
+    "Das war zu viel auf einmal. Stell die Frage bitte etwas enger.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That was too much at once. Please ask a narrower question."
+          }
+        }
+      }
+    },
     "Dauer": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Duration"
+          }
+        }
+      }
+    },
+    "Dazu kann ich leider nichts sagen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorry, I can't help with that."
           }
         }
       }
@@ -811,12 +941,52 @@
         }
       }
     },
+    "Frag deine Wege": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Your Trips"
+          }
+        }
+      }
+    },
+    "Frag einfach drauflos.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Just ask."
+          }
+        }
+      }
+    },
     "Frag: Wo war ich im Mai?": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Ask: Where was I in May?"
+          }
+        }
+      }
+    },
+    "Frage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Question"
+          }
+        }
+      }
+    },
+    "Frage zu deinen Wegen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Question about your trips"
           }
         }
       }
@@ -971,6 +1141,16 @@
         }
       }
     },
+    "Ich habe keinen Besuch gefunden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I couldn't find a visit."
+          }
+        }
+      }
+    },
     "Imperial (mi, °F)": {
       "localizations": {
         "en": {
@@ -1017,6 +1197,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Importing …"
+          }
+        }
+      }
+    },
+    "In Spotlight zeigen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Spotlight"
           }
         }
       }
@@ -1171,6 +1361,16 @@
         }
       }
     },
+    "Letzter Besuch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last Visit"
+          }
+        }
+      }
+    },
     "Luftdruck": {
       "localizations": {
         "en": {
@@ -1291,6 +1491,26 @@
         }
       }
     },
+    "Neuen Titel vorschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggest New Title"
+          }
+        }
+      }
+    },
+    "Neues Gespräch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New conversation"
+          }
+        }
+      }
+    },
     "Nicht angemeldet": {
       "localizations": {
         "en": {
@@ -1357,6 +1577,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
+          }
+        }
+      }
+    },
+    "Ort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Place"
+          }
+        }
+      }
+    },
+    "Ort öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Place"
           }
         }
       }
@@ -1461,12 +1701,32 @@
         }
       }
     },
+    "Sag zum Beispiel „Frag LH2GPX“, „Starte eine Aufnahme mit LH2GPX“ oder „Wie weit war ich unterwegs mit LH2GPX“.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For example, say “Ask LH2GPX”, “Start a recording with LH2GPX” or “How far did I travel with LH2GPX”."
+          }
+        }
+      }
+    },
     "Sag zum Beispiel „Starte eine Aufnahme mit LH2GPX“ oder „Wie weit war ich unterwegs mit LH2GPX“.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "For example, say “Start a recording with LH2GPX” or “How far did I travel with LH2GPX”."
+          }
+        }
+      }
+    },
+    "Sagt, wann du zuletzt an einem Ort warst.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tells you when you were last at a place."
           }
         }
       }
@@ -1517,6 +1777,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boat"
+          }
+        }
+      }
+    },
+    "Senden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
           }
         }
       }
@@ -1651,12 +1921,42 @@
         }
       }
     },
+    "Suche": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search"
+          }
+        }
+      }
+    },
+    "Suche in deinen Wegen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching your trips …"
+          }
+        }
+      }
+    },
     "Tag": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Day"
+          }
+        }
+      }
+    },
+    "Tag öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Day"
           }
         }
       }
@@ -1687,6 +1987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Days with Data"
+          }
+        }
+      }
+    },
+    "Tage und Orte erscheinen in der Spotlight-Suche und können per Siri abgerufen werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Days and places appear in Spotlight search and can be retrieved with Siri."
           }
         }
       }
@@ -1761,6 +2071,46 @@
         }
       }
     },
+    "Titel bearbeiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Title"
+          }
+        }
+      }
+    },
+    "Titel entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Title"
+          }
+        }
+      }
+    },
+    "Titel für die letzten 30 Tage erstellen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create titles for the last 30 days"
+          }
+        }
+      }
+    },
+    "Titel wird erstellt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creating title …"
+          }
+        }
+      }
+    },
     "U-Bahn / Tram": {
       "localizations": {
         "en": {
@@ -1811,6 +2161,16 @@
         }
       }
     },
+    "Vergleiche diesen und letzten Monat.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare this month with last month."
+          }
+        }
+      }
+    },
     "Version": {
       "localizations": {
         "en": {
@@ -1837,6 +2197,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chance %@"
+          }
+        }
+      }
+    },
+    "Wann war ich zuletzt am See?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When was I last at the lake?"
+          }
+        }
+      }
+    },
+    "Was möchtest du wissen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What would you like to know?"
+          }
+        }
+      }
+    },
+    "Was war meine längste Radtour?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What was my longest bike ride?"
           }
         }
       }
@@ -1931,12 +2321,42 @@
         }
       }
     },
+    "Wetter-Einordnung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather Insight"
+          }
+        }
+      }
+    },
+    "Wetter-Einordnung: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather insight: %@"
+          }
+        }
+      }
+    },
     "Wie System": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "System Default"
+          }
+        }
+      }
+    },
+    "Wie weit war ich diesen Monat unterwegs?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How far did I travel this month?"
           }
         }
       }
@@ -1957,6 +2377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wind"
+          }
+        }
+      }
+    },
+    "Zeigt alle Tage, an denen du an diesem Ort warst.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows all days you were at this place."
           }
         }
       }
@@ -2061,6 +2491,16 @@
         }
       }
     },
+    "Zuletzt am %@. Insgesamt warst du %lld-mal dort.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last on %1$@. You've been there %2$lld times in total."
+          }
+        }
+      }
+    },
     "Zurückgelegte Strecke": {
       "localizations": {
         "en": {
@@ -2121,12 +2561,42 @@
         }
       }
     },
+    "zuletzt %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "last %@"
+          }
+        }
+      }
+    },
     "Älterer Google-Takeout-Export": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Older Google Takeout Export"
+          }
+        }
+      }
+    },
+    "Öffnet den Chat „Frag deine Wege“.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the “Ask Your Trips” chat."
+          }
+        }
+      }
+    },
+    "Öffnet einen Tag mit Karte, Wetter und Rückblick.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens a day with map, weather and recap."
           }
         }
       }
