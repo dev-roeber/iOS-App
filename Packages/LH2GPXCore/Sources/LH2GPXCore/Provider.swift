@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 public enum AIProvider: String, CaseIterable, Sendable, Codable {
     case apple = "Apple Intelligence"
@@ -20,8 +21,27 @@ public enum AIProvider: String, CaseIterable, Sendable, Codable {
     }
 }
 
+/// Only explicit gateway policy metadata, never guessed model specifications.
+public struct ProviderModel: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let maxOutput: Int?
+    public let contextBudget: Int?
+
+    private static func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let integer = Int(exactly:number.doubleValue), (1...2_000_000).contains(integer) else { return nil }
+        return integer
+    }
+
+    fileprivate init(id: String, entry: [String:Any], custom: Bool) {
+        self.id = id
+        maxOutput = custom ? Self.integer(entry["gateway_max_output_tokens"]) : nil
+        contextBudget = custom ? Self.integer(entry["gateway_context_budget"]) : nil
+    }
+}
+
 public struct ProviderRequest: Sendable {
-    public enum Failure: Error { case endpoint, model, input, response, unsupported }
+    public enum Failure: Error { case endpoint, model, input, response, unsupported, context }
     public enum Mode: String, Sendable { case plan, text, probe }
     public let provider: AIProvider
     public let base: URL
@@ -29,12 +49,13 @@ public struct ProviderRequest: Sendable {
     public let model: String
     public let payload: Data?
     public let limit: Int
+    public let requestedLimit: Int
     public let mode: Mode
     public var streaming: Bool { mode != .plan }
     public var account: String { provider.rawValue + "|" + base.absoluteString }
     public var scope: String { account + "|" + model + "|" + String(limit) + "|" + mode.rawValue }
 
-    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan) throws {
+    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan, capabilities: ProviderModel? = nil) throws {
         let address = (provider.custom ? server : provider.base).trimmingCharacters(in: .whitespacesAndNewlines)
         guard provider != .apple, address.count < 512, !address.contains("\\"),
               let components = URLComponents(string: address), components.scheme?.lowercased() == "https",
@@ -45,8 +66,12 @@ public struct ProviderRequest: Sendable {
         self.base = base
         self.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         self.mode = mode
-        self.limit = mode == .plan ? min(1024, max(64,limit)) : (mode == .probe ? 32 : min(8192, max(256,limit)))
+        let wanted = mode == .plan ? min(1024, max(64,limit)) : (mode == .probe ? 32 : min(8192, max(256,limit)))
+        requestedLimit = wanted
+        let policy = provider.custom && capabilities?.id == self.model ? capabilities : nil
+        let ceiling = min(wanted, policy?.maxOutput ?? wanted)
         guard let question else {
+            self.limit = ceiling
             url = base.appendingPathComponent("models")
             payload = nil
             return
@@ -67,6 +92,13 @@ public struct ProviderRequest: Sendable {
         let instruction = mode == .plan ? planningInstruction : (mode == .probe
             ? "Reply with exactly OK."
             : "Answer the user directly. You have no access to the user's location history, personal records or previous messages. Do not invent personal travel facts. If the question requires those records, explain that the local history search is required.")
+        // Match the private gateway's conservative UTF-8 policy, not a tokenizer.
+        if let contextBudget = policy?.contextBudget {
+            let reserve = 256 + 2 * 32 + instruction.utf8.count + question.utf8.count
+            let remaining = contextBudget - reserve
+            guard remaining > 0 else { throw Failure.context }
+            self.limit = min(ceiling, remaining)
+        } else { self.limit = ceiling }
         let user = ["role":"user","content":question]
         var body: [String:Any] = ["model":self.model]
         if provider == .anthropic {
@@ -97,9 +129,23 @@ public struct ProviderRequest: Sendable {
         guard data.count <= 1_048_576, let obj = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw Failure.response }
         return obj
     }
-    public func models(_ data: Data) throws -> [String] {
+    public func modelCatalog(_ data: Data) throws -> [ProviderModel] {
         guard let list = try object(data)["data"] as? [[String:Any]] else { throw Failure.response }
-        return Set(list.compactMap { $0["id"] as? String }.filter { $0.count <= 160 && LocalQuery.accepts($0) }).sorted()
+        var entries: [String:ProviderModel] = [:]
+        var conflicts = Set<String>()
+        for item in list {
+            guard let id = item["id"] as? String, id.count <= 160, LocalQuery.accepts(id) else { continue }
+            let entry = ProviderModel(id:id, entry:item, custom:provider.custom)
+            if let old = entries[id], old != entry { conflicts.insert(id) }
+            entries[id] = entry
+        }
+        // Duplicated contradictory capability metadata is not authoritative.
+        return entries.values.map { entry in
+            conflicts.contains(entry.id) ? ProviderModel(id:entry.id, entry:[:], custom:false) : entry
+        }.sorted { $0.id < $1.id }
+    }
+    public func models(_ data: Data) throws -> [String] {
+        try modelCatalog(data).map(\.id)
     }
 
     public func plan(_ data: Data, question: String) throws -> (LocalQuery,Int?) {

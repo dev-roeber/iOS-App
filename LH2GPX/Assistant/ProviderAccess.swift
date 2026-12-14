@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import LH2GPXCore
+import Observation
 
 enum ProviderAccess {
     static let enabledKey = "ai.enabled"
@@ -11,20 +12,25 @@ enum ProviderAccess {
     static let textBudgetKey = "ai.textOutputLimit"
     static let telemetryKey = "ai.telemetry.v1"
     private static var telemetryRevision = UUID()
-    nonisolated struct Metric: Codable, Identifiable, Sendable {
-        var id = UUID()
-        var date = Date()
-        let provider: String
-        let stage: String
-        var http: Int?
-        var seconds: Double = 0
-        var firstText: Double?
-        var inputTokens: Int?
-        var outputTokens: Int?
-        var sentBytes: Int = 0
-        var receivedBytes: Int = 0
-        var result: String = ""
-        var finishReason: String?
+    typealias Metric = AIDiagnosticSample
+    static let runtime = Runtime()
+    @Observable final class Runtime {
+        private(set) var catalog: [ProviderModel] = []
+        private(set) var catalogAccount: String?
+        private(set) var catalogDate: Date?
+        private(set) var active: [UUID:Metric] = [:]
+        func updateCatalog(_ models: [ProviderModel], account: String) {
+            catalog = models
+            catalogAccount = account
+            catalogDate = .now
+        }
+        func capability(account: String, model: String) -> ProviderModel? {
+            guard catalogAccount == account else { return nil }
+            return catalog.first { $0.id == model }
+        }
+        func clearCatalog() { catalog = []; catalogAccount = nil; catalogDate = nil }
+        func update(_ metric: Metric) { active[metric.id] = metric }
+        func end(_ id: UUID) { active.removeValue(forKey:id) }
     }
     static func metrics() -> [Metric] {
         guard let data = UserDefaults.standard.data(forKey: telemetryKey),
@@ -32,8 +38,7 @@ enum ProviderAccess {
         return entries
     }
     private static func record(_ metric: Metric) {
-        let cutoff = Date().addingTimeInterval(-30 * 86400)
-        let entries = Array(([metric] + metrics()).filter { $0.date >= cutoff }.prefix(100))
+        let entries = AIDiagnosticSample.retained([metric] + metrics())
         if let data = try? JSONEncoder().encode(entries) {
             UserDefaults.standard.set(data, forKey: telemetryKey)
         }
@@ -48,9 +53,12 @@ enum ProviderAccess {
         let defaults = UserDefaults.standard
         let p = provider
         guard enabled, p != .apple else { throw Failure.disabled }
-        return try ProviderRequest(provider:p, server:defaults.string(forKey:serverKey(p)) ?? "",
+        let base = try ProviderRequest(provider:p, server:defaults.string(forKey:serverKey(p)) ?? "",
+                                       model:defaults.string(forKey:modelKey(p)) ?? "")
+        return try ProviderRequest(provider:p, server:base.base.absoluteString,
                                    model:defaults.string(forKey:modelKey(p)) ?? "", question:question,
-                                   limit: mode == .plan ? (defaults.object(forKey:budgetKey) as? Int ?? 128) : (defaults.object(forKey:textBudgetKey) as? Int ?? 4096), mode:mode)
+                                   limit: mode == .plan ? (defaults.object(forKey:budgetKey) as? Int ?? 128) : (defaults.object(forKey:textBudgetKey) as? Int ?? 4096), mode:mode,
+                                   capabilities:runtime.capability(account:base.account,model:base.model))
     }
 
     private static let service = "de.roeber.LH2GPXWrapper.ai"
@@ -67,12 +75,14 @@ enum ProviderAccess {
         if result == errSecItemNotFound {
             guard SecItemAdd(query.merging(fields) { $1 } as CFDictionary,nil) == errSecSuccess else { throw Failure.key }
         } else if result != errSecSuccess { throw Failure.key }
+        runtime.clearCatalog()
         revoke()
     }
     static func remove(_ account: String? = nil) throws {
         var query = attributes(account ?? "")
         if account == nil { query.removeValue(forKey:kSecAttrAccount as String) }
         let status = SecItemDelete(query as CFDictionary)
+        runtime.clearCatalog()
         revoke()
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.key }
     }
@@ -127,6 +137,7 @@ enum ProviderAccess {
             case .model: return de ? "Modell-ID fehlt oder ist ungültig." : "Missing or invalid model ID."
             case .input: return de ? "Anfrage überschreitet das Eingabelimit oder enthält ungültige Zeichen." : "Input exceeds limits or contains invalid characters."
             case .unsupported: return de ? "Anfrage nicht durch lokale Abfragewerkzeuge darstellbar." : "Query not supported by local tools."
+            case .context: return de ? "Eingabe passt nicht in das gemeldete Gateway-Kontextbudget." : "Input exceeds the reported gateway context budget."
             case .response: break
             }
         }
@@ -169,19 +180,26 @@ enum ProviderAccess {
         return (req, URLSession(configuration:config, delegate:NoRedirect(), delegateQueue:nil))
     }
 
-    static func perform<T>(_ spec: ProviderRequest, validate: (Data) throws -> T) async throws -> T {
-        var metric = Metric(provider: spec.provider.rawValue, stage: spec.payload == nil ? "models" : "plan")
+    static func perform<T>(_ spec: ProviderRequest, diagnostic: Bool = false, validate: (Data) throws -> T) async throws -> T {
+        var metric = Metric(provider: spec.provider.rawValue, stage: spec.payload == nil ? "models" : (diagnostic ? "planProbe" : "plan"))
         let start = ContinuousClock.now
         let scope = sessionScope(spec)
-        metric.sentBytes = spec.payload?.count ?? 0
         let revision = telemetryRevision
-        defer { metric.seconds = elapsed(start); if revision == telemetryRevision { record(metric) } }
+        metric.result = "Connecting"
+        runtime.update(metric)
+        var lastUpdate = 0.0
+        defer { runtime.end(metric.id); metric.seconds = elapsed(start); if revision == telemetryRevision { record(metric) } }
         do {
             let (req, session) = try transport(spec)
+            metric.sentBytes = req.httpBody?.count ?? 0
+            runtime.update(metric)
             defer { session.invalidateAndCancel() }
             let (bytes,response) = try await session.bytes(for:req)
             guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
             metric.http = http.statusCode
+            metric.result = "Receiving"
+            metric.seconds = elapsed(start)
+            runtime.update(metric)
             guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
             var data = Data()
             for try await byte in bytes {
@@ -190,6 +208,10 @@ enum ProviderAccess {
                     guard sessionScope(spec) == scope, try request().account == spec.account else { throw Failure.disabled }
                 }
                 metric.receivedBytes += 1
+                if metric.receivedBytes.isMultiple(of:1024) {
+                    let seconds = elapsed(start)
+                    if seconds - lastUpdate >= 0.25 { metric.seconds = seconds; runtime.update(metric); lastUpdate = seconds }
+                }
                 guard data.count < 1048576 else { throw Failure.network }
                 data.append(byte)
             }
@@ -199,6 +221,8 @@ enum ProviderAccess {
                 metric.inputTokens = (usage["prompt_tokens"] as? Int ?? usage["input_tokens"] as? Int).flatMap { (0...2_000_000).contains($0) ? $0 : nil }
                 metric.outputTokens = (usage["completion_tokens"] as? Int ?? usage["output_tokens"] as? Int).flatMap { (0...2_000_000).contains($0) ? $0 : nil }
             }
+            metric.result = "Validating"
+            runtime.update(metric)
             let result = try validate(data)
             metric.result = "OK"
             return result
@@ -206,6 +230,22 @@ enum ProviderAccess {
             metric.result = explanation(error)
             throw error
         }
+    }
+
+    struct ChatTrace {
+        fileprivate let started = ContinuousClock.now
+        fileprivate let revision: UUID
+        fileprivate let id = UUID()
+    }
+    static func beginChat() -> ChatTrace { ChatTrace(revision:telemetryRevision) }
+    static func finishChat(_ trace: ChatTrace, provider: String, route: String, result: String) {
+        guard trace.revision == telemetryRevision else { return }
+        var metric = Metric(provider:provider,stage:"chat")
+        metric.id = trace.id
+        metric.seconds = elapsed(trace.started)
+        metric.route = route
+        metric.result = result
+        record(metric)
     }
 
     private static func elapsed(_ start: ContinuousClock.Instant) -> Double {
@@ -219,15 +259,22 @@ enum ProviderAccess {
         var metric = Metric(provider:spec.provider.rawValue, stage:spec.mode.rawValue)
         let start = ContinuousClock.now
         let scope = sessionScope(spec)
-        metric.sentBytes = spec.payload?.count ?? 0
         let revision = telemetryRevision
-        defer { metric.seconds = elapsed(start); if revision == telemetryRevision { record(metric) } }
+        metric.result = "Connecting"
+        runtime.update(metric)
+        var lastUpdate = 0.0
+        defer { runtime.end(metric.id); metric.seconds = elapsed(start); if revision == telemetryRevision { record(metric) } }
         do {
             let (req, session) = try transport(spec)
+            metric.sentBytes = req.httpBody?.count ?? 0
+            runtime.update(metric)
             defer { session.invalidateAndCancel() }
             let (bytes,response) = try await session.bytes(for:req)
             guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
             metric.http = http.statusCode
+            metric.result = "Receiving"
+            metric.seconds = elapsed(start)
+            runtime.update(metric)
             guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
             guard http.value(forHTTPHeaderField:"Content-Type")?.lowercased().contains("text/event-stream") == true else { throw Failure.invalidResponse }
             var decoder = ProviderStreamDecoder()
@@ -242,6 +289,8 @@ enum ProviderAccess {
                 metric.receivedBytes += 1
                 guard metric.receivedBytes <= 2_097_152 else { throw Failure.network }
                 if byte != 10 { line.append(byte); continue }
+                let seconds = elapsed(start)
+                if seconds - lastUpdate >= 0.25 { metric.seconds = seconds; runtime.update(metric); lastUpdate = seconds }
                 if line.last == 13 { line.removeLast() }
                 guard let value = String(data:line, encoding:.utf8) else { throw Failure.invalidResponse }
                 line.removeAll(keepingCapacity:true)
@@ -250,7 +299,12 @@ enum ProviderAccess {
                     if let output = delta.outputTokens { metric.outputTokens = output }
                     if let reason = delta.finishReason { metric.finishReason = reason }
                     if !delta.text.isEmpty {
-                        if metric.firstText == nil { metric.firstText = elapsed(start) }
+                        if metric.firstText == nil {
+                            metric.firstText = elapsed(start)
+                            metric.result = "Streaming"
+                            metric.seconds = elapsed(start)
+                            runtime.update(metric)
+                        }
                         text += delta.text
                         onDelta(delta.text)
                     }

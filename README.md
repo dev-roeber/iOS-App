@@ -50,5 +50,7 @@ ci_scripts/             Xcode-Cloud-Skripte
 ## KI und Datenschutz
 - Standortfragen werden lokal ausgewertet; Länder-Folgefragen wie „Und in Italien?“ und Zeitraumkorrekturen behalten den lokalen Kontext.
 - Optionale externe Anbieter unterstützen Abfrageplanung und einen separat aktivierten freien Textmodus (SSE). Der freie Modus erhält keine Datenbank, keinen früheren Chat und keine Standortbelege; Antworten sind keine verifizierten Standortfakten.
-- Mehr → KI und Datenschutz: Modellliste, synthetischer Generierungs-/Streaming- und Abfrageplanungstest, getrennte Tokenlimits, lokale Diagnosehistorie. Fehlende Messwerte bleiben unbekannt. Keychain, HTTPS, Freigaben und Widerruf bleiben erhalten.
+- Mehr → KI und Datenschutz: Modellliste, synthetischer Generierungs-/Streaming- und Abfrageplanungstest, getrennte Tokenlimits, lokale Diagnosehistorie mit Live-Phasen, getrennten Chat-/API-Zählern, Latenzverlauf und gemeldeten Gateway-Budgets. Fehlende Messwerte bleiben unbekannt. Keychain, HTTPS, Freigaben und Widerruf bleiben erhalten.
 - Entwicklungs- und Abnahmezustand: [KI-Architektur](docs/AI-ARCHITECTURE.md), [iPhone-Test](docs/TESTEN-UND-TESTFLIGHT.md). Bis zur bestätigten CI- und Geräteabnahme keine Release-Zusage.
+
+Auf der Hauptkarte: beschriftete Direktaktionen KI-Chat und Heatmap oberhalb der Zeitraum-Zusammenfassung; Gerätelayout separat abnehmen.

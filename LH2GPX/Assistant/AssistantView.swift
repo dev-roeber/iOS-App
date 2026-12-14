@@ -73,6 +73,10 @@ struct AssistantView: View {
                     ForEach(model.messages) { message in
                         VStack(alignment: .leading) {
                             MessageBubble(message: message)
+                            if let route = message.route, message.role != .user {
+                                Label(AITraceLabels.route(route),systemImage:"info.circle")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
                             if let evidence = message.evidence, !evidence.rows.isEmpty {
                                 if evidence.output == .pdf { TravelShare(result:evidence) }
                                 NavigationLink {

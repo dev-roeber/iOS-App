@@ -1,5 +1,6 @@
 import SwiftUI
 import LH2GPXCore
+import Charts
 
 private func trAI(_ de: String, _ en: String) -> String {
     Locale.current.language.languageCode == .german ? de : en
@@ -14,6 +15,7 @@ struct ProviderSettings: View {
     @AppStorage(ProviderAccess.usageKey) private var usage = 0
     @AppStorage(ProviderAccess.grantKey) private var grant = ""
     @State private var failed = false
+    @State private var runtime = ProviderAccess.runtime
 
     var body: some View {
         Form {
@@ -41,37 +43,13 @@ struct ProviderSettings: View {
                               "Output limits are not cost caps. The model and server may have lower limits. Free-form answers cannot access location history."))
                 }
             }
-            if enabled && provider != .apple {
-                let entries = ((try? JSONDecoder().decode([ProviderAccess.Metric].self,from:telemetry)) ?? []).filter { $0.provider == provider.rawValue && $0.date >= Date().addingTimeInterval(-30 * 86400) }
-                Section(trAI("KI-Diagnose · letzte 30 Tage","AI diagnostics · last 30 days")) {
-                    LabeledContent(trAI("Anfragen (max. 100 gespeichert)","Requests (max. 100 stored)"), value:String(entries.count))
-                    LabeledContent(trAI("HTTP-Erfolg","HTTP success"), value:String(entries.filter { $0.http == 200 }.count))
-                    LabeledContent(trAI("Verarbeitung erfolgreich","Processing succeeded"), value:String(entries.filter { $0.result == "OK" }.count))
-                    LabeledContent(trAI("Fehler / unvollständig","Errors / incomplete"), value:String(entries.filter { $0.result != "OK" }.count))
-                    let tokenReports = entries.filter { $0.inputTokens != nil && $0.outputTokens != nil }
-                    LabeledContent(trAI("Gemeldete Tokens gesamt","Reported total tokens"),value:tokenReports.isEmpty ? "—" : String(tokenReports.reduce(0) { $0 + ($1.inputTokens ?? 0) + ($1.outputTokens ?? 0) }))
-                    LabeledContent(trAI("Anfragen mit Tokenangabe","Requests reporting tokens"),value:"\(tokenReports.count)/\(entries.count)")
-                    if let last = entries.first {
-                        LabeledContent(trAI("Letzte Anfrage","Last request"),value:last.date.formatted())
-                        LabeledContent(trAI("Dauer","Duration"),value:last.seconds.formatted(.number.precision(.fractionLength(2))) + " s")
-                        if let first = last.firstText { LabeledContent(trAI("Erste Textausgabe","First text"),value:first.formatted(.number.precision(.fractionLength(3))) + " s") }
-                        LabeledContent("HTTP",value:last.http.map(String.init) ?? "—")
-                        LabeledContent(trAI("Ergebnis","Result"),value:last.result)
-                        LabeledContent(trAI("Daten gesendet / empfangen","Sent / received"),value:"\(last.sentBytes) / \(last.receivedBytes) B")
-                        LabeledContent(trAI("Eingabe / Ausgabe","Input / output"),value:(last.inputTokens.map(String.init) ?? "—") + " / " + (last.outputTokens.map(String.init) ?? "—"))
-                        if let first = last.firstText, let output = last.outputTokens, last.seconds > first, output > 0 {
-                            LabeledContent(trAI("Ausgabe/s (Näherung)","Output/s (approximate)"),value:(Double(output) / (last.seconds - first)).formatted(.number.precision(.fractionLength(1))))
-                        }
-                        if let reason = last.finishReason { LabeledContent(trAI("Abschlussgrund","Finish reason"),value:reason) }
-                    }
-                    ForEach(entries.prefix(10)) { entry in
-                        VStack(alignment:.leading) {
-                            Text(entry.stage + " · " + entry.result)
-                            Text(entry.date.formatted() + " · " + entry.seconds.formatted(.number.precision(.fractionLength(2))) + " s").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    Button(trAI("Diagnoseverlauf löschen","Delete diagnostic history"),role:.destructive) { ProviderAccess.clearMetrics() }
-                }
+            let entries = AIDiagnosticSample.retained((try? JSONDecoder().decode([ProviderAccess.Metric].self,from:telemetry)) ?? [])
+            AIDiagnosticsSections(entries:entries, provider:provider, active:Array(runtime.active.values))
+            Section {
+                Button(trAI("Diagnoseverlauf löschen","Delete diagnostic history"),role:.destructive) { ProviderAccess.clearMetrics() }
+            } footer: {
+                Text(trAI("Nur lokale Messdaten. Maximal 100 Ereignisse in 30 Tagen. Keine Fragen, Antworten, GPS-Daten, Schlüssel oder Serveradressen.",
+                          "Local measurements only. Up to 100 events within 30 days. No prompts, responses, GPS data, keys or endpoint URLs."))
             }
             Section {
                 if enabled && !grant.isEmpty &&
@@ -87,7 +65,7 @@ struct ProviderSettings: View {
             }
         }
         .navigationTitle(trAI("KI und Datenschutz","AI and privacy"))
-        .onChange(of:provider) { ProviderAccess.revoke() }
+        .onChange(of:provider) { runtime.clearCatalog(); ProviderAccess.revoke() }
         .onChange(of:enabled) { ProviderAccess.revoke() }
         .onChange(of:limit) { ProviderAccess.revoke() }
         .onChange(of:textLimit) { ProviderAccess.revoke() }
@@ -99,7 +77,12 @@ private struct EndpointSettings: View {
     @AppStorage private var server: String
     @AppStorage private var model: String
     @State private var secret = ""
-    @State private var models = [String]()
+    @State private var runtime = ProviderAccess.runtime
+    private var models: [ProviderModel] {
+        guard let spec = try? ProviderAccess.request(), spec.provider == provider,
+              runtime.catalogAccount == spec.account else { return [] }
+        return runtime.catalog
+    }
     @State private var status = ""
     @State private var probe = false
     @State private var generationProbe = false
@@ -140,7 +123,17 @@ private struct EndpointSettings: View {
             TextField(trAI("Modell-ID","Model ID"),text:$model)
             if !models.isEmpty {
                 Menu(trAI("Modell wählen","Select model")) {
-                    ForEach(models,id:\.self) { id in Button(id) { model = id } }
+                    ForEach(models) { entry in Button(entry.id) { model = entry.id } }
+                }
+                if let capability = models.first(where: { $0.id == model }) {
+                    LabeledContent(trAI("Gateway-Ausgabelimit","Gateway output limit"), value:capability.maxOutput.map(String.init) ?? "—")
+                    LabeledContent(trAI("Gemeldetes Kontextbudget","Reported context budget"),value:capability.contextBudget.map(String.init) ?? "—")
+                    if let spec = try? ProviderAccess.request(mode:.text) {
+                        LabeledContent(trAI("Antwortbudget vor Eingabe","Output budget before input"),value:String(spec.limit))
+                    }
+                }
+                if let date = runtime.catalogDate {
+                    LabeledContent(trAI("Modellliste geprüft","Model list checked"),value:date.formatted())
                 }
             }
         } footer: {
@@ -148,7 +141,7 @@ private struct EndpointSettings: View {
                       "Use trusted HTTPS URLs without credentials. Custom servers require a compatible chat API. Some listed models may not support it."))
         }
         .textInputAutocapitalization(.never).autocorrectionDisabled()
-        .onChange(of:server) { secret = ""; models = []; status = ""; ProviderAccess.revoke() }
+        .onChange(of:server) { secret = ""; runtime.clearCatalog(); status = ""; probeText = ""; ProviderAccess.revoke() }
         .onChange(of:model) { ProviderAccess.revoke() }
     }
 
@@ -166,7 +159,7 @@ private struct EndpointSettings: View {
                 let question = "Wie weit gestern?"
                 let plan = try ProviderAccess.request(question)
                 guard plan.provider == provider, plan.account == spec.account, plan.model == spec.model else { return }
-                _ = try await ProviderAccess.perform(plan) { data in
+                _ = try await ProviderAccess.perform(plan, diagnostic:true) { data in
                     let (query, usage) = try plan.plan(data,question:question)
                     guard query.operation == .distance, query.interval != nil else { throw ProviderRequest.Failure.response }
                     return usage
@@ -181,13 +174,13 @@ private struct EndpointSettings: View {
     private func load() async {
         busy = true
         defer { busy = false }
-        models = []
+        runtime.clearCatalog()
         do {
             let spec = try ProviderAccess.request()
             guard spec.provider == provider else { return }
-            let found = try await ProviderAccess.perform(spec) { try spec.models($0) }
+            let found = try await ProviderAccess.perform(spec) { try spec.modelCatalog($0) }
             guard try ProviderAccess.request().account == spec.account else { return }
-            models = found
+            runtime.updateCatalog(found,account:spec.account)
             status = trAI("Modelle gefunden","Models found") + " · \(models.count)"
         } catch { status = ProviderAccess.explanation(error) }
     }
@@ -204,6 +197,10 @@ struct ProviderPreview: View {
                     if item.spec.mode == .text { Text(trAI("Freie KI-Antwort: keine Standortdatenbank, keine früheren Nachrichten. Ergebnisse sind nicht als Standortfakten geprüft.","Free-form AI answer: no location database or previous messages. Results are not verified location facts.")) }
                     Text(trAI("Der Anbieter erhält deine Frage samt enthaltenen persönlichen Angaben und ggf. den API-Schlüssel. Er kann Daten speichern und Kosten berechnen. GPS-Verlauf und frühere Nachrichten bleiben lokal.",
                               "The provider receives your question including any personal details and the API key if set. It may retain data and charge fees. GPS history and previous messages stay local."))
+                    LabeledContent(trAI("Effektives Antwortbudget","Effective output budget"),value:String(item.spec.limit))
+                    if item.spec.limit < item.spec.requestedLimit {
+                        Text(trAI("Gateway- oder Kontextlimit begrenzt diese Anfrage.","Gateway or context limit constrains this request.")).font(.caption)
+                    }
                     Text(String(decoding:item.spec.payload ?? Data(),as:UTF8.self)).font(.caption.monospaced()).textSelection(.enabled)
                 }
                 Section {
@@ -216,6 +213,127 @@ struct ProviderPreview: View {
                               "Extended permissions send future free-form questions without preview. Revoke in More → AI and privacy."))
                 }
             }.navigationTitle(trAI("Sendevorschau","Send preview"))
+        }
+    }
+}
+
+enum AITraceLabels {
+    static func route(_ route: String) -> String {
+        switch route {
+        case "local": trAI("Auf dem Gerät · ohne Sprachmodell","On-device · no language model")
+        case "apple": trAI("Auf dem Gerät · Apple Intelligence","On-device · Apple Intelligence")
+        case "externalPlan": trAI("Anbieter · Planung, lokale Fakten","Provider · planning, local facts")
+        case "externalText": trAI("Anbieter · freie Textantwort","Provider · free-form answer")
+        case "fallback": trAI("Lokaler Fallback","Local fallback")
+        case "configuration": trAI("Konfigurationsfehler","Configuration error")
+        default: "—"
+        }
+    }
+    static func stage(_ stage: String) -> String {
+        switch stage {
+        case "models": trAI("Modellliste","Model list")
+        case "planProbe": trAI("Planungstest","Planning test")
+        case "probe": trAI("Streaming-Test","Streaming test")
+        case "plan": trAI("Abfrageplanung","Query planning")
+        case "text": trAI("Freie Antwort","Free-form answer")
+        case "chat": trAI("Chat-Auswertung","Chat processing")
+        default: "—"
+        }
+    }
+    static func result(_ result: String) -> String {
+        switch result {
+        case "OK": trAI("Erfolgreich","Succeeded")
+        case "Clarification": trAI("Rückfrage","Clarification")
+        case "Cancelled": trAI("Abgebrochen","Cancelled")
+        case "Incomplete": trAI("Unvollständig","Incomplete")
+        case "Connecting": trAI("Verbindung wird aufgebaut","Connecting")
+        case "Receiving": trAI("Empfange Antwort","Receiving response")
+        case "Streaming": trAI("Text wird gestreamt","Streaming text")
+        case "Validating": trAI("Validierung","Validating")
+        case "Error": trAI("Fehler","Error")
+        default: result
+        }
+    }
+}
+
+private struct AIDiagnosticsSections: View {
+    let entries: [ProviderAccess.Metric]
+    let provider: AIProvider
+    let active: [ProviderAccess.Metric]
+    private var network: [ProviderAccess.Metric] {
+        entries.filter { $0.stage != "chat" && $0.provider == provider.rawValue }
+    }
+    private var chats: [ProviderAccess.Metric] { entries.filter { $0.stage == "chat" } }
+    private func duration(_ value: Double?) -> String {
+        value.map { $0.formatted(.number.precision(.fractionLength(3))) + " s" } ?? "—"
+    }
+    private func count(_ value: Int?) -> String { value.map(String.init) ?? "—" }
+
+    var body: some View {
+        Section(trAI("Live-Verarbeitung","Live processing")) {
+            LabeledContent(trAI("Aktive Netzwerkanfragen","Active network requests"),value:String(active.count))
+            if active.isEmpty {
+                Text(trAI("Keine aktive Anfrage. Letzte Testergebnisse sind keine Live-Online-Garantie.","No active request. Previous tests do not guarantee current availability.")).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(active.sorted { $0.date < $1.date }) { entry in
+                VStack(alignment:.leading,spacing:6) {
+                    HStack { ProgressView(); Text(entry.provider + " · " + AITraceLabels.stage(entry.stage)) }
+                    Text(AITraceLabels.result(entry.result)).foregroundStyle(.secondary)
+                    TimelineView(.periodic(from:.now,by:1)) { context in
+                        LabeledContent(trAI("Läuft seit","Running for"),value:duration(max(0,context.date.timeIntervalSince(entry.date))))
+                    }
+                    LabeledContent("HTTP",value:count(entry.http))
+                    LabeledContent(trAI("Empfangene Body-Bytes","Received body bytes"),value:String(entry.receivedBytes))
+                    LabeledContent(trAI("Erste Textausgabe","First text"),value:duration(entry.firstText))
+                    LabeledContent(trAI("Gemeldete Ausgabetokens","Reported output tokens"),value:count(entry.outputTokens))
+                }.font(.caption)
+            }
+        }
+        Section(trAI("Chat-Auswertung · alle Anbieter","Chat processing · all providers")) {
+            LabeledContent(trAI("Abgeschlossene Chat-Vorgänge","Finished chat operations"),value:String(chats.count))
+            LabeledContent(trAI("Erfolgreiche Verarbeitung","Successful processing"),value:String(chats.filter { $0.result == "OK" }.count))
+            LabeledContent(trAI("Rückfragen","Clarifications"),value:String(chats.filter { $0.result == "Clarification" }.count))
+            LabeledContent(trAI("Abbruch/Fehler/unvollständig","Cancelled/error/incomplete"),value:String(chats.filter { $0.result != "OK" && $0.result != "Clarification" }.count))
+            ForEach(["local","apple","externalPlan","externalText","fallback","configuration"],id:\.self) { route in
+                LabeledContent(AITraceLabels.route(route),value:String(chats.filter { $0.route == route }.count))
+            }
+            Text(trAI("Chat-Vorgänge und HTTP-Aufrufe werden separat gezählt. Wartezeit auf Einwilligung, Siri und Rückblicke sind nicht enthalten.","Chat operations and HTTP calls are counted separately. Consent waiting time, Siri and recaps are excluded.")).font(.caption).foregroundStyle(.secondary)
+        }
+        if provider != .apple {
+            let summary = AIUsageSummary(network)
+            Section(trAI("Anbieter-Diagnose","Provider diagnostics")) {
+                LabeledContent(trAI("Anfragen","Requests"),value:String(summary.count))
+                LabeledContent(trAI("HTTP 200 / HTTP-Antworten","HTTP 200 / HTTP responses"),value:String(summary.httpSuccesses) + "/" + String(summary.httpReports))
+                LabeledContent(trAI("Verarbeitung erfolgreich","Processing succeeded"),value:String(summary.successes) + "/" + String(summary.count))
+                LabeledContent(trAI("Gemeldete Eingabetokens","Reported input tokens"),value:count(summary.reportedInput))
+                LabeledContent(trAI("Gemeldete Ausgabetokens","Reported output tokens"),value:count(summary.reportedOutput))
+                LabeledContent(trAI("Vollständige Tokenangaben","Complete token reports"),value:String(summary.tokenReports) + "/" + String(summary.count))
+                LabeledContent(trAI("Body-Bytes übergeben / gelesen","Body bytes submitted / read"),value:String(summary.sentBytes) + " / " + String(summary.receivedBytes))
+                LabeledContent(trAI("Median Antwortdauer","Median response time"),value:duration(summary.medianSeconds))
+                LabeledContent(trAI("95. Perzentil","95th percentile"),value:duration(summary.p95Seconds))
+                if !network.isEmpty {
+                    Chart {
+                        ForEach(Array(network.prefix(20))) { entry in
+                            PointMark(x:.value("Zeit",entry.date),y:.value("s",entry.seconds))
+                                .foregroundStyle(entry.result == "OK" ? Color.green : Color.orange)
+                        }
+                    }.frame(height:140)
+                    .accessibilityLabel(trAI("Antwortdauer der letzten 20 Anfragen in Sekunden","Response time of the last 20 requests in seconds"))
+                    Text(trAI("Grün: erfolgreich · Orange: sonstiger Ausgang","Green: success · Orange: other outcome")).font(.caption)
+                }
+                ForEach(network.prefix(10)) { entry in
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(AITraceLabels.stage(entry.stage) + " · " + AITraceLabels.result(entry.result))
+                        Text(entry.date.formatted() + " · " + duration(entry.seconds)).font(.caption).foregroundStyle(.secondary)
+                        LabeledContent("HTTP",value:count(entry.http))
+                        LabeledContent(trAI("Erste Textausgabe","First text"),value:duration(entry.firstText))
+                        LabeledContent(trAI("Eingabe / Ausgabe","Input / output"),value:count(entry.inputTokens) + " / " + count(entry.outputTokens))
+                        if let first = entry.firstText, let output = entry.outputTokens, entry.seconds > first, output > 0 {
+                            LabeledContent(trAI("Ausgabe/s (Näherung)","Output/s (approximate)"),value:(Double(output)/(entry.seconds-first)).formatted(.number.precision(.fractionLength(1))))
+                        }
+                    }
+                }
+            }
         }
     }
 }

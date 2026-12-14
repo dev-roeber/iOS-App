@@ -66,3 +66,15 @@ Wie in Abschnitt 1; Archivieren über Product → Archive → Distribute App →
 | Englisch / Dark Mode / Dynamic Type | Verständliche Status- und Datenschutztexte, keine verdeckten Aktionen |
 
 Auf einem isolierten Testdatensatz prüfen. Externe Testanfragen können Kosten verursachen. WIP-CI und TestFlight-Geräteabnahme getrennt; kein TestFlight-Upload ohne ausdrückliche Freigabe.
+
+### Ergänzung zweite KI-Stufe / Hauptkarte
+| Test | Erwartung |
+|---|---|
+| Hauptkarte mit/ohne Wetter, heller/dunkler Modus, große Schrift | KI-Chat und Heatmap beschriftet sichtbar, keine Überdeckung von Aufnahme/Tabbar/Zeitraumkarte |
+| KI-Chat auf der Karte öffnen/schließen | Bestehender Chat öffnet sich direkt als Sheet |
+| Heatmap aktivieren, Zeitraum wechseln, deaktivieren | Lade-/Fehlerzustand, korrekte Heatmap für Auswahl, ursprüngliche Strecken kehren zurück |
+| Aufnahme bei sichtbaren Kartenaktionen | Aufnahmebedienung bleibt erreichbar |
+| Gateway-Modellliste laden, 8192 auswählen, lange Frage | Gemeldete Gateway-Grenzen, effektives Budget in Sendevorschau; Kontextüberschreitung lokal abgelehnt |
+| Anbieter/Endpoint/Key wechseln | Keine Übernahme fremder Modellgrenzen; erneuter Modellabruf |
+| Streaming-Test / Modellliste / Planfehler / lokaler Chat | Getrennte HTTP- und Chat-Zähler; Live-Phase und Laufzeit; unbekannte Tokens als — |
+| Diagnose löschen während eines Aufrufs | Gelöschter Verlauf wird nicht durch alte Messung wiederhergestellt |

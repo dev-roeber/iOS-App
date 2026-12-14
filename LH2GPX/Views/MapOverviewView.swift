@@ -94,19 +94,6 @@ struct MapOverviewView: View {
                     Image(systemName: "square.3.layers.3d").frame(width: 40, height: 40)
                 }
                 .accessibilityLabel(de ? "Zeitraum und Ebenen" : "Period and layers")
-                Button { AppNavigation.shared.ask() } label: {
-                    Image(systemName:"sparkles").frame(width:40,height:40)
-                }
-                .accessibilityLabel("Frag deine Wege")
-                Button { heatEnabled.toggle() } label: {
-                    ZStack {
-                        if heatEnabled && heat == nil && heatMessage == nil { ProgressView() }
-                        else { Image(systemName:heatEnabled ? "flame.fill" : "flame") }
-                    }.frame(width:40,height:40)
-                }
-                .tint(heatEnabled ? Color.orange : Color.accentColor)
-                .accessibilityLabel("Heatmap")
-                .accessibilityAddTraits(heatEnabled ? .isSelected : [])
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
@@ -114,19 +101,26 @@ struct MapOverviewView: View {
             .padding(.top, Theme.Spacing.s)
         }
         .overlay(alignment: .bottomLeading) {
-            Button { options = true } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    if heatEnabled {
-                        Label(heatMessage ?? "Heatmap",systemImage:"flame.fill").font(.caption.bold())
-                    }
-                    Label(label, systemImage: "calendar").font(.caption.bold())
-                    Text(String(totals.days.count) + (de ? " Tage · " : " days · ") + (totals.measuredMeters.map { Formatting.distance($0) } ?? "—"))
-                        .font(.caption).monospacedDigit()
+            VStack(alignment:.leading,spacing:8) {
+                // Always visible above the map summary, independently of weather.
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:8) { mapChatButton; mapHeatButton }
+                    VStack(alignment:.leading,spacing:8) { mapChatButton; mapHeatButton }
                 }
-                .padding(10)
+                Button { options = true } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if heatEnabled {
+                            Label(heatMessage ?? (heat == nil ? (de ? "Heatmap lädt …" : "Loading heatmap …") : "Heatmap"),systemImage:"flame.fill").font(.caption.bold())
+                        }
+                        Label(label, systemImage: "calendar").font(.caption.bold())
+                        Text(String(totals.days.count) + (de ? " Tage · " : " days · ") + (totals.measuredMeters.map { Formatting.distance($0) } ?? "—"))
+                            .font(.caption).monospacedDigit()
+                    }
+                    .padding(10)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 18))
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.roundedRectangle(radius: 18))
             .padding(.leading, 14)
             .padding(.trailing, 96)
             .padding(.bottom, recorder.isRecording ? 98 : 20)
@@ -196,6 +190,32 @@ struct MapOverviewView: View {
             guard weatherEnabled && showMapWeather else { return }
             await weather.refresh(fallback: fallbackLocation)
         }
+    }
+
+    private var mapChatButton: some View {
+        Button { AppNavigation.shared.ask() } label: {
+            Label(de ? "KI-Chat" : "AI chat",systemImage:"sparkles")
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight:44)
+        }
+        .buttonStyle(.glassProminent)
+        .accessibilityLabel("Frag deine Wege")
+    }
+
+    private var mapHeatButton: some View {
+        Button { heatEnabled.toggle() } label: {
+            HStack(spacing:5) {
+                if heatEnabled && heat == nil && heatMessage == nil { ProgressView() }
+                else { Image(systemName:heatEnabled ? "flame.fill" : "flame") }
+                Text("Heatmap")
+            }
+            .font(.subheadline.weight(.semibold))
+            .frame(minHeight:44)
+        }
+        .buttonStyle(.glass)
+        .tint(heatEnabled ? Color.orange : Color.accentColor)
+        .accessibilityLabel("Heatmap")
+        .accessibilityAddTraits(heatEnabled ? .isSelected : [])
     }
 
     /// Ohne Standortfreigabe: letzter bekannter Punkt aus den Daten.

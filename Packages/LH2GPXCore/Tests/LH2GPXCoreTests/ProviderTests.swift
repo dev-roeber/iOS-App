@@ -90,3 +90,70 @@ import LH2GPXCore
     #expect(DestinationContext.parse("Und in Italien?",previous:nil) == nil)
     #expect(DestinationContext.parse("Wie weit gestern?",previous:year) == nil)
 }
+
+@Test func gatewayCatalogAndEffectiveBudget() throws {
+    let base = "https://example.org/v1"
+    let request = try ProviderRequest(provider:.ollama,server:base,model:"m")
+    let data = Data(#"{"data":[{"id":"m","gateway_max_output_tokens":4096,"gateway_context_budget":5000},{"id":"bad","gateway_max_output_tokens":true,"gateway_context_budget":1.5},{"id":"duplicate","gateway_max_output_tokens":1},{"id":"duplicate","gateway_max_output_tokens":2}]}"#.utf8)
+    let catalog = try request.modelCatalog(data)
+    let model = try #require(catalog.first { $0.id == "m" })
+    #expect(model.maxOutput == 4096)
+    #expect(model.contextBudget == 5000)
+    #expect(catalog.first { $0.id == "bad" }?.maxOutput == nil)
+    #expect(catalog.first { $0.id == "bad" }?.contextBudget == nil)
+    #expect(catalog.first { $0.id == "duplicate" }?.maxOutput == nil)
+    let text = try ProviderRequest(provider:.ollama,server:base,model:"m",question:String(repeating:"ä",count:1000),limit:8192,mode:.text,capabilities:model)
+    #expect(text.requestedLimit == 8192)
+    #expect(text.limit > 0 && text.limit < 3000)
+    let payload = try #require(text.payload)
+    let body = try #require(JSONSerialization.jsonObject(with:payload) as? [String:Any])
+    #expect(body["max_tokens"] as? Int == text.limit)
+    #expect(throws: ProviderRequest.Failure.self) {
+        try ProviderRequest(provider:.ollama,server:base,model:"m",question:String(repeating:"ä",count:3500),limit:8192,mode:.text,capabilities:model)
+    }
+    let different = try ProviderRequest(provider:.ollama,server:base,model:"other",question:"OK?",limit:8192,mode:.text,capabilities:model)
+    #expect(different.limit == 8192)
+    let official = try ProviderRequest(provider:.openAI,server:base,model:"m")
+    #expect(try official.modelCatalog(data).first { $0.id == "m" }?.maxOutput == nil)
+}
+
+@Test func diagnosticSummaryAndRetention() throws {
+    let now = Date(timeIntervalSince1970:2_000_000_000)
+    var first = AIDiagnosticSample(provider:"Ollama",stage:"plan")
+    first.date = now
+    first.http = 200
+    first.result = "Error"
+    first.seconds = 2
+    first.inputTokens = 20
+    first.sentBytes = 100
+    var second = AIDiagnosticSample(provider:"Ollama",stage:"text")
+    second.date = now.addingTimeInterval(-1)
+    second.http = 200
+    second.result = "OK"
+    second.seconds = 5
+    second.outputTokens = 9
+    second.receivedBytes = 50
+    var third = AIDiagnosticSample(provider:"Ollama",stage:"models")
+    third.date = now.addingTimeInterval(-2)
+    third.seconds = 10
+    let summary = AIUsageSummary([first,second,third])
+    #expect(summary.count == 3)
+    #expect(summary.httpSuccesses == 2)
+    #expect(summary.successes == 1)
+    #expect(summary.tokenReports == 0)
+    #expect(summary.reportedInput == 20)
+    #expect(summary.reportedOutput == 9)
+    #expect(summary.medianSeconds == 5)
+    #expect(summary.p95Seconds == 10)
+    #expect(summary.sentBytes == 100)
+    #expect(summary.receivedBytes == 50)
+    #expect(AIUsageSummary([]).reportedInput == nil)
+    third.date = now.addingTimeInterval(-31 * 86400)
+    let retained = AIDiagnosticSample.retained([third,second,first],now:now)
+    #expect(retained.count == 2)
+    #expect(retained.first?.id == first.id)
+    #expect(AIDiagnosticSample.retained(Array(repeating:first,count:101),now:now).count == 100)
+    let encoded = try JSONEncoder().encode(first)
+    let decoded = try JSONDecoder().decode(AIDiagnosticSample.self,from:encoded)
+    #expect(decoded.route == nil)
+}
