@@ -174,6 +174,7 @@ struct LastVisitIntent: AppIntent {
 
 /// Assistent per Siri: stellt eine Frage an „Frag deine Wege“.
 struct AskAssistantIntent: AppIntent {
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
     static let title: LocalizedStringResource = "Frag deine Wege"
     static let description = IntentDescription("Beantwortet eine Frage zu deinen Wegen, Strecken und Orten.")
 

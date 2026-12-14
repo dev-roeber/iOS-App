@@ -65,6 +65,11 @@ final class AssistantModel {
                 messages.append(Message(role: .assistant, text: answer))
                 return
             }
+            if let query = HistoryQuestion.parse(question) {
+                let answer = try await HistoryAnswer.read(query, container: DataStore.shared)
+                messages.append(Message(role: .assistant, text: answer))
+                return
+            }
             let response = try await session.respond(to: question)
             messages.append(Message(role: .assistant, text: response.content))
         } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
@@ -92,6 +97,9 @@ final class AssistantModel {
     static func answer(_ question: String) async throws -> String {
         if let range = DistanceQuestion.range(question) {
             return try await distanceAnswer(range)
+        }
+        if let query = HistoryQuestion.parse(question) {
+            return try await HistoryAnswer.read(query, container: DataStore.shared)
         }
         return try await makeSession().respond(to: question).content
     }
