@@ -90,3 +90,6 @@ Modellliste für beide erlaubten Chatmodelle, jeweils Grenzwerte und tatsächlic
 
 ### Paket 4 – Monitoring
 Modellliste erneut laden; Gateway-Diagnose ausdrücklich bestätigen. Abfrage ohne Key 401, gültige Momentaufnahme mit Datum; unbekannte Werte —. Modellwechsel trennt Statistiken; Kostenschätzung nur bei vollständiger Usage und manuellen Raten. Bereinigten CSV-Text prüfen, keine Fragen/Antworten/URL/Key/Modellhash. Keine automatische Statusabfrage im Hintergrund.
+
+### Paket 5 – Apple Intelligence
+Verfügbares und nicht verfügbares Systemmodell prüfen; freie lokale Antwort streamt kumulative Snapshots ohne Duplikate, Stop/Reset, lange Eingabe, Modellwechsel. Lokaler Kontext bleibt getrennt vom externen Anbieter. Optionale Erläuterung bewahrt Originalfakten; kein Netzwerkzugriff für diese Pfade, keine PCC-Entitlement-Änderung.

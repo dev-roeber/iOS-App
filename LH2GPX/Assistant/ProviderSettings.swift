@@ -11,6 +11,7 @@ struct ProviderSettings: View {
     @AppStorage(ProviderAccess.choiceKey) private var provider = AIProvider.apple
     @AppStorage(ProviderAccess.budgetKey) private var limit = 128
     @AppStorage(ProviderAccess.textBudgetKey) private var textLimit = 4096
+    @AppStorage(ProviderAccess.appleBudgetKey) private var appleLimit = 1024
     @AppStorage(ProviderAccess.telemetryKey) private var telemetry = Data()
     @AppStorage(ProviderAccess.usageKey) private var usage = 0
     @AppStorage(ProviderAccess.grantKey) private var grant = ""
@@ -29,6 +30,18 @@ struct ProviderSettings: View {
             } footer: {
                 Text(trAI("Direkte Abfragen bleiben lokal. Nur freie Chatfragen können extern verarbeitet werden. Siri und Rückblicke verwenden diese Verbindung nie.",
                           "Direct queries stay local. Only free-form chat questions may be sent externally. Siri and recaps never use this connection."))
+            }
+            if enabled && provider == .apple {
+                Section(trAI("Lokales Apple-Modell","Local Apple model")) {
+                    LabeledContent(trAI("Modell","Model"),value:LocalIntelligence.modelLabel)
+                    if case .unavailable(let reason) = DaySummaryService.status {
+                        Text(reason).foregroundStyle(.secondary)
+                    } else { Text(trAI("Verfügbar auf dem Gerät","Available on device")) }
+                    Picker(trAI("Freie lokale Antworten","Free local answers"),selection:$appleLimit) {
+                        ForEach([128,256,512,1024],id:\.self) { Text(String($0) + " Tokens").tag($0) }
+                    }
+                    Text(trAI("Lokale freie Antworten streamen; keine externe Übertragung. Tokenlimit kann eine Antwort abschneiden, tatsächliche Tokenusage wird hier nicht gemeldet.","Local free-form responses stream on device. No external transfer. The cap may truncate responses; actual token usage is not reported here.")).font(.caption)
+                }
             }
             if enabled && provider != .apple {
                 EndpointSettings(provider:provider).id(provider)
@@ -81,6 +94,7 @@ struct ProviderSettings: View {
         .onChange(of:enabled) { ProviderAccess.revoke() }
         .onChange(of:limit) { ProviderAccess.revoke() }
         .onChange(of:textLimit) { ProviderAccess.revoke() }
+        .onChange(of:appleLimit) { ProviderAccess.revoke() }
     }
 }
 
@@ -261,6 +275,8 @@ enum AITraceLabels {
         switch route {
         case "local": trAI("Auf dem Gerät · ohne Sprachmodell","On-device · no language model")
         case "apple": trAI("Auf dem Gerät · Apple Intelligence","On-device · Apple Intelligence")
+        case "appleText": trAI("Apple Intelligence · freie lokale Antwort","Apple Intelligence · local free-form answer")
+        case "appleSummary": trAI("Apple Intelligence · lokale Erläuterung","Apple Intelligence · local explanation")
         case "externalPlan": trAI("Anbieter · Planung, lokale Fakten","Provider · planning, local facts")
         case "externalText": trAI("Anbieter · freie Textantwort","Provider · free-form answer")
         case "fallback": trAI("Lokaler Fallback","Local fallback")
@@ -277,6 +293,7 @@ enum AITraceLabels {
         case "text": trAI("Freie Antwort","Free-form answer")
         case "chat": trAI("Chat-Auswertung","Chat processing")
         case "serverDiagnostics": trAI("Serverdiagnose","Server diagnostics")
+        case "appleText": trAI("Lokales Streaming","Local streaming")
         default: "—"
         }
     }
@@ -286,6 +303,7 @@ enum AITraceLabels {
         case "Clarification": trAI("Rückfrage","Clarification")
         case "Cancelled": trAI("Abgebrochen","Cancelled")
         case "Incomplete": trAI("Unvollständig","Incomplete")
+        case "Generating": trAI("Lokales Modell generiert","Local model generating")
         case "Connecting": trAI("Verbindung wird aufgebaut","Connecting")
         case "Receiving": trAI("Empfange Antwort","Receiving response")
         case "Streaming": trAI("Text wird gestreamt","Streaming text")
@@ -311,7 +329,8 @@ private struct AIDiagnosticsSections: View {
 
     var body: some View {
         Section(trAI("Live-Verarbeitung","Live processing")) {
-            LabeledContent(trAI("Aktive Netzwerkanfragen","Active network requests"),value:String(active.count))
+            LabeledContent(trAI("Aktive Netzwerkanfragen","Active network requests"),value:String(active.filter { $0.stage != "appleText" }.count))
+            LabeledContent(trAI("Aktive lokale Streams","Active local streams"),value:String(active.filter { $0.stage == "appleText" }.count))
             if active.isEmpty {
                 Text(trAI("Keine aktive Anfrage. Letzte Testergebnisse sind keine Live-Online-Garantie.","No active request. Previous tests do not guarantee current availability.")).font(.caption).foregroundStyle(.secondary)
             }
@@ -322,8 +341,10 @@ private struct AIDiagnosticsSections: View {
                     TimelineView(.periodic(from:.now,by:1)) { context in
                         LabeledContent(trAI("Läuft seit","Running for"),value:duration(max(0,context.date.timeIntervalSince(entry.date))))
                     }
-                    LabeledContent("HTTP",value:count(entry.http))
-                    LabeledContent(trAI("Empfangene Body-Bytes","Received body bytes"),value:String(entry.receivedBytes))
+                    if entry.stage != "appleText" {
+                        LabeledContent("HTTP",value:count(entry.http))
+                        LabeledContent(trAI("Empfangene Body-Bytes","Received body bytes"),value:String(entry.receivedBytes))
+                    }
                     LabeledContent(trAI("Erste Textausgabe","First text"),value:duration(entry.firstText))
                     LabeledContent(trAI("Gemeldete Ausgabetokens","Reported output tokens"),value:count(entry.outputTokens))
                 }.font(.caption)
@@ -334,12 +355,23 @@ private struct AIDiagnosticsSections: View {
             LabeledContent(trAI("Erfolgreiche Verarbeitung","Successful processing"),value:String(chats.filter { $0.result == "OK" }.count))
             LabeledContent(trAI("Rückfragen","Clarifications"),value:String(chats.filter { $0.result == "Clarification" }.count))
             LabeledContent(trAI("Abbruch/Fehler/unvollständig","Cancelled/error/incomplete"),value:String(chats.filter { $0.result != "OK" && $0.result != "Clarification" }.count))
-            ForEach(["local","apple","externalPlan","externalText","fallback","configuration"],id:\.self) { route in
+            ForEach(["local","apple","appleText","appleSummary","externalPlan","externalText","fallback","configuration"],id:\.self) { route in
                 LabeledContent(AITraceLabels.route(route),value:String(chats.filter { $0.route == route }.count))
             }
             Text(trAI("Chat-Vorgänge und HTTP-Aufrufe werden separat gezählt. Wartezeit auf Einwilligung, Siri und Rückblicke sind nicht enthalten.","Chat operations and HTTP calls are counted separately. Consent waiting time, Siri and recaps are excluded.")).font(.caption).foregroundStyle(.secondary)
         }
-        if provider != .apple {
+        if provider == .apple {
+            let local = entries.filter { $0.stage == "appleText" }
+            let summary = AIUsageSummary(local)
+            Section(trAI("Apple Streaming · lokal","Apple streaming · on device")) {
+                LabeledContent(trAI("Streams","Streams"),value:String(summary.count))
+                LabeledContent(trAI("Median","Median"),value:duration(summary.medianSeconds))
+                if let last = local.first {
+                    LabeledContent(trAI("Erste Textausgabe","First text"),value:duration(last.firstText))
+                    LabeledContent(trAI("Ergebnis","Result"),value:AITraceLabels.result(last.result))
+                }
+            }
+        } else {
             let summary = AIUsageSummary(network)
             Section(trAI("Anbieter-Diagnose","Provider diagnostics")) {
                 LabeledContent(trAI("Anfragen","Requests"),value:String(summary.count))

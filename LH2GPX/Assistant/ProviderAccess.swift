@@ -11,6 +11,7 @@ enum ProviderAccess {
     static let grantKey = "ai.questionGrant"
     static let usageKey = "ai.lastTokens"
     static let textBudgetKey = "ai.textOutputLimit"
+    static let appleBudgetKey = "ai.appleOutputLimit"
     static let telemetryKey = "ai.telemetry.v1"
     private static var telemetryRevision = UUID()
     typealias Metric = AIDiagnosticSample
@@ -112,7 +113,7 @@ enum ProviderAccess {
         for p in AIProvider.allCases {
             for k in [serverKey(p),modelKey(p),samplingKey(p),temperatureKey(p),topPKey(p)] { UserDefaults.standard.removeObject(forKey:k) }
         }
-        for k in [choiceKey,enabledKey,budgetKey,usageKey,textBudgetKey,telemetryKey] { UserDefaults.standard.removeObject(forKey:k) }
+        for k in [choiceKey,enabledKey,budgetKey,usageKey,textBudgetKey,appleBudgetKey,telemetryKey] { UserDefaults.standard.removeObject(forKey:k) }
     }
     static func revoke() {
         UserDefaults.standard.removeObject(forKey:grantKey)
@@ -269,7 +270,13 @@ enum ProviderAccess {
         record(metric)
     }
 
-    private static func elapsed(_ start: ContinuousClock.Instant) -> Double {
+    static var configurationRevision: String { UserDefaults.standard.string(forKey:"ai.grantRevision") ?? "" }
+    static var metricsRevision: UUID { telemetryRevision }
+    static func finishLocalStream(_ metric: Metric, revision: UUID) {
+        runtime.end(metric.id)
+        if revision == telemetryRevision { record(metric) }
+    }
+    static func elapsed(_ start: ContinuousClock.Instant) -> Double {
         let parts = start.duration(to: .now).components
         return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     }

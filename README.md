@@ -62,3 +62,5 @@ Chat: letzte Antwort neu erzeugen, Inline-Markdown, ausdrücklich gespeicherte l
 Privater Ollama-Gateway: zwei explizit erlaubte Chatmodelle mit unterschiedlichen Policy-Limits; optionale gemeldete Samplingparameter. Qwen-Generierung noch nicht abgenommen.
 
 Monitoring: manuelle private Gateway-Momentaufnahme, modellbezogene lokale Messwerte, optionale manuelle Kostenschätzung und bereinigter Diagnoseexport.
+
+Apple Intelligence: freier lokaler Streaming-Chat und separat gekennzeichnete lokale Erläuterung vorhandener Fakten; kein PCC ohne Managed Entitlement.

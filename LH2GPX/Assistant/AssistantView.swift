@@ -51,6 +51,8 @@ struct AssistantView: View {
                         Button { showArchive = true } label: { Label(de ? "Gesprächsarchiv" : "Chat archive",systemImage:"archivebox") }
                         Button { confirmSave = true } label: { Label(de ? "Gespräch lokal speichern" : "Save chat locally",systemImage:"square.and.arrow.down") }
                             .disabled(model.messages.isEmpty || model.isResponding || model.pending != nil)
+                        Button { model.explainLocally() } label: { Label(de ? "Lokal erläutern" : "Explain on device",systemImage:"sparkles") }
+                            .disabled(!model.canExplainLocally)
                         Button { model.regenerate() } label: { Label(de ? "Erneut antworten" : "Regenerate",systemImage:"arrow.clockwise") }
                             .disabled(!model.canRegenerate)
                         Button { model.reset(); includeHistory = false } label: { Label("Neues Gespräch",systemImage:"square.and.pencil") }
@@ -172,15 +174,20 @@ struct AssistantView: View {
 
     private var inputBar: some View {
         VStack(alignment:.leading, spacing:Theme.Spacing.s) {
-            if ProviderAccess.enabled, ProviderAccess.provider != .apple {
-                Toggle("Freie KI-Antwort (ohne Standortverlauf)", isOn:$freeText)
+            if ProviderAccess.enabled {
+                Toggle(ProviderAccess.provider == .apple ? (de ? "Freie KI-Antwort auf dem Gerät" : "Free-form AI answer on device") : (de ? "Freie KI-Antwort (ohne Standortverlauf)" : "Free-form AI answer (without location history)"), isOn:$freeText)
                     .font(.caption)
                     .disabled(model.isResponding || model.pending != nil)
                 if freeText && model.historyPairCount > 0 {
                     Toggle(de ? "Frühere freie Nachrichten einbeziehen" : "Include earlier free-chat messages",isOn:$includeHistory)
                         .font(.caption)
                         .disabled(model.isResponding || model.pending != nil)
-                    if includeHistory { Text(de ? "Jeder Versand mit Kontext erfordert eine neue Vorschau und Freigabe." : "Every contextual request requires a new preview and permission.").font(.caption2).foregroundStyle(.secondary) }
+                    if includeHistory {
+                        Text(ProviderAccess.provider == .apple
+                             ? (de ? "Kontext bleibt auf dem Gerät." : "Context stays on device.")
+                             : (de ? "Jeder Versand mit Kontext erfordert eine neue Vorschau und Freigabe." : "Every contextual request requires a new preview and permission."))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
             }
             HStack(spacing: Theme.Spacing.s) {
@@ -210,7 +217,7 @@ struct AssistantView: View {
         guard !model.isResponding, model.pending == nil else { return }
         let text = input
         input = ""
-        model.start(text, typed:true,freeText:freeText && ProviderAccess.enabled && ProviderAccess.provider != .apple,includeHistory:includeHistory)
+        model.start(text, typed:true,freeText:freeText && ProviderAccess.enabled,includeHistory:includeHistory)
     }
     private func saveArchive() {
         let title = model.messages.first(where:{ $0.role == .user })?.text ?? (de ? "Gespräch" : "Conversation")
@@ -225,7 +232,7 @@ struct AssistantView: View {
 private struct MessageBubble: View {
     let message: AssistantModel.Message
     private var renderedText: AttributedString {
-        guard message.route == "externalText",
+        guard ["externalText","appleText","appleSummary"].contains(message.route ?? ""),
               var markdown = try? AttributedString(markdown:message.text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else {
             return AttributedString(message.text)
         }

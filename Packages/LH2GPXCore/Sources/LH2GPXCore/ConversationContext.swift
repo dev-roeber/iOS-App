@@ -70,3 +70,21 @@ public enum AssistantQueryPlan: Sendable {
         return .unresolved
     }
 }
+
+/// Conservative bounds for local free text, independent from cloud/gateway budgets.
+public struct LocalTextInput: Sendable {
+    public let prompt: String
+    public let outputLimit: Int
+    public init(question:String,history:[FreeChatPair] = [],limit:Int = 1024) throws {
+        guard !question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              question.utf8.count <= 2400,
+              !question.unicodeScalars.contains(where:{ CharacterSet.controlCharacters.contains($0) && $0.value != 10 && $0.value != 9 }) else {
+            throw ProviderRequest.Failure.input
+        }
+        let prefix = history.map { "User: " + $0.question + "\nAssistant: " + $0.answer }.joined(separator:"\n\n")
+        let combined = prefix.isEmpty ? question : "Earlier local conversation:\n" + prefix + "\n\nCurrent user question:\n" + question
+        guard combined.utf8.count <= 2400 else { throw ProviderRequest.Failure.context }
+        prompt = combined
+        outputLimit = min(1024,max(128,limit))
+    }
+}

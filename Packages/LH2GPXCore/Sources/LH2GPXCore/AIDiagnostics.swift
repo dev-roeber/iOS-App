@@ -134,7 +134,7 @@ public enum AIDiagnosticExport {
         let formatter = ISO8601DateFormatter()
         let providers = Set(AIProvider.allCases.map(\.rawValue) + ["On-device"])
         let stages = Set(["models","plan","planProbe","text","probe","chat","serverDiagnostics","appleText"])
-        let routes = Set(["local","apple","appleText","externalPlan","externalText","fallback","configuration"])
+        let routes = Set(["local","apple","appleText","appleSummary","externalPlan","externalText","fallback","configuration"])
         var rows = ["date,provider,stage,route,result,http,duration_s,first_text_s,input_tokens,output_tokens,submitted_body_bytes,read_body_bytes"]
         for item in samples {
             let result = ["OK","Clarification","Cancelled","Incomplete"].contains(item.result) ? item.result : "Error"

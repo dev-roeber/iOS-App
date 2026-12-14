@@ -118,6 +118,12 @@ final class AssistantModel {
             if freeText {
                 context = .empty
                 knowledge = nil
+                if ProviderAccess.enabled && ProviderAccess.provider == .apple {
+                    actualProvider = AIProvider.apple.rawValue
+                    route = "appleText"
+                    outcome = await performAppleText(question,token:token,includeHistory:includeHistory)
+                    return
+                }
                 let spec: ProviderRequest
                 var history: [FreeChatPair] = []
                 do {
@@ -299,6 +305,89 @@ final class AssistantModel {
             guard token == generation, current(item), !Task.isCancelled else { return }
             route = "fallback"
             outcome = await fallback(item.question, token, reason: ProviderAccess.explanation(error))
+        }
+    }
+
+    private func performAppleText(_ question: String, token: UUID, includeHistory: Bool) async -> String {
+        if freeHistoryScope != "apple-local" { freeHistory = []; freeHistoryScope = "apple-local" }
+        if case .unavailable(let reason) = DaySummaryService.status {
+            messages.append(Message(role:.error,text:reason,route:"appleText"))
+            return "Error"
+        }
+        let input: LocalTextInput
+        do {
+            input = try LocalTextInput(question:question,history:includeHistory ? freeHistory : [],
+                                       limit:UserDefaults.standard.object(forKey:ProviderAccess.appleBudgetKey) as? Int ?? 1024)
+        } catch {
+            messages.append(Message(role:.error,text:ProviderAccess.explanation(error),route:"appleText"))
+            return "Error"
+        }
+        let message = Message(role:.assistant,text:"",route:"appleText")
+        messages.append(message)
+        streamingID = message.id
+        defer { if token == generation { streamingID = nil } }
+        do {
+            try await LocalIntelligence.streamText(input) { snapshot in
+                guard token == generation, let index = messages.firstIndex(where:{ $0.id == message.id }) else { return }
+                messages[index].text = snapshot
+            }
+            guard token == generation, !Task.isCancelled,
+                  let index = messages.firstIndex(where:{ $0.id == message.id }) else { return "Cancelled" }
+            let raw = messages[index].text
+            messages[index].completeFreeAnswer = raw
+            freeHistory = FreeChatPair.bounded(freeHistory + [FreeChatPair(question:question,answer:raw)])
+            let de = Locale.current.language.languageCode == .german
+            messages[index].text += de ? "\n\nApple Intelligence · lokal · freie Antwort, keine verifizierten Standortfakten." : "\n\nApple Intelligence · on-device · free answer, not verified location facts."
+            return "OK"
+        } catch {
+            guard token == generation, !Task.isCancelled,
+                  let index = messages.firstIndex(where:{ $0.id == message.id }) else { return "Cancelled" }
+            messages[index].text += "\n\n" + ProviderAccess.explanation(error) + "\n" + String(localized:"Antwort unvollständig.")
+            return "Error"
+        }
+    }
+
+    var canExplainLocally: Bool {
+        guard ProviderAccess.enabled, ProviderAccess.provider == .apple, !isResponding,pending == nil,activeTask == nil,
+              let last = messages.last, last.role == .assistant,
+              ["local","apple","externalPlan","fallback"].contains(last.route ?? "") else { return false }
+        return last.text.utf8.count <= 1800
+    }
+
+    /// Keep the factual answer intact; a separately labelled generated
+    /// interpretation is optional and only runs on the on-device model.
+    func explainLocally() {
+        guard canExplainLocally, let facts = messages.last?.text else { return }
+        let token = generation
+        isResponding = true
+        activeTask = Task {
+            let trace = ProviderAccess.beginChat()
+            var outcome = "Cancelled"
+            defer {
+                ProviderAccess.finishChat(trace,provider:AIProvider.apple.rawValue,route:"appleSummary",result:outcome)
+                if token == generation { isResponding = false; activeTask = nil; streamingID = nil }
+            }
+            let de = Locale.current.language.languageCode == .german
+            let message = Message(role:.assistant,text:"",route:"appleSummary")
+            messages.append(message)
+            streamingID = message.id
+            do {
+                let instruction = de ? "Erkläre ausschließlich diese vorliegenden Fakten verständlich. Erfinde keine zusätzlichen Daten, Zeiten oder Orte. Fakten:\n" : "Explain only these supplied facts clearly. Do not invent extra values, dates or places. Facts:\n"
+                let input = try LocalTextInput(question:instruction + facts,limit:512)
+                try await LocalIntelligence.streamText(input) { snapshot in
+                    guard token == generation,let index = messages.firstIndex(where:{ $0.id == message.id }) else { return }
+                    messages[index].text = snapshot
+                }
+                guard token == generation,!Task.isCancelled,
+                      let index = messages.firstIndex(where:{ $0.id == message.id }) else { return }
+                messages[index].text += de ? "\n\nKI-Erläuterung · lokal erzeugt, Originalfakten oben prüfen." : "\n\nAI explanation · on-device, check original facts above."
+                outcome = "OK"
+            } catch {
+                guard token == generation,!Task.isCancelled,
+                      let index = messages.firstIndex(where:{ $0.id == message.id }) else { return }
+                messages[index].text += "\n\n" + ProviderAccess.explanation(error)
+                outcome = "Error"
+            }
         }
     }
 

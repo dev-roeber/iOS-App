@@ -120,3 +120,17 @@ import LH2GPXCore
     }
     #expect(english.activity == .bicycle && english.weekends)
 }
+
+@Test func localTextBudgetIsSeparate() throws {
+    let pair = FreeChatPair(question:"GPX?",answer:"XML.")
+    let input = try LocalTextInput(question:"And KML?",history:[pair],limit:8192)
+    #expect(input.outputLimit == 1024)
+    #expect(input.prompt.contains("GPX?"))
+    #expect(input.prompt.contains("And KML?"))
+    #expect(throws:ProviderRequest.Failure.self) {
+        try LocalTextInput(question:String(repeating:"ä",count:1300))
+    }
+    #expect(throws:ProviderRequest.Failure.self) {
+        try LocalTextInput(question:"More?",history:[FreeChatPair(question:"x",answer:String(repeating:"a",count:2500))])
+    }
+}

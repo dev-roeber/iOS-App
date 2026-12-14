@@ -20,6 +20,50 @@ enum LocalIntelligence {
         return 4
     }
 
+    /// Apple returns cumulative snapshots, not text deltas. Keep the final text
+    /// separate from the factual database path, and never invoke PCC here.
+    static func streamText(_ input: LocalTextInput, onSnapshot: (String) -> Void) async throws {
+        guard ProviderAccess.enabled, ProviderAccess.provider == .apple,
+              DaySummaryService.status == .available else { throw ProviderAccess.Failure.disabled }
+        let configuration = ProviderAccess.configurationRevision
+        let revision = ProviderAccess.metricsRevision
+        let start = ContinuousClock.now
+        var metric = ProviderAccess.Metric(provider:AIProvider.apple.rawValue,stage:"appleText")
+        metric.result = "Generating"
+        ProviderAccess.runtime.update(metric)
+        defer { metric.seconds = ProviderAccess.elapsed(start); ProviderAccess.finishLocalStream(metric,revision:revision) }
+        do {
+            let session = LanguageModelSession(model:SystemLanguageModel.default,instructions:"Answer the user clearly. You cannot access the location database or personal records. Do not invent personal travel facts. If the prompt supplies facts, preserve their meaning and distinguish interpretation from facts.")
+            var options = GenerationOptions(sampling:nil)
+            options.maximumResponseTokens = input.outputLimit
+            let stream = session.streamResponse(to:input.prompt,options:options)
+            var last = ""
+            for try await snapshot in stream {
+                try Task.checkCancellation()
+                guard ProviderAccess.enabled, ProviderAccess.provider == .apple,
+                      configuration == ProviderAccess.configurationRevision else { throw ProviderAccess.Failure.disabled }
+                let content = snapshot.content
+                guard content.utf8.count <= 32768 else { throw ProviderAccess.Failure.network }
+                if !content.isEmpty && content != last {
+                    if metric.firstText == nil { metric.firstText = ProviderAccess.elapsed(start) }
+                    metric.seconds = ProviderAccess.elapsed(start)
+                    metric.result = "Streaming"
+                    ProviderAccess.runtime.update(metric)
+                    last = content
+                    onSnapshot(content)
+                }
+            }
+            try Task.checkCancellation()
+            guard ProviderAccess.enabled, configuration == ProviderAccess.configurationRevision,
+                  !last.isEmpty else { throw ProviderAccess.Failure.invalidResponse }
+            // Older SDKs do not report whether the configured token cap was reached.
+            metric.result = "OK"
+        } catch {
+            metric.result = ProviderAccess.explanation(error)
+            throw error
+        }
+    }
+
     @Generable
     nonisolated enum Action {
         case distance
