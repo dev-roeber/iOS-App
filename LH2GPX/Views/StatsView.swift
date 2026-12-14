@@ -150,7 +150,7 @@ struct StatsView: View {
 
     private var heatmapLink: some View {
         NavigationLink {
-            StatsHeatmapDestination(year: year)
+            HeatmapView(year: year)
         } label: {
             HStack(spacing: Theme.Spacing.m) {
                 Image(systemName: "flame.fill")
@@ -397,15 +397,5 @@ private struct StatsDayDestination: View {
     var body: some View {
         if let day = matches.first { DayDetailView(day: day) }
         else { NoDataView(title: "Noch keine Statistik", symbol: "chart.bar") }
-    }
-}
-
-private struct StatsHeatmapDestination: View {
-    let year: Int?
-    @Query(sort: \Day.date, order: .reverse) private var days: [Day]
-    var body: some View {
-        let calendar = Calendar.current
-        let selected = year.map { y in days.filter { calendar.component(.year, from: $0.date) == y } } ?? days
-        HeatmapView(days: selected, title: year.map { String($0) } ?? String(localized: "Alle Jahre"))
     }
 }

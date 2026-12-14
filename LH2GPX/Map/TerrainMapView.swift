@@ -14,7 +14,7 @@ struct TerrainMapView: UIViewRepresentable {
     /// Platz unten für Bedienelemente über der Karte.
     var bottomPadding: CGFloat = 220
     /// Alle Wege dünn und halbtransparent: häufige Strecken leuchten kräftiger.
-    var heatmap = false
+    var heatmap: HeatmapIndex? = nil
     /// Meldet den sichtbaren Ausschnitt (z. B. für Offline-Gebiete).
     var onRegionChange: ((MKMapRect) -> Void)?
     /// Aufnahmeorte von Fotos des Tages.
@@ -36,10 +36,13 @@ struct TerrainMapView: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.bottomPadding = bottomPadding
-        coordinator.heatmap = heatmap
         coordinator.onRegionChange = onRegionChange
         coordinator.updateStyle(on: map, style: MapStyle(rawValue: mapStyle) ?? .terrain)
-        coordinator.updateContours(on: map, enabled: showContours && !heatmap, isDark: colorScheme == .dark)
+        coordinator.updateContours(on: map, enabled: showContours && heatmap == nil, isDark: colorScheme == .dark)
+        if let heatmap {
+            coordinator.updateHeatmap(on: map, index: heatmap, dark: colorScheme == .dark)
+            return
+        }
         coordinator.updateContent(on: map, tracks: tracks, visits: visits)
         coordinator.updatePhotos(on: map, locations: photoLocations)
         coordinator.updateLive(on: map, points: livePoints)
@@ -62,7 +65,7 @@ struct TerrainMapView: UIViewRepresentable {
         private var liveCount = 0
         private var style: MapStyle?
         var bottomPadding: CGFloat = 220
-        var heatmap = false
+        private var heatOverlay: HeatTileOverlay?
         var onRegionChange: ((MKMapRect) -> Void)?
 
         func updateStyle(on map: MKMapView, style: MapStyle) {
@@ -125,6 +128,31 @@ struct TerrainMapView: UIViewRepresentable {
             }
         }
 
+        func updateHeatmap(on map: MKMapView, index: HeatmapIndex, dark: Bool) {
+            guard heatOverlay?.dark != dark else { return }
+            let initial = heatOverlay == nil
+            if let heatOverlay { map.removeOverlay(heatOverlay) }
+            let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+            let color = (UIColor(named: "HeatLine") ?? .systemOrange).resolvedColor(with: traits)
+            var r: CGFloat = 1, g: CGFloat = 0.4, b: CGFloat = 0, a: CGFloat = 1
+            color.getRed(&r, green: &g, blue: &b, alpha: &a)
+            let rgb = [r, g, b].map { UInt8(clamping: Int($0 * 255)) }
+            let overlay = HeatTileOverlay(index: index, dark: dark, color: rgb)
+            heatOverlay = overlay
+            if initial {
+                let bounds = index.bounds
+                let world = MKMapRect.world.size.width
+                let rect = MKMapRect(x: bounds.left * world, y: bounds.top * world,
+                                     width: (bounds.right - bounds.left) * world,
+                                     height: (bounds.bottom - bounds.top) * world)
+                let minimum = 2000 * MKMapPointsPerMeterAtLatitude(rect.origin.coordinate.latitude)
+                let fitted = rect.insetBy(dx: -max(0, minimum - rect.size.width) / 2,
+                                          dy: -max(0, minimum - rect.size.height) / 2)
+                map.setVisibleMapRect(fitted, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: bottomPadding, right: 40), animated: false)
+            }
+            map.addOverlay(overlay, level: .aboveRoads)
+        }
+
         func updateContent(on map: MKMapView, tracks: [Track], visits: [Visit]) {
             let key = tracks.map(\.persistentModelID) + visits.map(\.persistentModelID)
             guard key != contentKey else { return }
@@ -135,7 +163,7 @@ struct TerrainMapView: UIViewRepresentable {
 
             // Viele Punkte vereinfachen, damit die Karte flüssig bleibt.
             let totalPoints = tracks.reduce(0) { $0 + $1.pointCount }
-            let tolerance = TrackSimplifier.tolerance(forTotalPoints: totalPoints) * (heatmap ? 2 : 1)
+            let tolerance = TrackSimplifier.tolerance(forTotalPoints: totalPoints)
             for track in tracks {
                 let points = totalPoints > 3_000 ? TrackSimplifier.simplify(track.points, tolerance: tolerance) : track.points
                 let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
@@ -177,13 +205,6 @@ struct TerrainMapView: UIViewRepresentable {
             }
             if let polyline = overlay as? TrackPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
-                if heatmap && !polyline.isLive {
-                    renderer.strokeColor = (UIColor(named: "HeatLine") ?? .systemOrange).withAlphaComponent(0.35)
-                    renderer.lineWidth = 3
-                    renderer.lineCap = .round
-                    renderer.lineJoin = .round
-                    return renderer
-                }
                 renderer.strokeColor = polyline.isLive ? .systemRed : UIColor(named: "AccentColor")
                 renderer.lineWidth = polyline.isDashed ? 4 : 5
                 renderer.lineCap = .round
