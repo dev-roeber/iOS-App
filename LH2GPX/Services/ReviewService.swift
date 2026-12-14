@@ -1,3 +1,5 @@
+import SwiftData
+import LH2GPXCore
 import Foundation
 import FoundationModels
 
@@ -27,10 +29,10 @@ enum ReviewService {
         }
     }
 
-    static func review(of allDays: [Day], period: Period) async throws -> String {
+    static func review(container: ModelContainer, period: Period) async throws -> String {
         let interval = period.interval
-        let days = allDays.filter { interval.contains($0.date) }
-        guard !days.isEmpty else {
+        let stats = try await StatsModel.load(container: container, year: nil, interval: interval)
+        guard stats.dayCount > 0 else {
             return String(localized: "In diesem Zeitraum gibt es keine Daten.")
         }
         let session = LanguageModelSession(instructions: """
@@ -38,14 +40,19 @@ enum ReviewService {
             Vier bis sechs Sätze, gern mit einer Auffälligkeit oder einem Vergleich. Nutze nur die gegebenen \
             Fakten, erfinde keine Orte oder Zahlen. Keine Aufzählungszeichen. \(DaySummaryService.answerLanguageHint)
             """)
-        return try await session.respond(to: facts(days: days, label: String(localized: period.title))).content
+        return try await session.respond(to: facts(stats: stats, label: String(localized: period.title))).content
     }
 
     static func facts(days: [Day], label: String) -> String {
-        let stats = StatsModel(days: days)
+        var builder = StatsModel.Builder()
+        for day in days { builder.add(day, year: nil) }
+        return facts(stats: builder.finish(year: nil), label: label)
+    }
+
+    private static func facts(stats: StatsModel, label: String) -> String {
         var lines = [
             "Zeitraum: \(label)",
-            "Tage mit Daten: \(days.count)",
+            "Tage mit Daten: \(stats.dayCount)",
             "Gesamtstrecke: \(Formatting.distance(stats.totalMeters))",
             "Durchschnitt pro Tag: \(Formatting.distance(stats.averageMeters))",
             "Besuchte Orte: \(stats.visitCount)",
@@ -56,12 +63,11 @@ enum ReviewService {
         for activity in stats.activities.prefix(5) {
             lines.append("Fortbewegung \(activity.name): \(Formatting.distance(activity.meters))")
         }
-        let places = stats.topPlaces()
+        let places = stats.places
         if !places.isEmpty {
             lines.append("Häufigste Orte: " + places.map { "\($0.name) (\($0.count)×)" }.joined(separator: ", "))
         }
-        let temperatures = days.compactMap(\.temperatureMax)
-        if let warmest = temperatures.max(), let coldest = days.compactMap(\.temperatureMin).min() {
+        if let warmest = stats.warmest, let coldest = stats.coldest {
             lines.append("Temperaturen zwischen \(Formatting.temperature(coldest)) und \(Formatting.temperature(warmest))")
         }
         let streaks = stats.streaks

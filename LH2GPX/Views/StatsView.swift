@@ -1,25 +1,35 @@
+import Combine
+import CoreData
+import LH2GPXCore
 import Charts
 import SwiftData
 import SwiftUI
 
 /// Statistik: Kennzahlen, Monatsverlauf, Fortbewegung, Wochentage, Rekorde und KI-Rückblick.
 struct StatsView: View {
-    @Query(sort: \Day.date, order: .reverse) private var allDays: [Day]
+    @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var phase
     @State private var year: Int?
+    @State private var snapshot: StatsModel?
+    @State private var revision = 0
+    @State private var failed = false
+    private var years: [Int] { snapshot?.years ?? [] }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                if allDays.isEmpty {
+                if failed {
+                    Button("Erneut versuchen") { revision += 1 }
+                        .padding()
+                } else if let stats = snapshot, stats.years.isEmpty {
                     NoDataView(title: "Noch keine Statistik", symbol: "chart.bar")
                         .padding(.top, Theme.Spacing.xxl)
-                } else {
-                    let stats = StatsModel(days: days)
-                    VStack(spacing: Theme.Spacing.m) {
-                        ReviewCard(days: allDays)
+                } else if let stats = snapshot {
+                    LazyVStack(spacing: Theme.Spacing.m) {
+                        ReviewCard()
                         overview(stats)
-                        monthsCard(StatsModel(days: allDays))
-                        yearComparisonCard(StatsModel(days: allDays))
+                        monthsCard(stats)
+                        yearComparisonCard(stats)
                         heatmapLink
                         activitiesCard(stats)
                         weekdayCard(stats)
@@ -27,12 +37,22 @@ struct StatsView: View {
                         placesCard(stats)
                     }
                     .padding(Theme.Spacing.l)
+                } else {
+                    ProgressView().padding()
                 }
             }
             .background(Theme.background)
             .navigationTitle("Statistik")
-            .navigationDestination(for: Day.self) { day in
-                DayDetailView(day: day)
+            .task(id: revision) { await reload() }
+            .onChange(of: year) {
+                snapshot = nil
+                revision += 1
+            }
+            .onChange(of: phase) { if phase == .active { revision += 1 } }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in revision += 1 }
+            .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)) { _ in revision += 1 }
+            .navigationDestination(for: PersistentIdentifier.self) { id in
+                StatsDayDestination(id: id)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -57,27 +77,31 @@ struct StatsView: View {
         }
     }
 
-    private var years: [Int] {
-        Set(allDays.map { Calendar.current.component(.year, from: $0.date) }).sorted(by: >)
-    }
-
-    private var days: [Day] {
-        guard let year else { return allDays }
-        return allDays.filter { Calendar.current.component(.year, from: $0.date) == year }
+    private func reload() async {
+        failed = false
+        do {
+            // Coalesce bursts of saves during imports and CloudKit sync.
+            if snapshot != nil || revision > 0 { try await Task.sleep(for: .milliseconds(300)) }
+            let result = try await StatsModel.load(container: context.container, year: year)
+            try Task.checkCancellation()
+            snapshot = result
+            if let year, !result.years.contains(year) { self.year = nil }
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
     }
 
     /// Dieses Jahr gegen das Vorjahr, aufsummiert.
     @ViewBuilder
     private func yearComparisonCard(_ stats: StatsModel) -> some View {
         let calendar = Calendar.current
-        let current = year ?? calendar.component(.year, from: .now)
+        let current = stats.currentYear
         let previous = current - 1
-        let thisYear = stats.cumulative(year: current)
-        let lastYear = stats.cumulative(year: previous)
+        let thisYear = stats.thisYear
+        let lastYear = stats.lastYear
         if (lastYear.last?.meters ?? 0) > 0 || (thisYear.last?.meters ?? 0) > 0 {
-            let today = thisYear.last?.dayOfYear ?? 365
             let now = thisYear.last?.meters ?? 0
-            let then = stats.total(year: previous, untilDayOfYear: today)
+            let then = stats.previousMeters
             card("Vergleich mit dem Vorjahr", symbol: "chart.line.uptrend.xyaxis") {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     if then > 0 {
@@ -126,7 +150,7 @@ struct StatsView: View {
 
     private var heatmapLink: some View {
         NavigationLink {
-            HeatmapView(days: days, title: year.map { String($0) } ?? String(localized: "Alle Jahre"))
+            StatsHeatmapDestination(year: year)
         } label: {
             HStack(spacing: Theme.Spacing.m) {
                 Image(systemName: "flame.fill")
@@ -152,14 +176,14 @@ struct StatsView: View {
     private func overview(_ stats: StatsModel) -> some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.m) {
             tile("Strecke", Formatting.distance(stats.totalMeters), symbol: "point.topleft.down.to.point.bottomright.curvepath")
-            tile("Tage", "\(stats.days.count)", symbol: "calendar")
+            tile("Tage", "\(stats.dayCount)", symbol: "calendar")
             tile("Ø pro Tag", Formatting.distance(stats.averageMeters), symbol: "divide")
             tile("Orte", "\(stats.visitCount)", symbol: "mappin.and.ellipse")
         }
     }
 
     private func monthsCard(_ stats: StatsModel) -> some View {
-        let months = stats.months()
+        let months = stats.months
         return card("Letzte 12 Monate", symbol: "chart.bar.fill") {
             Chart(months) { month in
                 BarMark(
@@ -222,14 +246,14 @@ struct StatsView: View {
         let streaks = stats.streaks
         return card("Rekorde", symbol: "trophy.fill") {
             VStack(spacing: Theme.Spacing.m) {
-                if let day = stats.longestDay {
-                    NavigationLink(value: day) {
+                if let day = stats.longestDay, let id = stats.longestID {
+                    NavigationLink(value: id) {
                         record("Längster Tag", Formatting.distance(day.distanceMeters), detail: day.date.formatted(date: .abbreviated, time: .omitted))
                     }
                 }
                 if let track = stats.longestTrack {
                     record("Längster Weg", Formatting.distance(track.distanceMeters),
-                           detail: track.activityType != nil ? ActivityName.display(for: track.activityType) : track.name)
+                           detail: track.name)
                 }
                 record("Längste Serie", String(localized: "\(streaks.longest) Tage"), detail: nil)
                 record("Aktuelle Serie", String(localized: "\(streaks.current) Tage"), detail: nil)
@@ -239,7 +263,7 @@ struct StatsView: View {
 
     @ViewBuilder
     private func placesCard(_ stats: StatsModel) -> some View {
-        let places = stats.topPlaces()
+        let places = stats.places
         if !places.isEmpty {
             card("Häufigste Orte", symbol: "mappin.and.ellipse") {
                 VStack(spacing: Theme.Spacing.s) {
@@ -299,7 +323,7 @@ struct StatsView: View {
 
 /// Rückblick per Apple Intelligence für einen wählbaren Zeitraum.
 private struct ReviewCard: View {
-    let days: [Day]
+    @Environment(\.modelContext) private var context
     @State private var period: ReviewService.Period = .week
     @State private var text: String?
     @State private var isGenerating = false
@@ -319,6 +343,7 @@ private struct ReviewCard: View {
                         }
                     }
                     .labelsHidden()
+                    .disabled(isGenerating)
                 }
                 if let text {
                     Text(text)
@@ -355,10 +380,32 @@ private struct ReviewCard: View {
         failed = false
         defer { isGenerating = false }
         do {
-            let result = try await ReviewService.review(of: days, period: period)
+            let result = try await ReviewService.review(container: context.container, period: period)
             withAnimation { text = result }
         } catch {
             failed = true
         }
+    }
+}
+
+private struct StatsDayDestination: View {
+    @Query private var matches: [Day]
+    init(id: PersistentIdentifier) {
+        _matches = Query(filter: #Predicate<Day> { $0.persistentModelID == id })
+    }
+
+    var body: some View {
+        if let day = matches.first { DayDetailView(day: day) }
+        else { NoDataView(title: "Noch keine Statistik", symbol: "chart.bar") }
+    }
+}
+
+private struct StatsHeatmapDestination: View {
+    let year: Int?
+    @Query(sort: \Day.date, order: .reverse) private var days: [Day]
+    var body: some View {
+        let calendar = Calendar.current
+        let selected = year.map { y in days.filter { calendar.component(.year, from: $0.date) == y } } ?? days
+        HeatmapView(days: selected, title: year.map { String($0) } ?? String(localized: "Alle Jahre"))
     }
 }
