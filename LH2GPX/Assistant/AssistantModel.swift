@@ -11,11 +11,14 @@ final class AssistantModel {
         let id = UUID()
         let role: Role
         var text: String
+        var interval: Range<Date>? = nil
     }
 
     private(set) var messages: [Message] = []
     private(set) var isResponding = false
     private var lastWasDistance = false
+    var lastDistanceAnswer: Bool { lastWasDistance }
+    private var lastInterval: Range<Date>?
     private var generation = UUID()
 
     static let suggestions: [LocalizedStringResource] = [
@@ -34,19 +37,22 @@ final class AssistantModel {
         isResponding = true
         defer { if token == generation { isResponding = false } }
         do {
-            let result = try await Self.resolve(question, followUp: lastWasDistance)
+            let result = try await Self.resolve(question, followUp: lastWasDistance, previous: lastInterval)
             guard token == generation, !Task.isCancelled else { return }
             lastWasDistance = result.distance
-            messages.append(Message(role: .assistant, text: result.text))
+            lastInterval = result.interval
+            messages.append(Message(role: .assistant, text: result.text, interval: result.interval))
         } catch {
             guard token == generation, !Task.isCancelled else { return }
             lastWasDistance = false
+            lastInterval = nil
             messages.append(Message(role: .error, text: String(localized: "Das hat nicht geklappt. Versuche es gleich noch einmal.")))
         }
     }
 
     func reset() {
         generation = UUID()
+        lastInterval = nil
         messages = []
         lastWasDistance = false
         isResponding = false
@@ -57,24 +63,33 @@ final class AssistantModel {
         return result.text
     }
 
-    private static func resolve(_ question: String, followUp: Bool) async throws -> (text: String, distance: Bool) {
+    private static func resolve(_ question: String, followUp: Bool, previous: Range<Date>? = nil) async throws -> (text: String, distance: Bool, interval: Range<Date>?) {
         let clarification = String(localized: "Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.")
-        guard LocalQuery.accepts(question) else { return (clarification, false) }
+        guard LocalQuery.accepts(question) else { return (clarification, false, nil) }
         let body: String
         var distance = false
+        var interval: Range<Date>?
         if let range = DistanceQuestion.range(question, followUp: followUp) {
+            interval = range
             body = try await distanceAnswer(range)
             distance = true
         } else if let query = HistoryQuestion.parse(question) {
             body = try await HistoryAnswer.read(query, container: DataStore.shared)
-        } else if let query = try await LocalIntelligence.plan(question) {
+        } else {
+            let query: LocalQuery
+            if let previous, let next = LocalQuery.continuation(question, interval: previous, wasDistance: followUp) {
+                query = next
+            } else if let planned = try await LocalIntelligence.plan(question) {
+                query = planned
+            } else { return (clarification, false, nil) }
+            if query.place == nil && (query.operation == .days || query.operation == .distance) {
+                interval = query.interval
+            }
             body = try await LocalReader.read(query, container: DataStore.shared)
             distance = query.operation == .distance
-        } else {
-            return (clarification, false)
         }
         let source = String(localized: "Quelle: lokal gespeicherter Verlauf")
-        return (body + "\n\n" + source, distance)
+        return (body + "\n\n" + source, distance, interval)
     }
 
     private static func distanceAnswer(_ range: Range<Date>) async throws -> String {

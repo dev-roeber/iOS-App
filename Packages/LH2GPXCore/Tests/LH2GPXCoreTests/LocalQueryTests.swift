@@ -44,3 +44,18 @@ import LH2GPXCore
         #expect(known)
     }
 }
+
+@Test func mapScopeAndFollowUp() throws {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+    let iso = DistanceQuestion.dateStyle(in: cal.timeZone)
+    let now = try iso.parse("2026-12-14")
+    let range = try #require(LocalQuery.direct("Wo war ich im November?", now: now, calendar: cal)?.interval)
+    #expect(range.lowerBound.formatted(iso) == "2026-11-01")
+    #expect(range.upperBound.formatted(iso) == "2026-12-01")
+    #expect(LocalQuery.direct("Wie weit war ich im November unterwegs?", now: now, calendar: cal)?.interval == range)
+    #expect(LocalQuery.continuation("Und wie weit?", interval: range, wasDistance: false)?.interval == range)
+    let next = LocalQuery.continuation("Und im Oktober?", interval: range, wasDistance: false, now: now, calendar: cal)
+    #expect(next?.interval?.upperBound == range.lowerBound)
+    #expect(LocalQuery.continuation("Und mit dem Auto?", interval: range, wasDistance: false) == nil)
+}

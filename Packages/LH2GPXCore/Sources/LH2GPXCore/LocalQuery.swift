@@ -26,13 +26,35 @@ public struct LocalQuery: Sendable, Equatable {
             return Self(operation: .longest, interval: nil, place: nil, cycling: false)
         default: break
         }
-        for (prefix, op) in [("wo war ich ", Operation.days), ("where was i ", .days),
-                             ("wie war das wetter ", .weather), ("what was the weather like ", .weather)] {
-            if q.hasPrefix(prefix), let range = dates(String(q.dropFirst(prefix.count)), now: now, calendar: calendar) {
+        let patterns: [(String, Operation)] = [("zeige mir auf der karte wo ich ", .days), ("zeige meine wege ", .days), ("show my routes ", .days), ("wie weit war ich ", .distance), ("how far did i travel ", .distance), ("wo war ich ", Operation.days), ("where was i ", .days),
+                             ("wie war das wetter ", .weather), ("what was the weather like ", .weather)]
+        for (prefix, op) in patterns {
+            guard q.hasPrefix(prefix) else { continue }
+            var phrase = String(q.dropFirst(prefix.count))
+            if prefix == "zeige mir auf der karte wo ich " && phrase.hasSuffix(" war") { phrase.removeLast(4) }
+            if op == .distance && phrase.hasSuffix(" unterwegs") { phrase.removeLast(10) }
+            if let range = dates(phrase, now: now, calendar: calendar) {
                 return Self(operation: op, interval: range, place: nil, cycling: false)
             }
         }
         return nil
+    }
+
+    /// Only inherit an unfiltered time scope, never a hidden location or transport filter.
+    public static func continuation(_ text: String, interval: Range<Date>, wasDistance: Bool,
+                                    now: Date = .now, calendar: Calendar = .current) -> Self? {
+        let q = normalized(text)
+        let op: Operation
+        switch q {
+        case "und wie weit", "und wie viele kilometer", "and how far": op = .distance
+        case "und wo", "wo war ich da", "and where": op = .days
+        case "und das wetter", "and the weather": op = .weather
+        default:
+            guard let prefix = ["und ", "and "].first(where: { q.hasPrefix($0) }),
+                  let range = dates(String(q.dropFirst(prefix.count)), now: now, calendar: calendar) else { return nil }
+            return Self(operation: wasDistance ? .distance : .days, interval: range, place: nil, cycling: false)
+        }
+        return Self(operation: op, interval: interval, place: nil, cycling: false)
     }
 
     public static func validated(question: String, action: String, period: String, place: String,
