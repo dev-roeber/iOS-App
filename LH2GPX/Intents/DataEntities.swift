@@ -42,10 +42,12 @@ nonisolated struct DayEntity: IndexedEntity {
 }
 
 nonisolated struct DayQuery: EntityStringQuery {
+    // Existing Spotlight identifiers are UTC date strings, independent of chat time zones.
+    static let identifierStyle = Date.ISO8601FormatStyle().year().month().day()
     func entities(for identifiers: [String]) async throws -> [DayEntity] {
         await MainActor.run {
-            let dates = Set(identifiers.compactMap(AssistantData.parse))
-            return DataEntities.fetchDays(limit: nil).filter { dates.contains($0.date) }.map(DataEntities.entity(for:))
+            let dates = Set(identifiers)
+            return DataEntities.fetchDays(limit: nil).filter { dates.contains($0.date.formatted(Self.identifierStyle)) }.map(DataEntities.entity(for:))
         }
     }
 
@@ -213,7 +215,7 @@ enum DataEntities {
 
     static func entity(for day: Day) -> DayEntity {
         DayEntity(
-            id: AssistantData.iso(day.date),
+            id: day.date.formatted(DayQuery.identifierStyle),
             date: day.date,
             title: day.aiTitle,
             distanceText: Formatting.distance(day.distanceMeters),

@@ -1,3 +1,5 @@
+import LH2GPXCore
+import SwiftData
 import Foundation
 import FoundationModels
 import Observation
@@ -15,6 +17,7 @@ final class AssistantModel {
 
     private(set) var messages: [Message] = []
     private(set) var isResponding = false
+    private var lastWasDistance = false
     private var session: LanguageModelSession
 
     static let suggestions: [LocalizedStringResource] = [
@@ -55,6 +58,13 @@ final class AssistantModel {
         isResponding = true
         defer { isResponding = false }
         do {
+            let range = DistanceQuestion.range(question, followUp: lastWasDistance)
+            lastWasDistance = range != nil
+            if let range {
+                let answer = try await Self.distanceAnswer(range)
+                messages.append(Message(role: .assistant, text: answer))
+                return
+            }
             let response = try await session.respond(to: question)
             messages.append(Message(role: .assistant, text: response.content))
         } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
@@ -74,11 +84,38 @@ final class AssistantModel {
 
     func reset() {
         messages = []
+        lastWasDistance = false
         session = Self.makeSession()
     }
 
     /// Einmalige Antwort ohne Chatverlauf, z. B. für Siri.
     static func answer(_ question: String) async throws -> String {
-        try await makeSession().respond(to: question).content
+        if let range = DistanceQuestion.range(question) {
+            return try await distanceAnswer(range)
+        }
+        return try await makeSession().respond(to: question).content
+    }
+
+    private static func distanceAnswer(_ range: Range<Date>) async throws -> String {
+        let meters = try await sum(container: DataStore.shared, range: range)
+        let end = Calendar.current.date(byAdding: .day, value: -1, to: range.upperBound) ?? range.lowerBound
+        let first = range.lowerBound.formatted(date: .abbreviated, time: .omitted)
+        let last = end.formatted(date: .abbreviated, time: .omitted)
+        let label = first == last ? first : first + " – " + last
+        let value = meters.map { Formatting.distance($0) } ?? String(localized: "In diesem Zeitraum gibt es keine Daten.")
+        return label + " · " + value
+    }
+
+    @concurrent
+    private static func sum(container: ModelContainer, range: Range<Date>) async throws -> Double? {
+        let start = range.lowerBound, end = range.upperBound
+        let context = ModelContext(container)
+        let descriptor = FetchDescriptor<Day>(predicate: #Predicate { $0.date >= start && $0.date < end })
+        let rows = try context.fetch(descriptor)
+        var total: Double?
+        for row in rows where row.distanceMeters.isFinite && row.distanceMeters >= 0 {
+            total = (total ?? 0) + row.distanceMeters
+        }
+        return total
     }
 }

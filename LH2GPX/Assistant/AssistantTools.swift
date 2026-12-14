@@ -1,3 +1,4 @@
+import LH2GPXCore
 import Foundation
 import FoundationModels
 import SwiftData
@@ -6,7 +7,7 @@ import SwiftData
 /// sie suchen und rechnen direkt in den eigenen Daten. Ausgaben bleiben kurz, weil das
 /// On-Device-Modell nur ein kleines Kontextfenster hat.
 nonisolated enum AssistantData {
-    static let dateStyle = Date.ISO8601FormatStyle().year().month().day()
+    static var dateStyle: Date.ISO8601FormatStyle { DistanceQuestion.dateStyle(in: .current) }
 
     static func parse(_ text: String) -> Date? {
         try? dateStyle.parse(text.trimmingCharacters(in: .whitespaces))

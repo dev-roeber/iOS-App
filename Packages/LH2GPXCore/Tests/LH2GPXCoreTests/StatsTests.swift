@@ -32,3 +32,25 @@ import LH2GPXCore
     #expect(stats.streaks.longest == 1)
     #expect(stats.cumulative(year: 2024, now: last.addingTimeInterval(86400)).last?.meters == 20)
 }
+
+@Test func monthInsteadOfToday() throws {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+    let style = DistanceQuestion.dateStyle(in: cal.timeZone)
+    let now = try style.parse("2026-12-14")
+    let start = try style.parse("2026-12-01")
+    let tomorrow = try style.parse("2026-12-15")
+    for question in ["Wie weit war ich diesen Monat unterwegs?", "Diesen Monat und nicht heute.", "How far did I travel this month?"] {
+        let range = try #require(DistanceQuestion.range(question, followUp: question.hasPrefix("Diesen"), now: now, calendar: cal))
+        #expect(range == start..<tomorrow)
+        let days = [(start, 55), (now, 124), (tomorrow, 500)]
+        #expect(days.filter { range.contains($0.0) }.reduce(0) { $0 + $1.1 } == 179)
+    }
+    #expect(DistanceQuestion.range("Vergleiche diesen und letzten Monat.") == nil)
+    #expect(DistanceQuestion.range("Wie weit war ich diesen Monat mit dem Rad unterwegs?") == nil)
+    #expect(DistanceQuestion.range("Diesen Monat und nicht heute.") == nil)
+    let march = try style.parse("2026-03-29")
+    let dst = try #require(DistanceQuestion.range("Wie weit war ich heute unterwegs?", now: march, calendar: cal))
+    #expect(dst.upperBound.timeIntervalSince(dst.lowerBound) == 23 * 3600)
+    #expect(march.formatted(style) == "2026-03-29")
+}
