@@ -130,7 +130,7 @@ nonisolated enum LocalReader {
             case .distance: return
             case .longest:
                 for track in day.tracks ?? [] where track.isGoogleActivity || track.source != .googleTimeline {
-                    if query.cycling && !["cycling","on_bicycle"].contains(track.activityType?.lowercased() ?? "") { continue }
+                    if query.cycling && Mobility(track.activityType) != .bicycle { continue }
                     let meters = track.distanceMeters
                     if meters.isFinite && meters > (longest?.0 ?? 0) { longest = (meters, day.date) }
                 }

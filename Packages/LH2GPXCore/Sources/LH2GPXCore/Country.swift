@@ -1,0 +1,88 @@
+import Foundation
+
+/// Natural Earth 1:10m land polygons. Results describe recorded stays, not border crossings.
+public struct Country: Sendable {
+    public let code: String
+    public let whereAsked: Bool
+    private static let names: [String:String] = {
+        var result: [String:String] = [:]
+        for code in Locale.Region.isoRegions.map(\.identifier).sorted() where code.count == 2 {
+            for locale in [Locale(identifier: "de_DE"), Locale(identifier: "en_US")] {
+                if let name = locale.localizedString(forRegionCode: code) {
+                    result[LocalQuery.normalized(name)] = code
+                }
+            }
+        }
+        for (alias, code) in ["usa":"US","u s a":"US","vereinigten staaten":"US","vereinigten staaten von amerika":"US","united states of america":"US","uk":"GB","niederlanden":"NL","holland":"NL","dänemark":"DK","daenemark":"DK"] {
+            result[alias] = code
+        }
+        return result
+    }()
+
+    public static func parse(_ question: String) -> Self? {
+        let q = LocalQuery.normalized(question)
+        let prefixes = ["wann war ich in ","wo war ich in ","war ich schon mal in ","war ich schon einmal in ","war ich jemals in ","war ich in ","when was i in ","where was i in ","have i ever been to ","have i been to "]
+        guard let prefix = prefixes.first(where: { q.hasPrefix($0) }) else { return nil }
+        var name = String(q.dropFirst(prefix.count))
+        if let article = ["den ","der ","the "].first(where: { name.hasPrefix($0) }) { name.removeFirst(article.count) }
+        guard let code = names[name] else { return nil }
+        return Country(code: code, whereAsked: prefix.hasPrefix("wo ") || prefix.hasPrefix("where "))
+    }
+
+    private struct Edge: Sendable { let x,y,u,v: Double }
+    private var bands: [Int:[Edge]] = [:]
+    private init(code: String, whereAsked: Bool) {
+        self.code = code
+        self.whereAsked = whereAsked
+    }
+
+    public func indexed() throws -> Self {
+        guard let url = Bundle.module.url(forResource: code, withExtension: "bin", subdirectory: "Borders") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let bytes = try Data(contentsOf: url)
+        var result = self
+        var i = 0
+        func number() throws -> Int {
+            guard i + 4 <= bytes.count else { throw CocoaError(.fileReadCorruptFile) }
+            defer { i += 4 }
+            return bytes.withUnsafeBytes { Int(Int32(littleEndian: $0.loadUnaligned(fromByteOffset: i, as: Int32.self))) }
+        }
+        while i < bytes.count {
+            try Task.checkCancellation()
+            let rings = try number()
+            guard rings > 0 else { throw CocoaError(.fileReadCorruptFile) }
+            for _ in 0..<rings {
+                let count = try number()
+                guard count >= 4 else { throw CocoaError(.fileReadCorruptFile) }
+                var x = try Double(number()) / 1e6, y = try Double(number()) / 1e6
+                for _ in 1..<count {
+                    let u = try Double(number()) / 1e6, v = try Double(number()) / 1e6
+                    if y != v {
+                        let edge = Edge(x:x,y:y,u:u,v:v)
+                        for band in Int(floor(min(y,v)*10))...Int(floor(max(y,v)*10)) {
+                            result.bands[band, default: []].append(edge)
+                        }
+                    }
+                    x = u
+                    y = v
+                }
+            }
+        }
+        return result
+    }
+
+    public func contains(_ point: TrackPoint) -> Bool {
+        guard point.isValid else { return false }
+        let x = point.longitude, y = point.latitude
+        var inside = false
+        for edge in bands[Int(floor(y*10))] ?? [] where (edge.y > y) != (edge.v > y) {
+            if x < edge.x + (edge.u-edge.x)*(y-edge.y)/(edge.v-edge.y) { inside.toggle() }
+        }
+        return inside
+    }
+}
+
+extension Country: CustomStringConvertible {
+    public var description: String { code }
+}

@@ -31,6 +31,12 @@ struct StatsView: View {
                         monthsCard(stats)
                         yearComparisonCard(stats)
                         heatmapLink
+                        NavigationLink {
+                            QualityInspector()
+                        } label: {
+                            Label(Locale.current.language.languageCode == .german ? "Datenqualität · alle Jahre" : "Data quality · all years", systemImage: "checkmark.shield")
+                                .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
+                        }
                         activitiesCard(stats)
                         weekdayCard(stats)
                         recordsCard(stats)

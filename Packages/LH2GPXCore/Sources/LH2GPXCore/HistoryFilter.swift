@@ -17,7 +17,7 @@ public struct HistoryFilter: Sendable, Hashable {
     }
 
     public func matches(activity: String?) -> Bool {
-        !cycling || ["cycling", "on_bicycle"].contains(activity?.lowercased() ?? "")
+        !cycling || Mobility(activity) == .bicycle
     }
 
     public static func parse(_ question: String, previous: Self?, now: Date = .now,

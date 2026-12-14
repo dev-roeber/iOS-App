@@ -130,7 +130,7 @@ actor ImportService {
             for track in day.tracks ?? [] where track.source == .googleTimeline {
                 modelContext.delete(track)
             }
-            for visit in day.visits ?? [] {
+            for visit in day.visits ?? [] where !visit.isWaypoint {
                 modelContext.delete(visit)
             }
         }

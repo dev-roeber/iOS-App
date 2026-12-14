@@ -10,7 +10,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "CZip", linkerSettings: [.linkedLibrary("z")]),
-        .target(name: "LH2GPXCore", dependencies: ["CZip"]),
+        .target(name: "LH2GPXCore", dependencies: ["CZip"], resources: [.copy("Borders")]),
         .testTarget(name: "LH2GPXCoreTests", dependencies: ["LH2GPXCore"]),
     ]
 )

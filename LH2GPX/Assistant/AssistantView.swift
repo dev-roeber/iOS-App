@@ -57,6 +57,14 @@ struct AssistantView: View {
                     ForEach(model.messages) { message in
                         VStack(alignment: .leading) {
                             MessageBubble(message: message)
+                            if let evidence = message.evidence, !evidence.rows.isEmpty {
+                                NavigationLink {
+                                    EvidenceView(result: evidence)
+                                } label: {
+                                    Label(Locale.current.language.languageCode == .german ? "Karte und Treffer" : "Map and results", systemImage: "map")
+                                }
+                                .buttonStyle(.bordered)
+                            }
                             if let range = message.interval {
                                 Button {
                                     selection = range

@@ -1,0 +1,167 @@
+import Foundation
+import LH2GPXCore
+import SwiftData
+import SwiftUI
+
+nonisolated struct RecordedEvidence: Sendable, Equatable {
+    nonisolated struct Row: Identifiable, Sendable, Equatable {
+        let id: PersistentIdentifier
+        let date: Date
+        let text: String
+        let issue: Bool
+    }
+    let text: String
+    let rows: [Row]
+    let places: Bool
+
+    @concurrent
+    static func read(_ question: String, container: ModelContainer) async throws -> Self? {
+        let de = Locale.current.language.languageCode == .german
+        let context = ModelContext(container)
+        let calendar = Calendar.current
+        var rows: [Row] = []
+        if let request = Country.parse(question) {
+            guard let country = try? request.indexed() else {
+                try Task.checkCancellation()
+                return Self(text: de ? "Für dieses Gebiet fehlen lokale Grenzdaten." : "Local borders unavailable.", rows: [], places: true)
+            }
+            let name = Locale.current.localizedString(forRegionCode: country.code) ?? country.code
+            try context.enumerate(FetchDescriptor<Visit>(), batchSize: 128) { visit in
+                try Task.checkCancellation()
+                guard !visit.isWaypoint, let date = visit.startDate,
+                      country.contains(TrackPoint(latitude: visit.latitude, longitude: visit.longitude)) else { return }
+                let label = visit.name?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") ?? ""
+                rows.append(Row(id: visit.persistentModelID, date: date, text: String(label.prefix(80)), issue: false))
+            }
+            rows.sort { $0.date > $1.date }
+            if rows.isEmpty {
+                return Self(text: name + (de ? " · Keine gespeicherten Aufenthalte innerhalb der Ländergrenzen gefunden. Durchreisen können fehlen." : " · No recorded stays within the borders. Transit may be missing."), rows: [], places: true)
+            }
+            let days = Set(rows.map { calendar.startOfDay(for: $0.date) }).sorted()
+            var ranges: [ClosedRange<Date>] = []
+            for day in days {
+                if let last = ranges.last, calendar.date(byAdding: .day, value: 1, to: last.upperBound) == day {
+                    ranges[ranges.count-1] = last.lowerBound...day
+                } else { ranges.append(day...day) }
+            }
+            let periods = ranges.reversed().prefix(12).map { span in
+                span.lowerBound.formatted(date: .abbreviated, time: .omitted) +
+                (span.lowerBound == span.upperBound ? "" : " – " + span.upperBound.formatted(date: .abbreviated, time: .omitted))
+            }
+            var lines = [name, de ? "\(rows.count) Aufenthalte an \(days.count) erfassten Tagen" : "\(rows.count) visits on \(days.count) recorded days"]
+            if request.whereAsked {
+                let names = Set(rows.map(\.text).filter { !$0.isEmpty }).sorted()
+                lines.append(names.isEmpty ? (de ? "Ortsnamen fehlen. Die Karte zeigt die Besuchspunkte." : "No labels. The map shows recorded visits.") : names.prefix(8).joined(separator: ", "))
+            }
+            lines += periods
+            if ranges.count > periods.count { lines.append(de ? "Weitere Treffer in der Liste." : "More matches in the list.") }
+            lines.append(de ? "Starttage der Aufenthalte · Ländergrenzen näherungsweise (Natural Earth)" : "Visit start dates · approximate borders (Natural Earth)")
+            return Self(text: lines.joined(separator: "\n"), rows: rows, places: true)
+        }
+        let mode = Mobility.request(question)
+        let quality = ["datenqualität","data quality","zeige gps fehler","zeige auffällige strecken"].contains(LocalQuery.normalized(question))
+        guard mode != nil || quality else { return nil }
+        var original = 0.0, flagged = 0.0, checked = 0
+        try context.enumerate(FetchDescriptor<Track>(), batchSize: 128) { track in
+            try Task.checkCancellation()
+            guard track.isGoogleActivity, mode == nil || Mobility(track.activityType) == mode else { return }
+            checked += 1
+            let meters = track.distanceMeters
+            let issue = MeasurementIssue.check(meters: meters, start: track.startDate, end: track.endDate)
+            if meters.isFinite && meters > 0 {
+                original += meters
+                if issue != nil { flagged += meters }
+            }
+            if quality && issue == nil { return }
+            let reason: String
+            switch issue {
+            case .distance: reason = de ? "Strecke prüfen" : "Check distance"
+            case .time: reason = de ? "Zeit prüfen" : "Check time"
+            case .speed: reason = "Ø > 1.200 km/h"
+            case nil: reason = ""
+            }
+            let label = ActivityName.display(for: track.activityType) + " · " + (meters.isFinite ? Formatting.distance(meters) : "—")
+            rows.append(Row(id: track.persistentModelID, date: track.startDate ?? track.day?.date ?? .distantPast,
+                            text: reason.isEmpty ? label : label + " · " + reason, issue: issue != nil))
+        }
+        rows.sort { $0.date > $1.date }
+        let heading = mode?.label(german: de) ?? (de ? "Datenqualität" : "Data quality")
+        let issues = rows.filter(\.issue).count
+        var lines = [heading + " · Google", de ? "\(checked) Segmente · Original: " + Formatting.distance(original) : "\(checked) segments · original: " + Formatting.distance(original)]
+        if issues > 0 || quality {
+            lines.append((de ? "Zu prüfen: " : "Review: ") + String(issues) + " · " + Formatting.distance(flagged))
+            lines.append((de ? "Ohne markierte Segmente: " : "Excluding flagged segments: ") + Formatting.distance(max(0, original - flagged)))
+        }
+        if quality { lines.append(de ? "Prüfung auf fehlende oder ungültige Zeiten, Nullstrecken und Ø über 1.200 km/h. Originaldaten bleiben erhalten." : "Checks time, zero distance and average speed above 1,200 km/h. Originals retained.") }
+        return Self(text: lines.joined(separator: "\n"), rows: rows, places: false)
+    }
+}
+
+struct EvidenceView: View {
+    let result: RecordedEvidence
+    @State private var page = 0
+    private var de: Bool { Locale.current.language.languageCode == .german }
+    var body: some View {
+        let chunk = Array(result.rows.dropFirst(page * 40).prefix(40))
+        List {
+            Text(result.text)
+            if !result.rows.isEmpty {
+            if result.rows.count > 40 {
+                Stepper((de ? "Seite " : "Page ") + String(page+1) + " / " + String((result.rows.count+39)/40),
+                        value: $page, in: 0...((result.rows.count-1)/40))
+            }
+            EvidenceMap(ids: chunk.map(\.id), places: result.places)
+                .id(page)
+                .frame(height: 310)
+                .listRowInsets(EdgeInsets())
+            Text(result.places ? (de ? "Besuchspunkte dieser Seite" : "Visits on this page") :
+                 (de ? "Start–Ziel-Verbindungen dieser Seite. Kein tatsächlicher GPS-Verlauf." : "Endpoint connections on this page. Not recorded paths."))
+                .font(.caption)
+            }
+            ForEach(chunk) { row in
+                NavigationLink {
+                    EvidenceMap(ids: [row.id], places: result.places).navigationTitle(row.text)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(row.date.formatted(date: .abbreviated, time: .shortened))
+                        if !row.text.isEmpty { Text(row.text).font(.subheadline).foregroundStyle(row.issue ? Color.orange : Color.secondary) }
+                    }
+                }
+            }
+        }
+        .navigationTitle(de ? "Treffer" : "Results")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct EvidenceMap: View {
+    @Query private var tracks: [Track]
+    @Query private var visits: [Visit]
+    init(ids: [PersistentIdentifier], places: Bool) {
+        let paths: [PersistentIdentifier] = places ? [] : ids
+        let points: [PersistentIdentifier] = places ? ids : []
+        _tracks = Query(filter: #Predicate<Track> { paths.contains($0.persistentModelID) })
+        _visits = Query(filter: #Predicate<Visit> { points.contains($0.persistentModelID) })
+    }
+    var body: some View {
+        TerrainMapView(tracks: tracks, visits: visits, bottomPadding: 36)
+    }
+}
+
+struct QualityInspector: View {
+    @Environment(\.modelContext) private var context
+    @State private var report: RecordedEvidence?
+    @State private var failed = false
+    var body: some View {
+        Group {
+            if let report { EvidenceView(result: report) }
+            else if failed { Text("Das hat nicht geklappt. Versuche es gleich noch einmal.") }
+            else { ProgressView() }
+        }
+        .task {
+            do {
+                report = try await RecordedEvidence.read("data quality", container: context.container)
+            } catch { failed = !Task.isCancelled }
+        }
+    }
+}

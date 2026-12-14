@@ -12,6 +12,7 @@ final class AssistantModel {
         let role: Role
         var text: String
         var interval: HistoryFilter? = nil
+        var evidence: RecordedEvidence? = nil
     }
 
     private(set) var messages: [Message] = []
@@ -41,7 +42,7 @@ final class AssistantModel {
             guard token == generation, !Task.isCancelled else { return }
             lastWasDistance = result.distance
             lastInterval = result.interval
-            messages.append(Message(role: .assistant, text: result.text, interval: result.interval))
+            messages.append(Message(role: .assistant, text: result.text, interval: result.interval, evidence: result.evidence))
         } catch {
             guard token == generation, !Task.isCancelled else { return }
             lastWasDistance = false
@@ -63,9 +64,12 @@ final class AssistantModel {
         return result.text
     }
 
-    private static func resolve(_ question: String, followUp: Bool, previous: HistoryFilter? = nil) async throws -> (text: String, distance: Bool, interval: HistoryFilter?) {
+    private static func resolve(_ question: String, followUp: Bool, previous: HistoryFilter? = nil) async throws -> (text: String, distance: Bool, interval: HistoryFilter?, evidence: RecordedEvidence?) {
         let clarification = String(localized: "Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.")
-        guard LocalQuery.accepts(question) else { return (clarification, false, nil) }
+        guard LocalQuery.accepts(question) else { return (clarification, false, nil, nil) }
+        if let result = try await RecordedEvidence.read(question, container: DataStore.shared) {
+            return (result.text + "\n\n" + String(localized: "Quelle: lokal gespeicherter Verlauf"), false, nil, result)
+        }
         let body: String
         var distance = false
         var interval: HistoryFilter?
@@ -86,7 +90,7 @@ final class AssistantModel {
                 query = next
             } else if let planned = try await LocalIntelligence.plan(question) {
                 query = planned
-            } else { return (clarification, false, nil) }
+            } else { return (clarification, false, nil, nil) }
             if query.place == nil && (query.operation == .days || query.operation == .distance) {
                 interval = query.interval.map { HistoryFilter(interval: $0) }
             }
@@ -94,7 +98,7 @@ final class AssistantModel {
             distance = query.operation == .distance
         }
         let source = String(localized: "Quelle: lokal gespeicherter Verlauf")
-        return (body + "\n\n" + source, distance, interval)
+        return (body + "\n\n" + source, distance, interval, nil)
     }
 
     private static func distanceAnswer(_ range: Range<Date>) async throws -> String {

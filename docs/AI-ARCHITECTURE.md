@@ -59,3 +59,11 @@ VisitIndex.Request wird vor dem Sprachmodell für „Wie oft war ich bei X?“ u
 
 ## Interner TestFlight-Kandidat · Filter und Karte
 HistoryFilter kombiniert lokales Kalenderintervall, Wochenenden und klassifizierte Radfahrten. Chat-Beispiel „Wo war ich im November?“ → zurück → „Davon nur die Wochenenden“ → zurück → „Nur Fahrradfahrten“. Vorherige Karten behalten ihre Filter. Radfahrten verwenden ausschließlich cycling/on_bicycle. Google-Aktivitäten können nur Start und Ziel enthalten. Tagesdetails öffnen den vollständigen Tag. Hauptkarte zeigt Zeitraum und Kennzahlen, Auswahl per Datum oder Ebenenknopf, Offline-Gebiete im Menü. Live-Aufnahme bleibt unabhängig sichtbar. Auf Gerät Bedienung bei großer Schrift, GPS-Aufzeichnung, Kartenwechsel und leere Zeiträume prüfen. Keine externen KI-Dienste oder Schemaänderungen. Weitere Phasen laut Plan offen.
+
+## Länder, Verkehrsmittel und Datenqualität
+Die lokalen Abfragen in RecordedEvidence gehen der Modellplanung vor. Datenquelle sind gespeicherte Aufenthaltspunkte mit Startdatum bzw. klassifizierte Google-Aktivitäten. Ergebnisse nach Starttag im Gerätekalender. Flugsegmente sind keine gesicherten Flugzahlen. Der Datenqualitätsbericht markiert Zeitfehler, Nullstrecken und Geschwindigkeiten über 1200 km/h. Keine Löschung oder automatische Umklassifizierung. Karten verwenden maximal 40 gespeicherte Treffer pro Seite. Beim Google-Reimport bleiben manuelle Wegpunkte erhalten.
+
+Grenzen: Natural Earth Admin 0 Countries 1:10m, Public Domain, https://www.naturalearthdata.com/about/terms-of-use/
+Quelle https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson
+SHA256 239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255
+ci_scripts/pack_borders.py wandelt ISO_A2_EH in 239 lokale Dateien um. Je Polygon Ringzahl, je Ring Punktzahl und Längen-/Breitengrad in Mikrograd, Int32 little endian. Die Grenzen sind vereinfacht, Küsten, Inseln und umstrittene Gebiete können abweichen. Ein fehlender Treffer ist kein Nachweis der Abwesenheit. Keine Zeitfilter bei Länderfragen im ersten Stand.
