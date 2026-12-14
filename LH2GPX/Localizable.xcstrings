@@ -11,6 +11,26 @@
         }
       }
     },
+    "%@ mehr als %@ bis heute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ more than %2$@ to date"
+          }
+        }
+      }
+    },
+    "%@ weniger als %@ bis heute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ less than %2$@ to date"
+          }
+        }
+      }
+    },
     "%@: %@ an %lld Tagen.": {
       "localizations": {
         "en": {
@@ -27,6 +47,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@: %2$lld days with data, %3$@ in total."
+          }
+        }
+      }
+    },
+    "%lld Kacheln konnten nicht geladen werden. Prüfe die Verbindung und versuche es erneut.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tiles could not be downloaded. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "%lld Kacheln · %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld tiles · %2$@ · %3$@"
           }
         }
       }
@@ -67,6 +107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld titles created …"
+          }
+        }
+      }
+    },
+    "%lld Wege · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld trips · %2$@"
           }
         }
       }
@@ -131,6 +181,16 @@
         }
       }
     },
+    "Abbrechen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
     "Abstieg": {
       "localizations": {
         "en": {
@@ -147,6 +207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Current Streak"
+          }
+        }
+      }
+    },
+    "Aktueller Kartenausschnitt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current map area"
           }
         }
       }
@@ -177,6 +247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete all days, routes and places?"
+          }
+        }
+      }
+    },
+    "Alle Wege auf einer Karte, häufige Strecken leuchten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All trips on one map, frequent routes glow"
           }
         }
       }
@@ -391,6 +471,16 @@
         }
       }
     },
+    "Auf allen Geräten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On all your devices"
+          }
+        }
+      }
+    },
     "Aufgezeichneter Verlauf": {
       "localizations": {
         "en": {
@@ -481,6 +571,16 @@
         }
       }
     },
+    "Auto-Pause bei Stillstand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-pause when stopped"
+          }
+        }
+      }
+    },
     "Automatische Titel": {
       "localizations": {
         "en": {
@@ -547,6 +647,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Create Sample Data"
+          }
+        }
+      }
+    },
+    "Belegt: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used: %@"
+          }
+        }
+      }
+    },
+    "Bewegt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moving"
           }
         }
       }
@@ -621,6 +741,26 @@
         }
       }
     },
+    "Das Gebiet ist zu groß. Zoome auf der Karte weiter hinein.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The area is too large. Zoom in further on the map."
+          }
+        }
+      }
+    },
+    "Das Gebiet ist zu groß. Zoome weiter hinein.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The area is too large. Zoom in further."
+          }
+        }
+      }
+    },
     "Das hat nicht geklappt. Versuche es gleich noch einmal.": {
       "localizations": {
         "en": {
@@ -637,6 +777,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "That was too much at once. Please ask a narrower question."
+          }
+        }
+      }
+    },
+    "Daten importieren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import data"
           }
         }
       }
@@ -671,12 +821,32 @@
         }
       }
     },
+    "Deine Wege an einem Ort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All your trips in one place"
+          }
+        }
+      }
+    },
     "Der Rückblick konnte nicht erstellt werden.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The summary could not be created."
+          }
+        }
+      }
+    },
+    "Die Art hilft dem iPhone, Positionen passend zu glätten. Ein größerer Punktabstand spart Speicher bei langen Strecken. Auto-Pause hält die Bewegungszeit an, wenn du länger stehst. Wegpunkte setzt du während der Aufnahme mit der Fahne.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The type helps your iPhone smooth positions appropriately. A larger point spacing saves storage on long trips. Auto-pause stops the moving time when you stand still for a while. Add waypoints during a recording with the flag."
           }
         }
       }
@@ -761,6 +931,16 @@
         }
       }
     },
+    "Dieses Gebiet laden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download this area"
+          }
+        }
+      }
+    },
     "Dieses Gerät unterstützt Apple Intelligence nicht.": {
       "localizations": {
         "en": {
@@ -777,6 +957,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "This Year"
+          }
+        }
+      }
+    },
+    "Du bist auf diesem Gerät nicht bei iCloud angemeldet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're not signed in to iCloud on this device."
           }
         }
       }
@@ -871,6 +1061,16 @@
         }
       }
     },
+    "Etwa": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About"
+          }
+        }
+      }
+    },
     "Exportieren": {
       "localizations": {
         "en": {
@@ -941,6 +1141,56 @@
         }
       }
     },
+    "Foto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo"
+          }
+        }
+      }
+    },
+    "Foto %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo %@"
+          }
+        }
+      }
+    },
+    "Fotos (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos (%lld)"
+          }
+        }
+      }
+    },
+    "Fotos dieses Tages zeigen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show this day's photos"
+          }
+        }
+      }
+    },
+    "Fotos in Tagen zeigen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show photos in days"
+          }
+        }
+      }
+    },
     "Frag deine Wege": {
       "localizations": {
         "en": {
@@ -1001,6 +1251,16 @@
         }
       }
     },
+    "Für die Heatmap braucht es aufgezeichnete oder importierte Wege mit Verlauf.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The heatmap needs recorded or imported trips with a path."
+          }
+        }
+      }
+    },
     "GPX für diesen Tag": {
       "localizations": {
         "en": {
@@ -1041,12 +1301,52 @@
         }
       }
     },
+    "Gebiet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Area"
+          }
+        }
+      }
+    },
+    "Gebiet offline laden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download area for offline use"
+          }
+        }
+      }
+    },
+    "Geladen werden die Höhendaten für die Höhenlinien. Die Apple-Karte selbst lädst du offline in der Karten-App unter Profil → Offline-Karten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This downloads the elevation data for contour lines. To use the Apple map itself offline, download it in the Maps app under Profile → Offline Maps."
+          }
+        }
+      }
+    },
     "Gelände": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Terrain"
+          }
+        }
+      }
+    },
+    "Gespeicherte Gebiete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved areas"
           }
         }
       }
@@ -1067,6 +1367,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "H: %1$@  L: %2$@  · feels like %3$@"
+          }
+        }
+      }
+    },
+    "Heatmap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heatmap"
+          }
+        }
+      }
+    },
+    "Heatmap %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heatmap %@"
           }
         }
       }
@@ -1151,6 +1471,16 @@
         }
       }
     },
+    "Im Assistenten weiterfragen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue in the assistant"
+          }
+        }
+      }
+    },
     "Imperial (mi, °F)": {
       "localizations": {
         "en": {
@@ -1177,6 +1507,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Import data under “More”."
+          }
+        }
+      }
+    },
+    "Importiere deine Google-Zeitachse oder GPX-Dateien, oder nimm deinen ersten Weg selbst auf.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import your Google Timeline or GPX files, or record your first trip yourself."
+          }
+        }
+      }
+    },
+    "Importiere deine Google-Zeitachse oder GPX-Dateien. Du kannst auch gleich selbst Wege aufnehmen und später importieren.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import your Google Timeline or GPX files. You can also start recording trips right away and import later."
           }
         }
       }
@@ -1227,6 +1577,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "About"
+          }
+        }
+      }
+    },
+    "Jahr": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Year"
+          }
+        }
+      }
+    },
+    "Kacheln": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiles"
           }
         }
       }
@@ -1311,12 +1681,32 @@
         }
       }
     },
+    "Keine Wege": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No trips"
+          }
+        }
+      }
+    },
     "LH2GPX %@ bis %@.gpx": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "LH2GPX %1$@ to %2$@.gpx"
+          }
+        }
+      }
+    },
+    "LH2GPX nutzt deinen Standort nur, wenn du eine Aufnahme startest, und dann auch im Hintergrund. Für das Wetter auf der Karte reicht die ungefähre Position.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LH2GPX only uses your location when you start a recording, and then also in the background. For weather on the map, your approximate position is enough."
           }
         }
       }
@@ -1367,6 +1757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Last Visit"
+          }
+        }
+      }
+    },
+    "Los geht’s": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get started"
           }
         }
       }
@@ -1451,6 +1851,16 @@
         }
       }
     },
+    "Mit iCloud landen deine Tage und Wege in deinem privaten iCloud und sind auf iPhone und iPad gleich. Niemand sonst sieht sie, auch wir nicht.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With iCloud, your days and trips are stored in your private iCloud and stay the same on iPhone and iPad. Nobody else can see them, not even us."
+          }
+        }
+      }
+    },
     "Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht.": {
       "localizations": {
         "en": {
@@ -1477,6 +1887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Moon"
+          }
+        }
+      }
+    },
+    "Name des Gebiets": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Area name"
           }
         }
       }
@@ -1541,12 +1961,42 @@
         }
       }
     },
+    "Noch keine Gebiete gespeichert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No areas saved yet."
+          }
+        }
+      }
+    },
+    "Noch keine Position – warte einen Moment.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No position yet – please wait a moment."
+          }
+        }
+      }
+    },
     "Noch keine Statistik": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "No Statistics Yet"
+          }
+        }
+      }
+    },
+    "Noch keine Tage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No days yet"
           }
         }
       }
@@ -1581,6 +2031,16 @@
         }
       }
     },
+    "Offline-Gebiete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline Areas"
+          }
+        }
+      }
+    },
     "Ort": {
       "localizations": {
         "en": {
@@ -1607,6 +2067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Places"
+          }
+        }
+      }
+    },
+    "Pause": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
           }
         }
       }
@@ -1861,6 +2331,46 @@
         }
       }
     },
+    "Standort erlauben": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow location"
+          }
+        }
+      }
+    },
+    "Standort für Aufnahmen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location for recordings"
+          }
+        }
+      }
+    },
+    "Standort ist aus. Du kannst ihn jederzeit in den Einstellungen erlauben.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location is off. You can allow it in Settings at any time."
+          }
+        }
+      }
+    },
+    "Standort ist freigegeben": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location is allowed"
+          }
+        }
+      }
+    },
     "Startet in LH2GPX die Aufnahme eines Weges.": {
       "localizations": {
         "en": {
@@ -1887,6 +2397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Distance"
+          }
+        }
+      }
+    },
+    "Strecke %@ gegen %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance %1$@ versus %2$@"
           }
         }
       }
@@ -1937,6 +2457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Searching your trips …"
+          }
+        }
+      }
+    },
+    "Suche und Fotos": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search and Photos"
           }
         }
       }
@@ -1997,6 +2527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Days and places appear in Spotlight search and can be retrieved with Siri."
+          }
+        }
+      }
+    },
+    "Tage und Orte erscheinen in der Spotlight-Suche und können per Siri abgerufen werden. Fotos werden nur aus deiner Mediathek gelesen, nicht kopiert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Days and places appear in Spotlight search and can be retrieved with Siri. Photos are only read from your library, never copied."
           }
         }
       }
@@ -2161,6 +2701,16 @@
         }
       }
     },
+    "Vergleich mit dem Vorjahr": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compared with last year"
+          }
+        }
+      }
+    },
     "Vergleiche diesen und letzten Monat.": {
       "localizations": {
         "en": {
@@ -2231,12 +2781,52 @@
         }
       }
     },
+    "Weg aufnehmen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record a trip"
+          }
+        }
+      }
+    },
     "Wege": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Routes"
+          }
+        }
+      }
+    },
+    "Wegpunkt %lld · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waypoint %1$lld · %2$@"
+          }
+        }
+      }
+    },
+    "Wegpunkt setzen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add waypoint"
+          }
+        }
+      }
+    },
+    "Weiter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
           }
         }
       }
@@ -2377,6 +2967,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wind"
+          }
+        }
+      }
+    },
+    "Wird geladen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading …"
           }
         }
       }
@@ -2617,6 +3217,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Avg. per Day"
+          }
+        }
+      }
+    },
+    "Überspringen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip"
           }
         }
       }
