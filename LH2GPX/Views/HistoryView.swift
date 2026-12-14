@@ -212,7 +212,6 @@ private struct RangeExportSheet: View {
     let days: [Day]
     @State private var from: Date
     @State private var to: Date
-    @State private var file: GPXFile?
 
     init(days: [Day]) {
         self.days = days
@@ -233,21 +232,8 @@ private struct RangeExportSheet: View {
                 DatePicker("Von", selection: $from, in: ...to, displayedComponents: .date)
                 DatePicker("Bis", selection: $to, in: from..., displayedComponents: .date)
                 LabeledContent("Tage mit Daten", value: "\(selected.count)")
-                if let file {
-                    ShareLink(item: file, preview: SharePreview(file.fileName)) {
-                        Label("Als GPX teilen", systemImage: "square.and.arrow.up")
-                    }
-                } else {
-                    Button {
-                        file = GPXExport.file(for: selected)
-                    } label: {
-                        Label("GPX-Datei erstellen", systemImage: "doc.badge.gearshape")
-                    }
-                    .disabled(selected.isEmpty)
-                }
+                GPXExportButton(days: selected)
             }
-            .onChange(of: from) { file = nil }
-            .onChange(of: to) { file = nil }
             .screenBackground()
             .navigationTitle("Zeitraum exportieren")
             .navigationBarTitleDisplayMode(.inline)

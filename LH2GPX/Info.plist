@@ -3,6 +3,8 @@
 <plist version="1.0">
 <dict>
 	<!-- Nur Schlüssel, die sich nicht über INFOPLIST_KEY_* Build-Settings setzen lassen. -->
+    <key>NSFaceIDUsageDescription</key>
+    <string>Entsperre LH2GPX und schütze deinen Standortverlauf.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

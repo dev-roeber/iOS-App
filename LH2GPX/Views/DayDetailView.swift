@@ -47,12 +47,7 @@ struct DayDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(
-                    item: GPXExport.file(for: [day]),
-                    preview: SharePreview("GPX für diesen Tag")
-                ) {
-                    Label("Als GPX teilen", systemImage: "square.and.arrow.up")
-                }
+                GPXExportButton(days: [day])
                 .disabled(day.tracks?.isEmpty ?? true)
             }
         }

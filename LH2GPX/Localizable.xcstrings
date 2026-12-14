@@ -1031,16 +1031,6 @@
         }
       }
     },
-    "Entpacke das ZIP und importiere „Records.json“.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unzip the archive and import “Records.json”."
-          }
-        }
-      }
-    },
     "Entwicklung": {
       "localizations": {
         "en": {
@@ -3237,6 +3227,236 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”"
+          }
+        }
+      }
+    },
+    "Privatsphäre": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy"
+          }
+        }
+      }
+    },
+    "App-Sperre": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App lock"
+          }
+        }
+      }
+    },
+    "Jetzt ausblenden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide now"
+          }
+        }
+      }
+    },
+    "Die Sperre schützt die App-Ansicht. Siri und Spotlight bleiben separat verfügbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The lock protects the app view. Siri and Spotlight remain available separately."
+          }
+        }
+      }
+    },
+    "Start und Ziel schützen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protect start and finish"
+          }
+        }
+      }
+    },
+    "Aus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
+    "%lld m": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld m"
+          }
+        }
+      }
+    },
+    "Bei aktivem Schutz entfallen im GPX auch Orte, Namen, Zeiten und Höhen. Andere Koordinaten bleiben sichtbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected GPX files also omit places, names, times and elevations. Other coordinates remain visible."
+          }
+        }
+      }
+    },
+    "Privatzonen für GPX": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPX privacy zones"
+          }
+        }
+      }
+    },
+    "Breitengrad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latitude"
+          }
+        }
+      }
+    },
+    "Längengrad": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longitude"
+          }
+        }
+      }
+    },
+    "Radius %lld m": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radius %lld m"
+          }
+        }
+      }
+    },
+    "Zone hinzufügen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add zone"
+          }
+        }
+      }
+    },
+    "Datenschutzeinstellungen nicht verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy settings unavailable"
+          }
+        }
+      }
+    },
+    "App-Sperre ändern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change app lock"
+          }
+        }
+      }
+    },
+    "Schutz aktiv. Die übrigen Koordinaten bleiben sichtbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protection enabled. Remaining coordinates are visible."
+          }
+        }
+      }
+    },
+    "Ohne Schutz. Die Datei kann genaue Orte, Namen und Zeiten enthalten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unprotected. The file may contain precise locations, names and times."
+          }
+        }
+      }
+    },
+    "Datei sichern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save file"
+          }
+        }
+      }
+    },
+    "GPX prüfen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review GPX"
+          }
+        }
+      }
+    },
+    "Export nicht möglich": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to export"
+          }
+        }
+      }
+    },
+    "Prüfe die Privatsphäre-Einstellungen und ob exportierbare Daten übrig bleiben.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check your privacy settings and whether any data remains to export."
+          }
+        }
+      }
+    },
+    "ZIP ungültig, mehrdeutig oder zu groß. Wähle eine einzelne Timeline-JSON-Datei.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The ZIP is invalid, ambiguous or too large. Select a single Timeline JSON file."
+          }
+        }
+      }
+    },
+    "Öffne das ZIP direkt oder wähle die entpackte JSON-Datei.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the ZIP directly or select the extracted JSON file."
           }
         }
       }

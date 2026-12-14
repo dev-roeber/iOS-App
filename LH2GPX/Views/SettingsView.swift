@@ -32,6 +32,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 ImportSection()
+                NavigationLink("Privatsphäre") { PrivacySettings() }
 
                 Section {
                     Toggle("iCloud-Sync", isOn: $iCloudSyncEnabled)

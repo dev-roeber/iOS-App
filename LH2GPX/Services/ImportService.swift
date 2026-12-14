@@ -24,6 +24,10 @@ actor ImportService {
     func importGoogleTimeline(from url: URL) throws -> ImportSummary {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
+        return try TimelineArchive.withJSON(at: url) { try importTimelineJSON(from: $0) }
+    }
+
+    private func importTimelineJSON(from url: URL) throws -> ImportSummary {
         try loadDayCache()
 
         var summary = ImportSummary()

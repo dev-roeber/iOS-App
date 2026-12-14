@@ -1,3 +1,4 @@
+import LH2GPXCore
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
@@ -19,7 +20,7 @@ struct ImportSection: View {
             } label: {
                 Label("Google-Zeitachse importieren", systemImage: "square.and.arrow.down")
             }
-            .fileImporter(isPresented: $showingGoogleImporter, allowedContentTypes: [.json]) { result in
+            .fileImporter(isPresented: $showingGoogleImporter, allowedContentTypes: [.json, .zip]) { result in
                 guard case .success(let url) = result else { return }
                 run { try await $0.importGoogleTimeline(from: url) }
             }
@@ -78,6 +79,8 @@ struct ImportSection: View {
                 }.value
                 resultMessage = String(localized: "\(summary.days) Tage, \(summary.tracks) Wege und \(summary.visits) Orte importiert.")
                 await SpotlightService.reindexRecent()
+            } catch is TimelineArchive.Failure {
+                resultMessage = String(localized: "ZIP ungültig, mehrdeutig oder zu groß. Wähle eine einzelne Timeline-JSON-Datei.")
             } catch {
                 resultMessage = String(localized: "Die Datei konnte nicht gelesen werden. Ist es ein Export der Google-Zeitachse oder eine GPX-Datei?")
             }
@@ -100,7 +103,7 @@ private struct ExportHelpView: View {
                     Text("Einstellungen → Standort → Standortdienste → Zeitachse → „Zeitachsendaten exportieren“. Die Datei heißt meist „Timeline.json“.")
                 }
                 Section("Älterer Google-Takeout-Export") {
-                    Text("Entpacke das ZIP und importiere „Records.json“.")
+                    Text("Öffne das ZIP direkt oder wähle die entpackte JSON-Datei.")
                 }
             }
             .navigationTitle("Zeitachse exportieren")

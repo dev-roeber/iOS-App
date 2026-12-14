@@ -12,6 +12,7 @@ struct LH2GPXApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .background(PrivacyAnchor().frame(width: 0, height: 0))
                 .task {
                     await CloudKitSchema.runIfPending()
                     LH2GPXShortcuts.updateAppShortcutParameters()

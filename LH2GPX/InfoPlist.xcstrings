@@ -51,6 +51,23 @@
           }
         }
       }
+    },
+    "NSFaceIDUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entsperre LH2GPX und schütze deinen Standortverlauf."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock LH2GPX and protect your location history."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

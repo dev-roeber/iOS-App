@@ -22,13 +22,18 @@ struct GPXFile: Transferable, Sendable {
 
 enum GPXExport {
     /// Baut die GPX-Datei für die gegebenen Tage (Wege als Tracks, Aufenthalte als Wegpunkte).
-    static func file(for days: [Day]) -> GPXFile {
+    static func file(for days: [Day], policy: ExportPolicy) -> GPXFile? {
         var tracks: [GPXTrack] = []
         var waypoints: [GPXWaypoint] = []
         for day in days.sorted(by: { $0.date < $1.date }) {
             for track in day.displayTracks.sorted(by: { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }) {
-                tracks.append(GPXTrack(name: track.name, points: track.points))
+                if policy.active {
+                    tracks += ExportMask.segments(track.points, zones: policy.zones, endpoints: policy.endpoints)
+                } else {
+                    tracks.append(GPXTrack(name: track.name, points: track.points))
+                }
             }
+            if policy.active { continue }
             for visit in day.visits ?? [] {
                 waypoints.append(GPXWaypoint(
                     name: visit.name,
@@ -36,7 +41,8 @@ enum GPXExport {
                 ))
             }
         }
-        return GPXFile(fileName: fileName(for: days), content: GPXWriter.write(tracks, waypoints: waypoints))
+        guard !tracks.isEmpty || !waypoints.isEmpty else { return nil }
+        return GPXFile(fileName: policy.active ? "LH2GPX.gpx" : fileName(for: days), content: GPXWriter.write(tracks, waypoints: waypoints))
     }
 
     static func fileName(for days: [Day]) -> String {
