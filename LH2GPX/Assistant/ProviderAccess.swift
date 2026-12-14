@@ -49,7 +49,7 @@ enum ProviderAccess {
     static func serverKey(_ p: AIProvider) -> String { "ai.server." + p.rawValue }
     static func modelKey(_ p: AIProvider) -> String { "ai.model." + p.rawValue }
 
-    static func request(_ question: String? = nil, mode: ProviderRequest.Mode = .plan) throws -> ProviderRequest {
+    static func request(_ question: String? = nil, mode: ProviderRequest.Mode = .plan, history: [FreeChatPair] = []) throws -> ProviderRequest {
         let defaults = UserDefaults.standard
         let p = provider
         guard enabled, p != .apple else { throw Failure.disabled }
@@ -58,7 +58,7 @@ enum ProviderAccess {
         return try ProviderRequest(provider:p, server:base.base.absoluteString,
                                    model:defaults.string(forKey:modelKey(p)) ?? "", question:question,
                                    limit: mode == .plan ? (defaults.object(forKey:budgetKey) as? Int ?? 128) : (defaults.object(forKey:textBudgetKey) as? Int ?? 4096), mode:mode,
-                                   capabilities:runtime.capability(account:base.account,model:base.model))
+                                   capabilities:runtime.capability(account:base.account,model:base.model),history:history)
     }
 
     private static let service = "de.roeber.LH2GPXWrapper.ai"

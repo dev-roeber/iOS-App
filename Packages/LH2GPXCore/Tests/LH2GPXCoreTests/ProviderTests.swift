@@ -157,3 +157,23 @@ import LH2GPXCore
     let decoded = try JSONDecoder().decode(AIDiagnosticSample.self,from:encoded)
     #expect(decoded.route == nil)
 }
+
+@Test func explicitFreeChatHistory() throws {
+    let pair = FreeChatPair(question:"Explain GPX",answer:"An XML format.")
+    let history = FreeChatPair.bounded([pair])
+    let spec = try ProviderRequest(provider:.ollama,server:"https://example.org/v1",model:"m",question:"And KML?",limit:4096,mode:.text,history:history)
+    let raw = try #require(spec.payload)
+    let body = try #require(JSONSerialization.jsonObject(with:raw) as? [String:Any])
+    let messages = try #require(body["messages"] as? [[String:String]])
+    #expect(messages.count == 4)
+    #expect(messages[1]["content"] == pair.question)
+    #expect(messages[2]["content"] == pair.answer)
+    #expect(spec.historyCount == 1)
+    let single = try ProviderRequest(provider:.ollama,server:"https://example.org/v1",model:"m",question:"And KML?",limit:4096,mode:.text)
+    #expect(single.scope != spec.scope)
+    #expect(throws:ProviderRequest.Failure.self) {
+        try ProviderRequest(provider:.ollama,server:"https://example.org/v1",model:"m",question:"Wie weit gestern?",history:history)
+    }
+    #expect(FreeChatPair.bounded(Array(repeating:pair,count:6)).count == 4)
+    #expect(FreeChatPair.bounded([pair,FreeChatPair(question:"x",answer:String(repeating:"ä",count:4000))]).isEmpty)
+}

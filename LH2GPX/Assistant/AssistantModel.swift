@@ -14,6 +14,7 @@ final class AssistantModel {
         var interval: HistoryFilter? = nil
         var evidence: RecordedEvidence? = nil
         var route: String? = nil
+        var completeFreeAnswer: String? = nil
     }
 
     private(set) var messages: [Message] = []
@@ -26,9 +27,13 @@ final class AssistantModel {
         let question: String
         let typed: Bool
         let freeText: Bool
+        let includeHistory: Bool
         let previous: ConversationContext
     }
     private var lastTurn: Turn?
+    private var freeHistory: [FreeChatPair] = []
+    private var freeHistoryScope: String?
+    var historyPairCount: Int { freeHistory.count }
     var canRegenerate: Bool {
         lastTurn != nil && !isResponding && pending == nil && activeTask == nil
     }
@@ -37,11 +42,11 @@ final class AssistantModel {
     private var streamingID: UUID?
     var isStreaming: Bool { streamingID != nil }
 
-    func start(_ text: String, typed: Bool = false, freeText: Bool = false) {
+    func start(_ text: String, typed: Bool = false, freeText: Bool = false, includeHistory: Bool = false) {
         guard !isResponding, pending == nil, activeTask == nil else { return }
         let token = generation
         activeTask = Task {
-            await send(text, typed: typed, freeText: freeText)
+            await send(text, typed:typed, freeText:freeText, includeHistory:includeHistory)
             if token == generation { activeTask = nil }
         }
     }
@@ -52,10 +57,12 @@ final class AssistantModel {
         guard canRegenerate, let turn = lastTurn,
               let index = messages.firstIndex(where:{ $0.id == turn.userID }) else { return }
         context = turn.previous
+        if let pair = freeHistory.last, pair.question == turn.question,
+           messages.dropFirst(index).contains(where:{ $0.completeFreeAnswer == pair.answer }) { freeHistory.removeLast() }
         knowledge = nil // reload data; do not reuse an old result snapshot
         messages.removeSubrange(index...)
         lastTurn = nil
-        start(turn.question,typed:turn.typed,freeText:turn.freeText)
+        start(turn.question,typed:turn.typed,freeText:turn.freeText,includeHistory:turn.includeHistory)
     }
 
     func stop() {
@@ -84,17 +91,18 @@ final class AssistantModel {
         let spec: ProviderRequest
         let question: String
         let scope: String
+        var history: [FreeChatPair] = []
     }
     private struct NeedsConsent: Error {}
     var pending: Pending?
     private var chatGrant: String?
 
-    func send(_ text: String, typed: Bool = false, freeText: Bool = false) async {
+    func send(_ text: String, typed: Bool = false, freeText: Bool = false, includeHistory: Bool = false) async {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard pending == nil, !question.isEmpty, !isResponding else { return }
         let token = generation
         let user = Message(role:.user,text:question)
-        lastTurn = Turn(userID:user.id,question:question,typed:typed,freeText:freeText,previous:context)
+        lastTurn = Turn(userID:user.id,question:question,typed:typed,freeText:freeText,includeHistory:includeHistory,previous:context)
         messages.append(user)
         isResponding = true
         let trace = ProviderAccess.beginChat()
@@ -111,7 +119,14 @@ final class AssistantModel {
                 context = .empty
                 knowledge = nil
                 let spec: ProviderRequest
-                do { spec = try ProviderAccess.request(question, mode:.text) }
+                var history: [FreeChatPair] = []
+                do {
+                    let basic = try ProviderAccess.request(question,mode:.text)
+                    let identity = basic.account + "|" + basic.model
+                    if freeHistoryScope != identity { freeHistory = []; freeHistoryScope = identity }
+                    if includeHistory { history = FreeChatPair.bounded(freeHistory) }
+                    spec = history.isEmpty ? basic : try ProviderAccess.request(question,mode:.text,history:history)
+                }
                 catch {
                     actualProvider = ProviderAccess.provider.rawValue
                     route = "configuration"
@@ -120,8 +135,8 @@ final class AssistantModel {
                     return
                 }
                 record = false // approved external processing owns its own trace
-                let item = Pending(spec:spec, question:question, scope:ProviderAccess.sessionScope(spec))
-                if chatGrant == item.scope || UserDefaults.standard.string(forKey:ProviderAccess.grantKey) == item.scope {
+                let item = Pending(spec:spec, question:question, scope:ProviderAccess.sessionScope(spec),history:history)
+                if history.isEmpty && (chatGrant == item.scope || UserDefaults.standard.string(forKey:ProviderAccess.grantKey) == item.scope) {
                     await perform(item,token)
                 } else { pending = item }
                 return
@@ -213,7 +228,7 @@ final class AssistantModel {
 
     enum Grant { case once, chat, always }
     func approve(_ item: Pending, _ grant: Grant) {
-        guard pending?.id == item.id, current(item) else { pending = nil; return }
+        guard (item.history.isEmpty || grant == .once), pending?.id == item.id, current(item) else { pending = nil; return }
         pending = nil
         if grant == .chat { chatGrant = item.scope }
         if grant == .always { UserDefaults.standard.set(item.scope, forKey: ProviderAccess.grantKey) }
@@ -226,7 +241,7 @@ final class AssistantModel {
     }
 
     private func current(_ item: Pending) -> Bool {
-        guard let spec = try? ProviderAccess.request(item.question, mode:item.spec.mode) else { return false }
+        guard let spec = try? ProviderAccess.request(item.question, mode:item.spec.mode,history:item.history) else { return false }
         return ProviderAccess.sessionScope(spec) == item.scope
     }
 
@@ -249,6 +264,12 @@ final class AssistantModel {
                 guard token == generation, current(item), !Task.isCancelled,
                       let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
                 outcome = incomplete == nil ? "OK" : "Incomplete"
+                if incomplete == nil {
+                    let raw = messages[index].text
+                    messages[index].completeFreeAnswer = raw
+                    freeHistory = FreeChatPair.bounded(freeHistory + [FreeChatPair(question:item.question,answer:raw)])
+                    freeHistoryScope = item.spec.account + "|" + item.spec.model
+                }
                 if let incomplete {
                     messages[index].text += "\n\n" + String(localized:"Antwort unvollständig:") + " " + incomplete
                 }
@@ -299,6 +320,8 @@ final class AssistantModel {
         knowledge = nil
         generation = UUID()
         lastTurn = nil
+        freeHistory = []
+        freeHistoryScope = nil
         messages = []
         isResponding = false
     }

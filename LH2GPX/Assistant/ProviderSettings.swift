@@ -194,9 +194,15 @@ struct ProviderPreview: View {
             List {
                 Section(item.spec.provider.rawValue) {
                     Text(item.spec.url.absoluteString)
-                    if item.spec.mode == .text { Text(trAI("Freie KI-Antwort: keine Standortdatenbank, keine früheren Nachrichten. Ergebnisse sind nicht als Standortfakten geprüft.","Free-form AI answer: no location database or previous messages. Results are not verified location facts.")) }
-                    Text(trAI("Der Anbieter erhält deine Frage samt enthaltenen persönlichen Angaben und ggf. den API-Schlüssel. Er kann Daten speichern und Kosten berechnen. GPS-Verlauf und frühere Nachrichten bleiben lokal.",
-                              "The provider receives your question including any personal details and the API key if set. It may retain data and charge fees. GPS history and previous messages stay local."))
+                    if item.spec.mode == .text {
+                        Text(trAI("Freie KI-Antwort: keine Standortdatenbank. Ergebnisse sind nicht als Standortfakten geprüft.","Free-form AI answer: no location database. Results are not verified location facts."))
+                    }
+                    if item.spec.historyCount > 0 {
+                        LabeledContent(trAI("Frühere freie Frage-Antwort-Paare","Previous free-chat pairs"),value:String(item.spec.historyCount))
+                        Text(trAI("Diese früheren Nachrichten werden mitgesendet. Prüfe den vollständigen Inhalt unten. Nur Einzelfreigabe möglich.","These earlier messages will also be sent. Review the full payload below. One-time permission only.")).foregroundStyle(.secondary)
+                    }
+                    Text(trAI("Der Anbieter erhält deine Frage samt enthaltenen persönlichen Angaben und ggf. den API-Schlüssel. Er kann Daten speichern und Kosten berechnen. GPS-Datenbank und lokale Faktenabfragen bleiben auf dem Gerät.",
+                              "The provider receives your question including any personal details and the API key if set. It may retain data and charge fees. The location database and local factual queries stay on device."))
                     LabeledContent(trAI("Effektives Antwortbudget","Effective output budget"),value:String(item.spec.limit))
                     if item.spec.limit < item.spec.requestedLimit {
                         Text(trAI("Gateway- oder Kontextlimit begrenzt diese Anfrage.","Gateway or context limit constrains this request.")).font(.caption)
@@ -205,8 +211,10 @@ struct ProviderPreview: View {
                 }
                 Section {
                     Button(trAI("Einmal senden","Send once")) { model.approve(item,.once) }
-                    Button(trAI("Für diesen Chat erlauben","Allow for this chat")) { model.approve(item,.chat) }
-                    Button(trAI("Bis zum Widerruf erlauben","Allow until revoked")) { model.approve(item,.always) }
+                    if item.history.isEmpty {
+                        Button(trAI("Für diesen Chat erlauben","Allow for this chat")) { model.approve(item,.chat) }
+                        Button(trAI("Bis zum Widerruf erlauben","Allow until revoked")) { model.approve(item,.always) }
+                    }
                     Button(trAI("Abbrechen","Cancel"),role:.cancel) { model.pending = nil }
                 } footer: {
                     Text(trAI("Bei längerer Freigabe werden weitere freie Fragen ohne Vorschau gesendet. Widerruf unter Mehr → KI-Anbieter und Datenschutz.",

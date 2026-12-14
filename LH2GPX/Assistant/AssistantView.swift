@@ -10,6 +10,11 @@ struct AssistantView: View {
     @State private var selection: HistoryFilter?
     @State private var input = ""
     @State private var freeText = false
+    @State private var includeHistory = false
+    @State private var showArchive = false
+    @State private var confirmSave = false
+    @State private var archiveStatus: String?
+    private var de: Bool { Locale.current.language.languageCode == .german }
     @FocusState private var inputFocused: Bool
     @Environment(\.dismiss) private var dismiss
     var initialQuestion: String?
@@ -41,14 +46,16 @@ struct AssistantView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(role: .close) { model.stop(); dismiss() }
                 }
-                if !model.messages.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            model.reset()
-                        } label: {
-                            Label("Neues Gespräch", systemImage: "square.and.pencil")
-                        }
-                    }
+                ToolbarItem(placement:.topBarTrailing) {
+                    Menu {
+                        Button { showArchive = true } label: { Label(de ? "Gesprächsarchiv" : "Chat archive",systemImage:"archivebox") }
+                        Button { confirmSave = true } label: { Label(de ? "Gespräch lokal speichern" : "Save chat locally",systemImage:"square.and.arrow.down") }
+                            .disabled(model.messages.isEmpty || model.isResponding || model.pending != nil)
+                        Button { model.regenerate() } label: { Label(de ? "Erneut antworten" : "Regenerate",systemImage:"arrow.clockwise") }
+                            .disabled(!model.canRegenerate)
+                        Button { model.reset(); includeHistory = false } label: { Label("Neues Gespräch",systemImage:"square.and.pencil") }
+                            .disabled(model.messages.isEmpty)
+                    } label: { Label(de ? "Gespräch" : "Conversation",systemImage:"ellipsis.circle") }
                 }
             }
         }
@@ -56,10 +63,17 @@ struct AssistantView: View {
         .sheet(item: Binding(get: { model.pending }, set: { model.pending = $0 })) { item in
             ProviderPreview(item: item, model: model)
         }
+        .sheet(isPresented:$showArchive) { ChatArchiveView() }
+        .confirmationDialog(de ? "Gespräch als lokale Textkopie speichern?" : "Save chat as a local text copy?",isPresented:$confirmSave) {
+            Button(de ? "Speichern" : "Save") { saveArchive() }
+        } message: {
+            Text(de ? "Die Kopie kann persönliche Orts- und Chatangaben enthalten. Sie wird geschützt auf diesem Gerät abgelegt und nicht synchronisiert." : "The copy may contain personal location and chat details. It is protected on this device and not synced.")
+        }
+        .alert(de ? "Gesprächsarchiv" : "Chat archive",isPresented:Binding(get:{ archiveStatus != nil },set:{ if !$0 { archiveStatus = nil } })) {
+            Button("OK") { archiveStatus = nil }
+        } message: { Text(archiveStatus ?? "") }
         .task {
-            if let initialQuestion, model.messages.isEmpty {
-                await model.send(initialQuestion)
-            }
+            if let initialQuestion, model.messages.isEmpty { model.start(initialQuestion) }
         }
     }
 
@@ -162,6 +176,12 @@ struct AssistantView: View {
                 Toggle("Freie KI-Antwort (ohne Standortverlauf)", isOn:$freeText)
                     .font(.caption)
                     .disabled(model.isResponding || model.pending != nil)
+                if freeText && model.historyPairCount > 0 {
+                    Toggle(de ? "Frühere freie Nachrichten einbeziehen" : "Include earlier free-chat messages",isOn:$includeHistory)
+                        .font(.caption)
+                        .disabled(model.isResponding || model.pending != nil)
+                    if includeHistory { Text(de ? "Jeder Versand mit Kontext erfordert eine neue Vorschau und Freigabe." : "Every contextual request requires a new preview and permission.").font(.caption2).foregroundStyle(.secondary) }
+                }
             }
             HStack(spacing: Theme.Spacing.s) {
             TextField(freeText ? LocalizedStringKey("Freie KI-Frage") : LocalizedStringKey("Frage zu deinen Wegen"), text: $input)
@@ -190,12 +210,29 @@ struct AssistantView: View {
         guard !model.isResponding, model.pending == nil else { return }
         let text = input
         input = ""
-        model.start(text, typed: true, freeText:freeText && ProviderAccess.enabled && ProviderAccess.provider != .apple)
+        model.start(text, typed:true,freeText:freeText && ProviderAccess.enabled && ProviderAccess.provider != .apple,includeHistory:includeHistory)
+    }
+    private func saveArchive() {
+        let title = model.messages.first(where:{ $0.role == .user })?.text ?? (de ? "Gespräch" : "Conversation")
+        let content = model.messages.map { message in
+            (message.role == .user ? (de ? "Du" : "You") : "LH2GPX") + ":\n" + message.text
+        }.joined(separator:"\n\n")
+        do { try ChatArchive.save(title:title,text:content); archiveStatus = de ? "Gespeichert." : "Saved." }
+        catch { archiveStatus = de ? "Nicht gespeichert. Archiv voll oder nicht zugänglich." : "Not saved. Archive full or inaccessible." }
     }
 }
 
 private struct MessageBubble: View {
     let message: AssistantModel.Message
+    private var renderedText: AttributedString {
+        guard message.route == "externalText",
+              var markdown = try? AttributedString(markdown:message.text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else {
+            return AttributedString(message.text)
+        }
+        // Untrusted model output must not create active external links.
+        for run in Array(markdown.runs) where run.link != nil { markdown[run.range].link = nil }
+        return markdown
+    }
 
     var body: some View {
         switch message.role {
@@ -210,7 +247,7 @@ private struct MessageBubble: View {
             }
         case .assistant:
             Label {
-                Text(message.text)
+                Text(renderedText)
                     .foregroundStyle(Theme.ink)
                     .textSelection(.enabled)
             } icon: {

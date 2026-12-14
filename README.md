@@ -56,3 +56,5 @@ ci_scripts/             Xcode-Cloud-Skripte
 Auf der Hauptkarte: beschriftete Direktaktionen KI-Chat und Heatmap oberhalb der Zeitraum-Zusammenfassung; Gerätelayout separat abnehmen.
 
 Lokaler Kontext: typisierte Ziel-, Reise- und Zeitraumfilter; klassifizierte Verkehrsmittel mit Wochenendfiltern; unbekannte Folgefragen bleiben lokal.
+
+Chat: letzte Antwort neu erzeugen, Inline-Markdown, ausdrücklich gespeicherte lokale Textkopien und optionale Einzelfreigabe für frühere freie Nachrichten.

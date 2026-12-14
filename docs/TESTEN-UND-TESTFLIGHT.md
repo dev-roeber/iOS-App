@@ -81,3 +81,6 @@ Auf einem isolierten Testdatensatz prüfen. Externe Testanfragen können Kosten 
 
 ### Paket 1 – Kontextregressionen
 USA → Italien → unbekannte Kombination → Jahr; Zugfahrten November → nur Wochenenden → nur Busfahrten → Oktober → Karte. Rückfrage statt stiller Filterverlust bei nicht unterstützter Kombination. Neue Hauptfrage ohne versteckte Filter. DE/EN prüfen.
+
+### Paket 2 – Chat
+Neu generieren mit unverändertem Filter, externe Einmalfreigabe erneut erforderlich; freie Folgefrage mit Kontext aus/ an, vollständige Vorschau und nur Einzelfreigabe, Anbieterwechsel, Stop und unvollständige Antwort. Archiv ausdrücklich speichern, suchen, ansehen und löschen; kein Sync/Backup, Gesamtlöschung. Inline-Markdown ohne aktive Modell-Links.

@@ -40,6 +40,24 @@ public struct ProviderModel: Sendable, Equatable, Identifiable {
     }
 }
 
+/// Only complete, explicitly selected free-chat pairs may enter an external request.
+public struct FreeChatPair: Sendable, Equatable {
+    public let question: String
+    public let answer: String
+    public init(question:String,answer:String) { self.question = question; self.answer = answer }
+    public static func bounded(_ pairs: [Self]) -> [Self] {
+        var selected: [Self] = []
+        var bytes = 0
+        for pair in pairs.suffix(4).reversed() {
+            let size = pair.question.utf8.count + pair.answer.utf8.count
+            if size > 6000 - bytes || pair.question.isEmpty || pair.answer.isEmpty { break }
+            selected.insert(pair,at:0)
+            bytes += size
+        }
+        return selected
+    }
+}
+
 public struct ProviderRequest: Sendable {
     public enum Failure: Error { case endpoint, model, input, response, unsupported, context }
     public enum Mode: String, Sendable { case plan, text, probe }
@@ -51,11 +69,12 @@ public struct ProviderRequest: Sendable {
     public let limit: Int
     public let requestedLimit: Int
     public let mode: Mode
+    public let historyCount: Int
     public var streaming: Bool { mode != .plan }
     public var account: String { provider.rawValue + "|" + base.absoluteString }
-    public var scope: String { account + "|" + model + "|" + String(limit) + "|" + mode.rawValue }
+    public var scope: String { account + "|" + model + "|" + String(limit) + "|" + mode.rawValue + (historyCount > 0 ? "|history" : "") }
 
-    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan, capabilities: ProviderModel? = nil) throws {
+    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan, capabilities: ProviderModel? = nil, history: [FreeChatPair] = []) throws {
         let address = (provider.custom ? server : provider.base).trimmingCharacters(in: .whitespacesAndNewlines)
         guard provider != .apple, address.count < 512, !address.contains("\\"),
               let components = URLComponents(string: address), components.scheme?.lowercased() == "https",
@@ -66,6 +85,8 @@ public struct ProviderRequest: Sendable {
         self.base = base
         self.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         self.mode = mode
+        guard history.isEmpty || (mode == .text && question != nil && history == FreeChatPair.bounded(history)) else { throw Failure.input }
+        historyCount = history.count
         let wanted = mode == .plan ? min(1024, max(64,limit)) : (mode == .probe ? 32 : min(8192, max(256,limit)))
         requestedLimit = wanted
         let policy = provider.custom && capabilities?.id == self.model ? capabilities : nil
@@ -91,24 +112,28 @@ public struct ProviderRequest: Sendable {
         """
         let instruction = mode == .plan ? planningInstruction : (mode == .probe
             ? "Reply with exactly OK."
-            : "Answer the user directly. You have no access to the user's location history, personal records or previous messages. Do not invent personal travel facts. If the question requires those records, explain that the local history search is required.")
+            : "Answer the user directly. You have no access to the user's location database or personal records. Only messages explicitly included in this request are available. Do not invent personal travel facts. If the question requires those records, explain that the local history search is required.")
         // Match the private gateway's conservative UTF-8 policy, not a tokenizer.
         if let contextBudget = policy?.contextBudget {
-            let reserve = 256 + 2 * 32 + instruction.utf8.count + question.utf8.count
+            let historyBytes = history.reduce(0) { $0 + $1.question.utf8.count + $1.answer.utf8.count + 64 }
+            let reserve = 256 + 2 * 32 + instruction.utf8.count + question.utf8.count + historyBytes
             let remaining = contextBudget - reserve
             guard remaining > 0 else { throw Failure.context }
             self.limit = min(ceiling, remaining)
         } else { self.limit = ceiling }
         let user = ["role":"user","content":question]
+        let conversation = history.flatMap { pair in
+            [["role":"user","content":pair.question],["role":"assistant","content":pair.answer]]
+        } + [user]
         var body: [String:Any] = ["model":self.model]
         if provider == .anthropic {
             url = base.appendingPathComponent("messages")
             body["system"] = instruction
-            body["messages"] = [user]
+            body["messages"] = conversation
             body["max_tokens"] = self.limit
         } else {
             url = base.appendingPathComponent("chat/completions")
-            body["messages"] = [["role":"system","content":instruction],user]
+            body["messages"] = [["role":"system","content":instruction]] + conversation
             body[provider == .openAI ? "max_completion_tokens" : "max_tokens"] = self.limit
         }
         if mode != .plan {

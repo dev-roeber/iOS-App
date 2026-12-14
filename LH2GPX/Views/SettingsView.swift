@@ -25,6 +25,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var attribution: WeatherAttribution?
     @State private var confirmDeleteAll = false
+    @State private var archiveDeletionFailed = false
     @AppStorage(CloudKitSchema.pendingKey) private var schemaPending = false
     @AppStorage(CloudKitSchema.resultKey) private var schemaResult = ""
 
@@ -213,10 +214,14 @@ struct SettingsView: View {
                     isPresented: $confirmDeleteAll,
                     titleVisibility: .visible
                 ) {
-                    Button("Alles löschen", role: .destructive) { ProviderAccess.clearAll(); DataStore.deleteAll(in: context) }
+                    Button("Alles löschen", role: .destructive) {
+                        do { try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
+                        ProviderAccess.clearAll(); DataStore.deleteAll(in:context)
+                    }
                 } message: {
-                    Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht.")
+                    Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien werden ebenfalls entfernt.")
                 }
+                .alert("Gesprächsarchiv konnte nicht gelöscht werden",isPresented:$archiveDeletionFailed) { Button("OK") {} }
 
                 #if DEBUG
                 Section("Entwicklung") {
