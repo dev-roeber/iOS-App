@@ -45,7 +45,7 @@ enum ChatArchive {
 struct ChatArchiveView: View {
     @State private var entries:[ChatArchive.Entry] = []
     @State private var query = ""
-    @State private var error = false
+    @State private var failed = false
     @State private var confirmClear = false
     @Environment(\.dismiss) private var dismiss
     private var de: Bool { Locale.current.language.languageCode == .german }
@@ -69,7 +69,7 @@ struct ChatArchiveView: View {
                     }.onDelete { offsets in
                         let ids = Set(offsets.map { visible[$0].id })
                         let next = entries.filter { !ids.contains($0.id) }
-                        do { try ChatArchive.store(next); entries = next } catch { error = true }
+                        do { try ChatArchive.store(next); entries = next } catch { failed = true }
                     }
                     if entries.isEmpty { Text(de ? "Noch keine gespeicherten Gespräche." : "No saved conversations yet.") }
                 } footer: {
@@ -82,13 +82,13 @@ struct ChatArchiveView: View {
             .searchable(text:$query)
             .navigationTitle(de ? "Gesprächsarchiv" : "Chat archive")
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button(de ? "Fertig" : "Done") { dismiss() } } }
-            .task { do { entries = try ChatArchive.load() } catch { error = true } }
+            .task { do { entries = try ChatArchive.load() } catch { failed = true } }
             .confirmationDialog(de ? "Alle Gesprächskopien löschen?" : "Delete all conversation copies?",isPresented:$confirmClear) {
                 Button(de ? "Löschen" : "Delete",role:.destructive) {
-                    do { try ChatArchive.clear(); entries = [] } catch { error = true }
+                    do { try ChatArchive.clear(); entries = [] } catch { failed = true }
                 }
             }
-            .alert(de ? "Gesprächsarchiv nicht verfügbar" : "Chat archive unavailable",isPresented:$error) { Button("OK") {} }
+            .alert(de ? "Gesprächsarchiv nicht verfügbar" : "Chat archive unavailable",isPresented:$failed) { Button("OK") {} }
         }
     }
 }
