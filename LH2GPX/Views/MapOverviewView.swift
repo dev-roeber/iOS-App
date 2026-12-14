@@ -15,14 +15,19 @@ struct MapOverviewView: View {
 
     var body: some View {
         let recent = days.prefix(30)
-        TerrainMapView(
-            tracks: recent.flatMap(\.displayTracks),
-            visits: recent.flatMap { $0.visits ?? [] },
-            livePoints: recorder.points,
-            showsUserLocation: recorder.isRecording,
-            onRegionChange: { OfflineAreaStore.shared.visibleRect = $0 }
-        )
-        .ignoresSafeArea(edges: .top)
+        // Only the map extends under the tab bar. Controls keep the safe layout.
+        GeometryReader { geometry in
+            TerrainMapView(
+                tracks: recent.flatMap(\.displayTracks),
+                visits: recent.flatMap { $0.visits ?? [] },
+                livePoints: recorder.points,
+                showsUserLocation: recorder.isRecording,
+                attributionInset: geometry.safeAreaInsets.bottom,
+                onRegionChange: { OfflineAreaStore.shared.visibleRect = $0 }
+            )
+            .ignoresSafeArea(.container, edges: .vertical)
+        }
+        .toolbarBackground(.hidden, for: .tabBar)
         .overlay(alignment: .topLeading) {
             if weatherEnabled && showMapWeather {
                 MapWeatherChip(model: weather) { showWeather = true }

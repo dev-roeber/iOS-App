@@ -15,6 +15,7 @@ struct TerrainMapView: UIViewRepresentable {
     var bottomPadding: CGFloat = 220
     /// Alle Wege dünn und halbtransparent: häufige Strecken leuchten kräftiger.
     var heatmap: HeatmapIndex? = nil
+    var attributionInset: CGFloat = 0
     /// Meldet den sichtbaren Ausschnitt (z. B. für Offline-Gebiete).
     var onRegionChange: ((MKMapRect) -> Void)?
     /// Aufnahmeorte von Fotos des Tages.
@@ -36,6 +37,12 @@ struct TerrainMapView: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.bottomPadding = bottomPadding
+        if context.coordinator.attributionInset != attributionInset {
+            context.coordinator.attributionInset = attributionInset
+            var margins = map.directionalLayoutMargins
+            margins.bottom = attributionInset + 8
+            map.directionalLayoutMargins = margins
+        }
         coordinator.onRegionChange = onRegionChange
         coordinator.updateStyle(on: map, style: MapStyle(rawValue: mapStyle) ?? .terrain)
         coordinator.updateContours(on: map, enabled: showContours && heatmap == nil, isDark: colorScheme == .dark)
@@ -65,6 +72,7 @@ struct TerrainMapView: UIViewRepresentable {
         private var liveCount = 0
         private var style: MapStyle?
         var bottomPadding: CGFloat = 220
+        var attributionInset: CGFloat = 0
         private var heatOverlay: HeatTileOverlay?
         var onRegionChange: ((MKMapRect) -> Void)?
 
