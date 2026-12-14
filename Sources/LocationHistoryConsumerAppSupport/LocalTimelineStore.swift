@@ -825,13 +825,26 @@ public final class LocalTimelineStore {
     }
 
     public func days(forImportId importId: String) throws -> [DayRow] {
+        try readDays(importId, before: nil, limit: nil)
+    }
+
+    func readDays(_ importId: String, before: (String, String)?, limit: Int?) throws -> [DayRow] {
+        let predicate = before == nil ? "" : " AND (date, id) < (?, ?)"
+        let order = limit == nil ? "ORDER BY date" : "ORDER BY date DESC, id DESC LIMIT ?"
         let sql = """
         SELECT id, import_id, date, route_count, visit_count, distance_m
-        FROM days WHERE import_id = ? ORDER BY date;
+        FROM days WHERE import_id = ?\(predicate) \(order);
         """
         let stmt = try prepare(sql)
         defer { sqlite3_finalize(stmt) }
         try bindText(stmt, index: 1, value: importId, name: "import_id")
+        if let before {
+            try bindText(stmt, index: 2, value: before.0, name: "date")
+            try bindText(stmt, index: 3, value: before.1, name: "id")
+        }
+        if let limit {
+            try bindInt(stmt, index: before == nil ? 2 : 4, value: Int32(max(1, min(500, limit))), name: "limit")
+        }
         var out: [DayRow] = []
         while true {
             let rc = sqlite3_step(stmt)

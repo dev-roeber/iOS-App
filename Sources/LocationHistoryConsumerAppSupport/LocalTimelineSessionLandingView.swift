@@ -115,7 +115,14 @@ public struct LocalTimelineSessionLandingView: View {
     private func loadListIfNeeded() {
         guard let browser = dayBrowser, listState == nil, listError == nil else { return }
         do {
-            listState = try browser.loadList()
+            if let page = browser.loadPage {
+                listState = LocalTimelineDayListViewState(
+                    rows: try page(nil), importID: browser.session.importID,
+                    sourceFilename: browser.session.sourceFilename
+                )
+            } else {
+                listState = try browser.loadList()
+            }
         } catch {
             listError = String(describing: error)
         }
@@ -151,6 +158,19 @@ public struct LocalTimelineSessionLandingView: View {
                     selectedDayId: selectedDayId,
                     onSelect: selectDay
                 )
+                if let browser = dayBrowser, let page = browser.loadPage,
+                   listState.rowCount < browser.session.summary.dayCount, let last = listState.rows.last {
+                    Button("Load older days") {
+                        do {
+                            let older = try page(last)
+                            self.listState = LocalTimelineDayListViewState(
+                                rows: listState.rows + older, importID: listState.importID,
+                                sourceFilename: listState.sourceFilename
+                            )
+                        } catch { listError = error.localizedDescription }
+                    }
+                    .accessibilityIdentifier("localTimeline.days.more")
+                }
             } else {
                 ProgressView()
                     .accessibilityIdentifier("localTimeline.session.dayList.loading")

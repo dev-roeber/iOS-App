@@ -68,6 +68,14 @@ public final class LocalTimelineStoreReader {
         try store.days(forImportId: importId).map(Self.toRecord(_:))
     }
 
+    func dayPage(importID: String, before: LocalTimelineDayListViewState.Row?, limit: Int = 90) throws
+        -> [LocalTimelineDayListViewState.Row] {
+        try store.readDays(importID, before: before.map { ($0.date, $0.dayId) }, limit: limit).map {
+            .init(dayId: $0.id, date: $0.date, routeCount: $0.routeCount,
+                  visitCount: $0.visitCount, distanceM: $0.distanceM)
+        }
+    }
+
     public func dayRecord(id: String) throws -> LocalTimelineDayRecord? {
         try store.dayRow(id: id).map(Self.toRecord(_:))
     }

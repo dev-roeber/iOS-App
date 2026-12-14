@@ -50,6 +50,23 @@ final class LocalTimelineSessionTests: XCTestCase {
         return (store, reader, storeURL, summary.importId)
     }
 
+    func testNewestFirstKeysetPagesStayInsideImport() throws {
+        let (store, reader, url, importId) = try makeStoreFixture()
+        defer { store.close() }
+        try store.insertImport(.init(id: "other", sourceFilename: "other.json", createdAt: "2025-01-01"))
+        try store.insertDay(.init(id: "other-day", importId: "other", date: "2025-01-01",
+                                  routeCount: 0, visitCount: 0, distanceM: 0))
+        let first = try reader.dayPage(importID: importId, before: nil, limit: 1)
+        let second = try reader.dayPage(importID: importId, before: first.last, limit: 1)
+        XCTAssertEqual(first.map(\.date), ["2024-01-02"])
+        XCTAssertEqual(second.map(\.date), ["2024-01-01"])
+        XCTAssertTrue(try reader.dayPage(importID: importId, before: second.last).isEmpty)
+        let session = try LocalTimelineSession.make(reader: reader, importID: importId, storeURL: url)
+        let source = LocalTimelineDayBrowserSource.bind(session: session, reader: reader)
+        let page = try XCTUnwrap(source.loadPage)
+        XCTAssertEqual(try page(nil), first + second)
+    }
+
     func testMakeBuildsSummaryWithoutMaterializingGeometry() throws {
         let (store, reader, url, importId) = try makeStoreFixture()
         defer { store.close() }

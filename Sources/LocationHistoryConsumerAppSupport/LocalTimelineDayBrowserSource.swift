@@ -15,6 +15,8 @@ import LocationHistoryConsumer
 /// - `loadDetail` darf **keine** Pfad-Koordinaten dekodieren.
 /// - Path-Geometrie ist explizit und Phase-9B-fern (kein Map-/Polyline-UI).
 public struct LocalTimelineDayBrowserSource {
+    typealias Row = LocalTimelineDayListViewState.Row
+    private(set) var loadPage: ((Row?) throws -> [Row])?
     public let session: LocalTimelineSession
     public let loadList: () throws -> LocalTimelineDayListViewState
     public let loadDetail: (String) throws -> LocalTimelineDayDetailViewStateAdapter.ViewState?
@@ -37,10 +39,12 @@ public struct LocalTimelineDayBrowserSource {
     {
         let listAdapter = LocalTimelineAppSessionAdapter(reader: reader, session: session)
         let detailAdapter = LocalTimelineDayDetailViewStateAdapter(adapter: listAdapter)
-        return LocalTimelineDayBrowserSource(
+        var source = LocalTimelineDayBrowserSource(
             session: session,
             loadList: { try LocalTimelineDayListViewState.make(adapter: listAdapter) },
             loadDetail: { dayId in try detailAdapter.viewState(forDayId: dayId) }
         )
+        source.loadPage = { try reader.dayPage(importID: session.importID, before: $0) }
+        return source
     }
 }

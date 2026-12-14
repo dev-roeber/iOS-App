@@ -216,19 +216,7 @@ public enum LH2GPXAppFlow {
             return nil
         }
         let reader = LocalTimelineStoreReader(store: store)
-        let listAdapter = LocalTimelineAppSessionAdapter(reader: reader, session: session)
-        let detailAdapter = LocalTimelineDayDetailViewStateAdapter(adapter: listAdapter)
-        return LocalTimelineDayBrowserSource(
-            session: session,
-            loadList: {
-                _ = store // capture
-                return try LocalTimelineDayListViewState.make(adapter: listAdapter)
-            },
-            loadDetail: { dayId in
-                _ = store
-                return try detailAdapter.viewState(forDayId: dayId)
-            }
-        )
+        return .bind(session: session, reader: reader)
     }
 
     /// Phase-10A — Convenience: liefert eine `LocalTimelineDayMapSource`,
