@@ -231,3 +231,56 @@ import LH2GPXCore
         try ProviderRequest(provider:.ollama,server:base,model:"m",diagnostics:true)
     }
 }
+
+@Test func sseByteFramingAndTruncatedStreams() throws {
+    let chunks = [
+        "\u{FEFF}: keepalive\r\n\r\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Grüße 🌍\"}}]}\r\n\r\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":true,\"completion_tokens\":2}}\n\n",
+        "data: [DONE]\r\r"
+    ]
+    var parser = ProviderSSEFramer()
+    var text = ""
+    var reason: String?
+    var output: Int?
+    for chunk in chunks {
+        for byte in chunk.utf8 {
+            if let delta = try parser.consume(byte,provider:.ollama) {
+                text += delta.text
+                if let value = delta.finishReason { reason = value }
+                if let value = delta.outputTokens { output = value }
+                #expect(delta.inputTokens == nil)
+            }
+        }
+    }
+    try parser.requireComplete()
+    #expect(text == "Grüße 🌍")
+    #expect(reason == "length")
+    #expect(output == 2)
+    var truncated = ProviderSSEFramer()
+    for byte in chunks[1].utf8 { _ = try truncated.consume(byte,provider:.ollama) }
+    #expect(throws:ProviderRequest.Failure.self) { try truncated.requireComplete() }
+    var invalid = ProviderSSEFramer()
+    _ = try invalid.consume(0xff,provider:.ollama)
+    #expect(throws:ProviderRequest.Failure.self) { try invalid.consume(10,provider:.ollama) }
+}
+
+@Test func providerDataScopeRegression() throws {
+    let base = "https://example.org/v1"
+    for p in AIProvider.allCases where p != .apple {
+        let q = "Explain GPX."
+        let spec = try ProviderRequest(provider:p,server:base,model:"test",question:q,limit:4096,mode:.text)
+        let raw = try #require(spec.payload)
+        let body = try #require(JSONSerialization.jsonObject(with:raw) as? [String:Any])
+        let messages = try #require(body["messages"] as? [[String:String]])
+        #expect(messages.last?["content"] == q)
+        #expect(messages.count == (p == .anthropic ? 1 : 2))
+        #expect(!String(decoding:raw,as:UTF8.self).contains("Authorization"))
+        #expect(spec.historyCount == 0)
+        #expect(spec.url.scheme == "https")
+        #expect(throws:ProviderRequest.Failure.self) {
+            try ProviderRequest(provider:p,server:base,model:"test",question:"x\u{0}",mode:.text)
+        }
+    }
+}

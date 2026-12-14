@@ -243,6 +243,12 @@ public struct ProviderStreamDecoder: Sendable {
     private var ended = false
     public init() {}
 
+    private static func token(_ value:Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let count = Int(exactly:number.doubleValue), (0...2_000_000).contains(count) else { return nil }
+        return count
+    }
+
     public mutating func consume(_ line: String, provider: AIProvider) throws -> Delta? {
         guard !ended else { return nil }
         if line.hasPrefix("data:") {
@@ -257,6 +263,7 @@ public struct ProviderStreamDecoder: Sendable {
         lines.removeAll(keepingCapacity: true)
         size = 0
         if payload == "[DONE]" {
+            guard provider != .anthropic else { throw ProviderRequest.Failure.response }
             ended = true
             return Delta(finished: true)
         }
@@ -268,11 +275,11 @@ public struct ProviderStreamDecoder: Sendable {
             case "error": throw ProviderRequest.Failure.response
             case "message_start":
                 let message = obj["message"] as? [String:Any]
-                delta.inputTokens = (message?["usage"] as? [String:Any])?["input_tokens"] as? Int
+                delta.inputTokens = Self.token((message?["usage"] as? [String:Any])?["input_tokens"])
             case "content_block_delta":
                 delta.text = (obj["delta"] as? [String:Any])?["text"] as? String ?? ""
             case "message_delta":
-                delta.outputTokens = (obj["usage"] as? [String:Any])?["output_tokens"] as? Int
+                delta.outputTokens = Self.token((obj["usage"] as? [String:Any])?["output_tokens"])
                 delta.finishReason = (obj["delta"] as? [String:Any])?["stop_reason"] as? String
             case "message_stop": delta.finished = true
             default: break
@@ -282,8 +289,8 @@ public struct ProviderStreamDecoder: Sendable {
             delta.text = (choice?["delta"] as? [String:Any])?["content"] as? String ?? ""
             delta.finishReason = choice?["finish_reason"] as? String
             let usage = obj["usage"] as? [String:Any]
-            delta.inputTokens = usage?["prompt_tokens"] as? Int
-            delta.outputTokens = usage?["completion_tokens"] as? Int
+            delta.inputTokens = Self.token(usage?["prompt_tokens"])
+            delta.outputTokens = Self.token(usage?["completion_tokens"])
         }
         delta.inputTokens = delta.inputTokens.flatMap { (0...2_000_000).contains($0) ? $0 : nil }
         delta.outputTokens = delta.outputTokens.flatMap { (0...2_000_000).contains($0) ? $0 : nil }
@@ -293,5 +300,44 @@ public struct ProviderStreamDecoder: Sendable {
         }
         if delta.finished { ended = true }
         return delta
+    }
+}
+
+/// Byte-level SSE framing with bounded memory. UTF-8 is decoded only at
+/// complete line boundaries, so arbitrary TCP/chunk fragmentation is safe.
+public struct ProviderSSEFramer: Sendable {
+    private var line = Data()
+    private var decoder = ProviderStreamDecoder()
+    private var previousCR = false
+    private var firstLine = true
+    public private(set) var receivedBytes = 0
+    public private(set) var finished = false
+    public init() {}
+
+    public mutating func consume(_ byte: UInt8, provider:AIProvider) throws -> ProviderStreamDecoder.Delta? {
+        guard !finished else { return nil }
+        receivedBytes += 1
+        guard receivedBytes <= 2_097_152 else { throw ProviderRequest.Failure.response }
+        if previousCR {
+            previousCR = false
+            if byte == 10 { return nil }
+        }
+        guard byte == 10 || byte == 13 else {
+            guard line.count < 1_048_576 else { throw ProviderRequest.Failure.response }
+            line.append(byte)
+            return nil
+        }
+        previousCR = byte == 13
+        guard var value = String(data:line,encoding:.utf8) else { throw ProviderRequest.Failure.response }
+        line.removeAll(keepingCapacity:true)
+        if firstLine && value.hasPrefix("\u{FEFF}") { value.removeFirst() }
+        firstLine = false
+        let delta = try decoder.consume(value,provider:provider)
+        if delta?.finished == true { finished = true }
+        return delta
+    }
+
+    public func requireComplete() throws {
+        guard finished else { throw ProviderRequest.Failure.response }
     }
 }

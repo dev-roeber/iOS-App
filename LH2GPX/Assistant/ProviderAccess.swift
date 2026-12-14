@@ -21,6 +21,7 @@ enum ProviderAccess {
         private(set) var catalogAccount: String?
         private(set) var catalogDate: Date?
         private(set) var active: [UUID:Metric] = [:]
+        @ObservationIgnored private var sessions: [UUID:URLSession] = [:]
         func updateCatalog(_ models: [ProviderModel], account: String) {
             catalog = models
             catalogAccount = account
@@ -32,7 +33,12 @@ enum ProviderAccess {
         }
         func clearCatalog() { catalog = []; catalogAccount = nil; catalogDate = nil }
         func update(_ metric: Metric) { active[metric.id] = metric }
-        func end(_ id: UUID) { active.removeValue(forKey:id) }
+        func register(_ session:URLSession,id:UUID) { sessions[id] = session }
+        func end(_ id: UUID) { active.removeValue(forKey:id); sessions.removeValue(forKey:id) }
+        func cancelNetwork() {
+            for session in sessions.values { session.invalidateAndCancel() }
+            sessions.removeAll()
+        }
     }
     static func metrics() -> [Metric] {
         guard let data = UserDefaults.standard.data(forKey: telemetryKey),
@@ -116,6 +122,7 @@ enum ProviderAccess {
         for k in [choiceKey,enabledKey,budgetKey,usageKey,textBudgetKey,appleBudgetKey,telemetryKey] { UserDefaults.standard.removeObject(forKey:k) }
     }
     static func revoke() {
+        runtime.cancelNetwork()
         UserDefaults.standard.removeObject(forKey:grantKey)
         UserDefaults.standard.set(UUID().uuidString,forKey:"ai.grantRevision")
     }
@@ -213,6 +220,7 @@ enum ProviderAccess {
         defer { runtime.end(metric.id); metric.seconds = elapsed(start); if revision == telemetryRevision { record(metric) } }
         do {
             let (req, session) = try transport(spec)
+            runtime.register(session,id:metric.id)
             metric.sentBytes = req.httpBody?.count ?? 0
             runtime.update(metric)
             defer { session.invalidateAndCancel() }
@@ -295,6 +303,7 @@ enum ProviderAccess {
         defer { runtime.end(metric.id); metric.seconds = elapsed(start); if revision == telemetryRevision { record(metric) } }
         do {
             let (req, session) = try transport(spec)
+            runtime.register(session,id:metric.id)
             metric.sentBytes = req.httpBody?.count ?? 0
             runtime.update(metric)
             defer { session.invalidateAndCancel() }
@@ -306,10 +315,8 @@ enum ProviderAccess {
             runtime.update(metric)
             guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
             guard http.value(forHTTPHeaderField:"Content-Type")?.lowercased().contains("text/event-stream") == true else { throw Failure.invalidResponse }
-            var decoder = ProviderStreamDecoder()
+            var framer = ProviderSSEFramer()
             var text = ""
-            var line = Data()
-            var finished = false
             for try await byte in bytes {
                 try Task.checkCancellation()
                 if byte == 10 || metric.receivedBytes.isMultiple(of:4096) {
@@ -317,13 +324,11 @@ enum ProviderAccess {
                 }
                 metric.receivedBytes += 1
                 guard metric.receivedBytes <= 2_097_152 else { throw Failure.network }
-                if byte != 10 { line.append(byte); continue }
                 let seconds = elapsed(start)
-                if seconds - lastUpdate >= 0.25 { metric.seconds = seconds; runtime.update(metric); lastUpdate = seconds }
-                if line.last == 13 { line.removeLast() }
-                guard let value = String(data:line, encoding:.utf8) else { throw Failure.invalidResponse }
-                line.removeAll(keepingCapacity:true)
-                if let delta = try decoder.consume(value, provider:spec.provider) {
+                if (byte == 10 || byte == 13) && seconds - lastUpdate >= 0.25 {
+                    metric.seconds = seconds; runtime.update(metric); lastUpdate = seconds
+                }
+                if let delta = try framer.consume(byte,provider:spec.provider) {
                     if let input = delta.inputTokens { metric.inputTokens = input }
                     if let output = delta.outputTokens { metric.outputTokens = output }
                     if let reason = delta.finishReason { metric.finishReason = reason }
@@ -337,10 +342,11 @@ enum ProviderAccess {
                         text += delta.text
                         onDelta(delta.text)
                     }
-                    if delta.finished { finished = true; break }
+                    if delta.finished { break }
                 }
             }
-            guard finished, !text.isEmpty else { throw Failure.invalidResponse }
+            try framer.requireComplete()
+            guard !text.isEmpty else { throw Failure.invalidResponse }
             try Task.checkCancellation()
             guard sessionScope(spec) == scope, try request().account == spec.account else { throw Failure.disabled }
             let incomplete = metric.finishReason.map { !["stop","end_turn","stop_sequence"].contains($0) } ?? false

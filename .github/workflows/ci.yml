@@ -6,6 +6,15 @@ on:
   pull_request:
 
 jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release and intent configuration
+        run: |
+          python3 -I ci_scripts/check_release.py
+          python3 -I ci_scripts/check_intent_descriptions.py
+
   core-tests:
     runs-on: ubuntu-latest
     container: swift:6.2

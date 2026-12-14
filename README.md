@@ -64,3 +64,5 @@ Privater Ollama-Gateway: zwei explizit erlaubte Chatmodelle mit unterschiedliche
 Monitoring: manuelle private Gateway-Momentaufnahme, modellbezogene lokale Messwerte, optionale manuelle Kostenschätzung und bereinigter Diagnoseexport.
 
 Apple Intelligence: freier lokaler Streaming-Chat und separat gekennzeichnete lokale Erläuterung vorhandener Fakten; kein PCC ohne Managed Entitlement.
+
+Qualität: CI mit Core-, Simulator- und statischen Konfigurationsprüfungen. Live- und Geräteabnahme je Anbieter bleibt ausdrücklich getrennt.

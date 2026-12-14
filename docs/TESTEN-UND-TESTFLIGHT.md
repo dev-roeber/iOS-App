@@ -93,3 +93,16 @@ Modellliste erneut laden; Gateway-Diagnose ausdrücklich bestätigen. Abfrage oh
 
 ### Paket 5 – Apple Intelligence
 Verfügbares und nicht verfügbares Systemmodell prüfen; freie lokale Antwort streamt kumulative Snapshots ohne Duplikate, Stop/Reset, lange Eingabe, Modellwechsel. Lokaler Kontext bleibt getrennt vom externen Anbieter. Optionale Erläuterung bewahrt Originalfakten; kein Netzwerkzugriff für diese Pfade, keine PCC-Entitlement-Änderung.
+
+### Paket 6 – verbindliche Abnahmematrix
+| Bereich | Nachweis / verbleibender Test |
+|---|---|
+| Core | CI pro Commit, einschließlich UTF-8-Fragmentierung, Abschluss, fehlerhafter Usage, Kontext-/Payload-Isolation, Aktivitäten und Limits |
+| iOS | Simulator-Build separat; physisches Gerät mit Apple Intelligence erforderlich |
+| Ollama Llama | authentifizierter HTTPS-SSE-Live-Test über Tailnet-IP erfolgreich, keine lange vollständige 8192-Ausgabe behaupten |
+| Ollama Qwen | Modellliste und Grenzwerte bestätigt; SSE 200, noch keine vollständige Textausgabe im begrenzten Test |
+| OpenAI / Anthropic / Gemini / LM Studio / kompatibel | Vertrags-/Parser-Tests; jeweils mit ausdrücklich bereitgestelltem Schlüssel und festem synthetischem Prompt live prüfen |
+| Abbruch/Widerruf | Session-Invalidierung implementiert; Stop während DNS/TLS/Generierung, Wechsel von Modell/Endpoint/Key und Neu-Chat am Gerät prüfen |
+| Datenschutz | vollständige Sendevorschau, lokale Archivlöschung, kein ungeprüfter Kontextversand, Diagnoseexport, ASC-Datenschutzangaben manuell verifizieren |
+| Apple PCC | nicht aktiviert; Apple-Managed-Entitlement und tatsächliche Laufzeitverfügbarkeit erforderlich |
+| TestFlight | je Paket Commit und Apple-Build-ID getrennt prüfen; pending ist keine erfolgreiche Archivierung oder Installierbarkeit |
