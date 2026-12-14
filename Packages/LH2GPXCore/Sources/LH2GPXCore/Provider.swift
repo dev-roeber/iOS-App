@@ -27,6 +27,7 @@ public struct ProviderModel: Sendable, Equatable, Identifiable {
     public let maxOutput: Int?
     public let contextBudget: Int?
     public let samplingSupported: Bool
+    public let diagnosticsSupported: Bool
 
     private static func integer(_ value: Any?) -> Int? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
@@ -39,6 +40,7 @@ public struct ProviderModel: Sendable, Equatable, Identifiable {
         maxOutput = custom ? Self.integer(entry["gateway_max_output_tokens"]) : nil
         contextBudget = custom ? Self.integer(entry["gateway_context_budget"]) : nil
         samplingSupported = custom && (entry["gateway_sampling"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } == true
+        diagnosticsSupported = custom && (entry["gateway_diagnostics"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } == true
     }
 }
 
@@ -83,16 +85,18 @@ public struct ProviderRequest: Sendable {
     public let mode: Mode
     public let historyCount: Int
     public let sampling: ProviderSampling?
+    public let diagnostics: Bool
     public var streaming: Bool { mode != .plan }
     public var account: String { provider.rawValue + "|" + base.absoluteString }
     public var scope: String {
         var parts = [account,model,String(limit),mode.rawValue]
         if historyCount > 0 { parts.append("history") }
+        if diagnostics { parts.append("diagnostics") }
         if let sampling { parts += ["sampling",String(sampling.temperature),String(sampling.topP)] }
         return parts.joined(separator:"|")
     }
 
-    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan, capabilities: ProviderModel? = nil, history: [FreeChatPair] = [], sampling: ProviderSampling? = nil) throws {
+    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan, capabilities: ProviderModel? = nil, history: [FreeChatPair] = [], sampling: ProviderSampling? = nil, diagnostics: Bool = false) throws {
         let address = (provider.custom ? server : provider.base).trimmingCharacters(in: .whitespacesAndNewlines)
         guard provider != .apple, address.count < 512, !address.contains("\\"),
               let components = URLComponents(string: address), components.scheme?.lowercased() == "https",
@@ -107,13 +111,15 @@ public struct ProviderRequest: Sendable {
         historyCount = history.count
         guard sampling == nil || (mode == .text && provider.custom && capabilities?.id == self.model && capabilities?.samplingSupported == true) else { throw Failure.input }
         self.sampling = sampling
+        guard !diagnostics || (provider.custom && question == nil && mode == .plan && capabilities?.id == self.model && capabilities?.diagnosticsSupported == true) else { throw Failure.input }
+        self.diagnostics = diagnostics
         let wanted = mode == .plan ? min(1024, max(64,limit)) : (mode == .probe ? 32 : min(8192, max(256,limit)))
         requestedLimit = wanted
         let policy = provider.custom && capabilities?.id == self.model ? capabilities : nil
         let ceiling = min(wanted, policy?.maxOutput ?? wanted)
         guard let question else {
             self.limit = ceiling
-            url = base.appendingPathComponent("models")
+            url = base.appendingPathComponent(diagnostics ? "diagnostics" : "models")
             payload = nil
             return
         }

@@ -197,3 +197,37 @@ import LH2GPXCore
         try ProviderRequest(provider:.ollama,server:base,model:"m",question:"Wie weit gestern?",capabilities:capable,sampling:sampling)
     }
 }
+
+@Test func diagnosticsAndCostEstimate() throws {
+    let data = Data(#"{"gateway_uptime_s":25,"active":1,"cpu_percent":42,"ram_total_bytes":1000,"ram_available_bytes":500,"ollama_reachable":true,"loaded_models":[{"id":"m","vram_bytes":0,"context":8192}]}"#.utf8)
+    let snapshot = try GatewayDiagnostics.decode(data)
+    #expect(snapshot.cpu_percent == 42)
+    #expect(snapshot.loaded_models?.first?.vram_bytes == 0)
+    #expect(throws:ProviderRequest.Failure.self) {
+        try GatewayDiagnostics.decode(Data(#"{"gateway_uptime_s":1,"active":2}"#.utf8))
+    }
+    var sample = AIDiagnosticSample(provider:"Ollama",stage:"text")
+    sample.result = "secret-like raw text"
+    sample.modelTag = "private-model-tag"
+    sample.inputTokens = 1000
+    sample.outputTokens = 2000
+    let incomplete = AIDiagnosticSample(provider:"Ollama",stage:"text")
+    let estimate = AICostEstimate(samples:[sample,incomplete],inputRate:1,outputRate:2)
+    #expect(estimate.amount == 0.005)
+    #expect(estimate.reports == 1 && estimate.requests == 2)
+    #expect(AICostEstimate(samples:[incomplete],inputRate:1,outputRate:2).amount == nil)
+    let csv = AIDiagnosticExport.csv([sample])
+    #expect(!csv.contains("private-model-tag"))
+    #expect(!csv.contains("secret-like"))
+    #expect(csv.contains("Error"))
+    let base = "https://example.org/v1"
+    let catalogRequest = try ProviderRequest(provider:.ollama,server:base,model:"m")
+    let catalog = try catalogRequest.modelCatalog(Data(#"{"data":[{"id":"m","gateway_diagnostics":true}]}"#.utf8))
+    let capable = try #require(catalog.first)
+    let request = try ProviderRequest(provider:.ollama,server:base,model:"m",capabilities:capable,diagnostics:true)
+    #expect(request.url.path == "/v1/diagnostics")
+    #expect(request.payload == nil)
+    #expect(throws:ProviderRequest.Failure.self) {
+        try ProviderRequest(provider:.ollama,server:base,model:"m",diagnostics:true)
+    }
+}

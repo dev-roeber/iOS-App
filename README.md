@@ -60,3 +60,5 @@ Lokaler Kontext: typisierte Ziel-, Reise- und Zeitraumfilter; klassifizierte Ver
 Chat: letzte Antwort neu erzeugen, Inline-Markdown, ausdrücklich gespeicherte lokale Textkopien und optionale Einzelfreigabe für frühere freie Nachrichten.
 
 Privater Ollama-Gateway: zwei explizit erlaubte Chatmodelle mit unterschiedlichen Policy-Limits; optionale gemeldete Samplingparameter. Qwen-Generierung noch nicht abgenommen.
+
+Monitoring: manuelle private Gateway-Momentaufnahme, modellbezogene lokale Messwerte, optionale manuelle Kostenschätzung und bereinigter Diagnoseexport.

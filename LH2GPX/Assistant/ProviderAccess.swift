@@ -2,6 +2,7 @@ import Foundation
 import Security
 import LH2GPXCore
 import Observation
+import CryptoKit
 
 enum ProviderAccess {
     static let enabledKey = "ai.enabled"
@@ -52,7 +53,7 @@ enum ProviderAccess {
     static func temperatureKey(_ p: AIProvider) -> String { "ai.temperature." + p.rawValue }
     static func topPKey(_ p: AIProvider) -> String { "ai.topP." + p.rawValue }
 
-    static func request(_ question: String? = nil, mode: ProviderRequest.Mode = .plan, history: [FreeChatPair] = []) throws -> ProviderRequest {
+    static func request(_ question: String? = nil, mode: ProviderRequest.Mode = .plan, history: [FreeChatPair] = [], diagnostics: Bool = false) throws -> ProviderRequest {
         let defaults = UserDefaults.standard
         let p = provider
         guard enabled, p != .apple else { throw Failure.disabled }
@@ -65,7 +66,15 @@ enum ProviderAccess {
         return try ProviderRequest(provider:p, server:base.base.absoluteString,
                                    model:defaults.string(forKey:modelKey(p)) ?? "", question:question,
                                    limit: mode == .plan ? (defaults.object(forKey:budgetKey) as? Int ?? 128) : (defaults.object(forKey:textBudgetKey) as? Int ?? 4096), mode:mode,
-                                   capabilities:capability,history:history,sampling:sampling)
+                                   capabilities:capability,history:history,sampling:sampling,diagnostics:diagnostics)
+    }
+
+    static func modelTag(_ spec: ProviderRequest) -> String {
+        let defaults = UserDefaults.standard
+        let salt = defaults.string(forKey:"ai.statsSalt") ?? UUID().uuidString
+        defaults.set(salt,forKey:"ai.statsSalt")
+        return SHA256.hash(data:Data((salt + "|" + spec.account + "|" + spec.model).utf8))
+            .map { String(format:"%02x",$0) }.joined()
     }
 
     private static let service = "de.roeber.LH2GPXWrapper.ai"
@@ -96,6 +105,10 @@ enum ProviderAccess {
     static func clearAll() {
         try? remove()
         clearMetrics()
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("ai.cost.") || key == "ai.statsSalt" {
+            defaults.removeObject(forKey:key)
+        }
         for p in AIProvider.allCases {
             for k in [serverKey(p),modelKey(p),samplingKey(p),temperatureKey(p),topPKey(p)] { UserDefaults.standard.removeObject(forKey:k) }
         }
@@ -188,7 +201,8 @@ enum ProviderAccess {
     }
 
     static func perform<T>(_ spec: ProviderRequest, diagnostic: Bool = false, validate: (Data) throws -> T) async throws -> T {
-        var metric = Metric(provider: spec.provider.rawValue, stage: spec.payload == nil ? "models" : (diagnostic ? "planProbe" : "plan"))
+        var metric = Metric(provider: spec.provider.rawValue, stage: spec.diagnostics ? "serverDiagnostics" : (spec.payload == nil ? "models" : (diagnostic ? "planProbe" : "plan")))
+        if spec.payload != nil { metric.modelTag = modelTag(spec) }
         let start = ContinuousClock.now
         let scope = sessionScope(spec)
         let revision = telemetryRevision
@@ -264,6 +278,7 @@ enum ProviderAccess {
     static func stream(_ spec: ProviderRequest, onDelta: (String) -> Void) async throws -> String? {
         guard spec.streaming else { throw Failure.invalidResponse }
         var metric = Metric(provider:spec.provider.rawValue, stage:spec.mode.rawValue)
+        metric.modelTag = modelTag(spec)
         let start = ContinuousClock.now
         let scope = sessionScope(spec)
         let revision = telemetryRevision

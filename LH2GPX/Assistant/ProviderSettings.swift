@@ -45,7 +45,19 @@ struct ProviderSettings: View {
             }
             let entries = AIDiagnosticSample.retained((try? JSONDecoder().decode([ProviderAccess.Metric].self,from:telemetry)) ?? [])
             AIDiagnosticsSections(entries:entries, provider:provider, active:Array(runtime.active.values))
+            if enabled && provider != .apple, let spec = try? ProviderAccess.request(), !spec.model.isEmpty {
+                let tag = ProviderAccess.modelTag(spec)
+                AIModelCosts(entries:entries.filter { $0.modelTag == tag && $0.stage != "chat" },tag:tag,model:spec.model).id(tag)
+                if let diagnostic = try? ProviderAccess.request(diagnostics:true) {
+                    GatewayMonitor(spec:diagnostic).id(diagnostic.scope)
+                }
+            }
             Section {
+                if !entries.isEmpty {
+                    ShareLink(item:AIDiagnosticExport.csv(entries)) {
+                        Label(trAI("Bereinigte Diagnose teilen (CSV-Text)","Share redacted diagnostics (CSV text)"),systemImage:"square.and.arrow.up")
+                    }
+                }
                 Button(trAI("Diagnoseverlauf löschen","Delete diagnostic history"),role:.destructive) { ProviderAccess.clearMetrics() }
             } footer: {
                 Text(trAI("Nur lokale Messdaten. Maximal 100 Ereignisse in 30 Tagen. Keine Fragen, Antworten, GPS-Daten, Schlüssel oder Serveradressen.",
@@ -264,6 +276,7 @@ enum AITraceLabels {
         case "plan": trAI("Abfrageplanung","Query planning")
         case "text": trAI("Freie Antwort","Free-form answer")
         case "chat": trAI("Chat-Auswertung","Chat processing")
+        case "serverDiagnostics": trAI("Serverdiagnose","Server diagnostics")
         default: "—"
         }
     }
@@ -362,5 +375,111 @@ private struct AIDiagnosticsSections: View {
                 }
             }
         }
+    }
+}
+
+private struct AIModelCosts: View {
+    let entries: [ProviderAccess.Metric]
+    let model: String
+    @AppStorage private var estimateEnabled: Bool
+    @AppStorage private var inputRate: Double
+    @AppStorage private var outputRate: Double
+
+    init(entries:[ProviderAccess.Metric],tag:String,model:String) {
+        self.entries = entries
+        self.model = model
+        _estimateEnabled = AppStorage(wrappedValue:false,"ai.cost."+tag+".enabled")
+        _inputRate = AppStorage(wrappedValue:0.0,"ai.cost."+tag+".input")
+        _outputRate = AppStorage(wrappedValue:0.0,"ai.cost."+tag+".output")
+    }
+    private func estimate(_ component: Calendar.Component) -> String {
+        guard let interval = Calendar.current.dateInterval(of:component,for:.now) else { return "—" }
+        let cost = AICostEstimate(samples:entries.filter { interval.contains($0.date) },inputRate:inputRate,outputRate:outputRate)
+        guard let amount = cost.amount else { return "—" }
+        return amount.formatted(.currency(code:"EUR").precision(.fractionLength(2...6))) + " (" + String(cost.reports) + "/" + String(cost.requests) + ")"
+    }
+
+    var body: some View {
+        let summary = AIUsageSummary(entries)
+        Section(trAI("Ausgewähltes Modell","Selected model")) {
+            LabeledContent(trAI("Modell","Model"),value:model)
+            LabeledContent(trAI("Erfasste Generierungen","Recorded generations"),value:String(summary.count))
+            LabeledContent(trAI("Gemeldete Eingabetokens","Reported input tokens"),value:summary.reportedInput.map(String.init) ?? "—")
+            LabeledContent(trAI("Gemeldete Ausgabetokens","Reported output tokens"),value:summary.reportedOutput.map(String.init) ?? "—")
+            Toggle(trAI("Kosten schätzen","Estimate costs"),isOn:$estimateEnabled)
+            if estimateEnabled {
+                LabeledContent(trAI("EUR / 1 Mio. Eingabetokens","EUR / 1M input tokens")) {
+                    TextField("0",value:$inputRate,format:.number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                }
+                LabeledContent(trAI("EUR / 1 Mio. Ausgabetokens","EUR / 1M output tokens")) {
+                    TextField("0",value:$outputRate,format:.number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                }
+                LabeledContent(trAI("Heute · Schätzung","Today · estimate"),value:estimate(.day))
+                LabeledContent(trAI("Woche · Schätzung","Week · estimate"),value:estimate(.weekOfYear))
+                LabeledContent(trAI("Monat · Schätzung","Month · estimate"),value:estimate(.month))
+                Text(trAI("Manuell eingegebene EUR-Tarife, rückwirkend auf vorhandene vollständige Tokenberichte angewandt. Kein Rechnungsbetrag; Cache-, Reasoning-, Steuern und fehlende Messungen können abweichen.","Manually entered EUR rates, applied retrospectively to complete token reports. Not a bill; cache, reasoning, tax and missing measurements may differ.")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct GatewayMonitor: View {
+    let spec: ProviderRequest
+    @State private var snapshot: GatewayDiagnostics?
+    @State private var date: Date?
+    @State private var status = ""
+    @State private var busy = false
+    @State private var confirm = false
+
+    private func number(_ value:Int?) -> String { value.map(String.init) ?? "—" }
+    private func memory(_ value:Int64?) -> String {
+        value.map { ByteCountFormatter.string(fromByteCount:$0,countStyle:.memory) } ?? "—"
+    }
+    private func duration(_ value:Int?) -> String {
+        value.map { String($0 / 86400) + " d " + String(($0 % 86400) / 3600) + " h " + String(($0 % 3600) / 60) + " min" } ?? "—"
+    }
+    var body: some View {
+        Section(trAI("Privater Server · Momentaufnahme","Private server · snapshot")) {
+            Button(trAI("Serverstatus abrufen","Fetch server status")) { confirm = true }.disabled(busy)
+                .confirmationDialog(trAI("Authentifizierte Serverdiagnose abrufen?","Fetch authenticated server diagnostics?"),isPresented:$confirm) {
+                    Button(trAI("Abrufen","Fetch")) { Task { await load() } }
+                } message: { Text(trAI("Sendet den gespeicherten Schlüssel an den ausgewählten Gateway, keine Chat- oder Standortdaten.","Sends the stored key to the selected gateway, no chat or location data.")) }
+            if busy { ProgressView() }
+            if !status.isEmpty { Text(status).font(.caption) }
+            if let date { LabeledContent(trAI("Gemessen","Measured"),value:date.formatted()) }
+            if let snapshot {
+                LabeledContent("Ollama",value:snapshot.ollama_reachable.map { $0 ? trAI("Erreichbar","Reachable") : trAI("Nicht erreichbar","Unreachable") } ?? "—")
+                LabeledContent("CPU",value:snapshot.cpu_percent.map { $0.formatted(.number.precision(.fractionLength(1))) + " %" } ?? "—")
+                LabeledContent(trAI("RAM verfügbar / gesamt","RAM available / total"),value:memory(snapshot.ram_available_bytes) + " / " + memory(snapshot.ram_total_bytes))
+                LabeledContent(trAI("Server-Uptime","Host uptime"),value:duration(snapshot.host_uptime_s))
+                LabeledContent(trAI("Gateway-Uptime","Gateway uptime"),value:duration(snapshot.gateway_uptime_s))
+                LabeledContent(trAI("Aktive Generierungen","Active generations"),value:number(snapshot.active))
+                LabeledContent(trAI("Seit Start angenommen","Accepted since restart"),value:number(snapshot.accepted))
+                LabeledContent(trAI("Seit Start ausgelastet abgelehnt","Busy rejected since restart"),value:number(snapshot.busy_rejections))
+                ForEach(snapshot.loaded_models ?? []) { model in
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(model.id)
+                        LabeledContent(trAI("Modellgröße","Model size"),value:memory(model.size_bytes))
+                        LabeledContent(trAI("Modell-VRAM","Model VRAM"),value:memory(model.vram_bytes))
+                        LabeledContent(trAI("Gemeldeter Laufzeitkontext","Reported runtime context"),value:number(model.context))
+                    }.font(.caption)
+                }
+                Text(trAI("CPU: kurze Host-Messung. VRAM: geladene erlaubte Modelle, nicht gesamte GPU-Auslastung. Kein Hintergrund-Polling.","CPU: short host sample. VRAM: loaded allowed models, not total GPU utilization. No background polling.")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func load() async {
+        busy = true
+        snapshot = nil
+        date = nil
+        status = ""
+        defer { busy = false }
+        do {
+            let current = try ProviderAccess.request(diagnostics:true)
+            guard current.scope == spec.scope else { throw ProviderAccess.Failure.disabled }
+            snapshot = try await ProviderAccess.perform(current) { try GatewayDiagnostics.decode($0) }
+            date = .now
+        } catch { status = ProviderAccess.explanation(error) }
     }
 }

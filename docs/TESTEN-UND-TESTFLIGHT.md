@@ -87,3 +87,6 @@ Neu generieren mit unverändertem Filter, externe Einmalfreigabe erneut erforder
 
 ### Paket 3 – Modelle
 Modellliste für beide erlaubten Chatmodelle, jeweils Grenzwerte und tatsächlichen Payload prüfen. Sampling aus/an (nur freie Antwort), Anbieter-/Modellwechsel und erneute Freigabe. Qwen-Laufzeit und Slot-Freigabe nach Timeout separat testen; keine Brain-/Embedding-Freigabe.
+
+### Paket 4 – Monitoring
+Modellliste erneut laden; Gateway-Diagnose ausdrücklich bestätigen. Abfrage ohne Key 401, gültige Momentaufnahme mit Datum; unbekannte Werte —. Modellwechsel trennt Statistiken; Kostenschätzung nur bei vollständiger Usage und manuellen Raten. Bereinigten CSV-Text prüfen, keine Fragen/Antworten/URL/Key/Modellhash. Keine automatische Statusabfrage im Hintergrund.
