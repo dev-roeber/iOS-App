@@ -48,6 +48,9 @@ enum ProviderAccess {
     static var provider: AIProvider { AIProvider(rawValue: UserDefaults.standard.string(forKey: choiceKey) ?? "") ?? .apple }
     static func serverKey(_ p: AIProvider) -> String { "ai.server." + p.rawValue }
     static func modelKey(_ p: AIProvider) -> String { "ai.model." + p.rawValue }
+    static func samplingKey(_ p: AIProvider) -> String { "ai.sampling." + p.rawValue }
+    static func temperatureKey(_ p: AIProvider) -> String { "ai.temperature." + p.rawValue }
+    static func topPKey(_ p: AIProvider) -> String { "ai.topP." + p.rawValue }
 
     static func request(_ question: String? = nil, mode: ProviderRequest.Mode = .plan, history: [FreeChatPair] = []) throws -> ProviderRequest {
         let defaults = UserDefaults.standard
@@ -55,10 +58,14 @@ enum ProviderAccess {
         guard enabled, p != .apple else { throw Failure.disabled }
         let base = try ProviderRequest(provider:p, server:defaults.string(forKey:serverKey(p)) ?? "",
                                        model:defaults.string(forKey:modelKey(p)) ?? "")
+        let capability = runtime.capability(account:base.account,model:base.model)
+        let sampling: ProviderSampling? = mode == .text && capability?.samplingSupported == true && defaults.bool(forKey:samplingKey(p))
+            ? try ProviderSampling(temperature:defaults.object(forKey:temperatureKey(p)) as? Double ?? 0.7,
+                                   topP:defaults.object(forKey:topPKey(p)) as? Double ?? 0.9) : nil
         return try ProviderRequest(provider:p, server:base.base.absoluteString,
                                    model:defaults.string(forKey:modelKey(p)) ?? "", question:question,
                                    limit: mode == .plan ? (defaults.object(forKey:budgetKey) as? Int ?? 128) : (defaults.object(forKey:textBudgetKey) as? Int ?? 4096), mode:mode,
-                                   capabilities:runtime.capability(account:base.account,model:base.model),history:history)
+                                   capabilities:capability,history:history,sampling:sampling)
     }
 
     private static let service = "de.roeber.LH2GPXWrapper.ai"
@@ -90,7 +97,7 @@ enum ProviderAccess {
         try? remove()
         clearMetrics()
         for p in AIProvider.allCases {
-            for k in [serverKey(p),modelKey(p)] { UserDefaults.standard.removeObject(forKey:k) }
+            for k in [serverKey(p),modelKey(p),samplingKey(p),temperatureKey(p),topPKey(p)] { UserDefaults.standard.removeObject(forKey:k) }
         }
         for k in [choiceKey,enabledKey,budgetKey,usageKey,textBudgetKey,telemetryKey] { UserDefaults.standard.removeObject(forKey:k) }
     }

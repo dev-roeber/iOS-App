@@ -84,3 +84,6 @@ USA → Italien → unbekannte Kombination → Jahr; Zugfahrten November → nur
 
 ### Paket 2 – Chat
 Neu generieren mit unverändertem Filter, externe Einmalfreigabe erneut erforderlich; freie Folgefrage mit Kontext aus/ an, vollständige Vorschau und nur Einzelfreigabe, Anbieterwechsel, Stop und unvollständige Antwort. Archiv ausdrücklich speichern, suchen, ansehen und löschen; kein Sync/Backup, Gesamtlöschung. Inline-Markdown ohne aktive Modell-Links.
+
+### Paket 3 – Modelle
+Modellliste für beide erlaubten Chatmodelle, jeweils Grenzwerte und tatsächlichen Payload prüfen. Sampling aus/an (nur freie Antwort), Anbieter-/Modellwechsel und erneute Freigabe. Qwen-Laufzeit und Slot-Freigabe nach Timeout separat testen; keine Brain-/Embedding-Freigabe.

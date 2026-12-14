@@ -177,3 +177,23 @@ import LH2GPXCore
     #expect(FreeChatPair.bounded(Array(repeating:pair,count:6)).count == 4)
     #expect(FreeChatPair.bounded([pair,FreeChatPair(question:"x",answer:String(repeating:"ä",count:4000))]).isEmpty)
 }
+
+@Test func gatewaySamplingCapability() throws {
+    let base = "https://example.org/v1"
+    let catalogRequest = try ProviderRequest(provider:.ollama,server:base,model:"m")
+    let models = try catalogRequest.modelCatalog(Data(#"{"data":[{"id":"m","gateway_sampling":true},{"id":"n","gateway_sampling":1}]}"#.utf8))
+    let capable = try #require(models.first { $0.id == "m" })
+    #expect(capable.samplingSupported)
+    #expect(models.first { $0.id == "n" }?.samplingSupported == false)
+    let sampling = try ProviderSampling(temperature:0.4,topP:0.8)
+    let spec = try ProviderRequest(provider:.ollama,server:base,model:"m",question:"Explain GPX",mode:.text,capabilities:capable,sampling:sampling)
+    let raw = try #require(spec.payload)
+    let body = try #require(JSONSerialization.jsonObject(with:raw) as? [String:Any])
+    #expect(body["temperature"] as? Double == 0.4)
+    #expect(body["top_p"] as? Double == 0.8)
+    #expect(spec.scope.contains("|sampling|"))
+    #expect(throws:ProviderRequest.Failure.self) { try ProviderSampling(temperature:.nan,topP:0.8) }
+    #expect(throws:ProviderRequest.Failure.self) {
+        try ProviderRequest(provider:.ollama,server:base,model:"m",question:"Wie weit gestern?",capabilities:capable,sampling:sampling)
+    }
+}

@@ -76,6 +76,9 @@ private struct EndpointSettings: View {
     let provider: AIProvider
     @AppStorage private var server: String
     @AppStorage private var model: String
+    @AppStorage private var sampling: Bool
+    @AppStorage private var temperature: Double
+    @AppStorage private var topP: Double
     @State private var secret = ""
     @State private var runtime = ProviderAccess.runtime
     private var models: [ProviderModel] {
@@ -93,6 +96,9 @@ private struct EndpointSettings: View {
         self.provider = provider
         _server = AppStorage(wrappedValue:"",ProviderAccess.serverKey(provider))
         _model = AppStorage(wrappedValue:"",ProviderAccess.modelKey(provider))
+        _sampling = AppStorage(wrappedValue:false,ProviderAccess.samplingKey(provider))
+        _temperature = AppStorage(wrappedValue:0.7,ProviderAccess.temperatureKey(provider))
+        _topP = AppStorage(wrappedValue:0.9,ProviderAccess.topPKey(provider))
     }
 
     var body: some View {
@@ -128,6 +134,16 @@ private struct EndpointSettings: View {
                 if let capability = models.first(where: { $0.id == model }) {
                     LabeledContent(trAI("Gateway-Ausgabelimit","Gateway output limit"), value:capability.maxOutput.map(String.init) ?? "—")
                     LabeledContent(trAI("Gemeldetes Kontextbudget","Reported context budget"),value:capability.contextBudget.map(String.init) ?? "—")
+                    if capability.samplingSupported {
+                        Toggle(trAI("Eigene Modellparameter","Custom model parameters"),isOn:$sampling)
+                        if sampling {
+                            LabeledContent("Temperature",value:temperature.formatted(.number.precision(.fractionLength(2))))
+                            Slider(value:$temperature,in:0...2,step:0.1)
+                            LabeledContent("Top-P",value:topP.formatted(.number.precision(.fractionLength(2))))
+                            Slider(value:$topP,in:0.05...1,step:0.05)
+                            Text(trAI("Nur freie Antworten; Abfrageplanung bleibt unverändert.","Free-form answers only; query planning is unchanged.")).font(.caption)
+                        }
+                    }
                     if let spec = try? ProviderAccess.request(mode:.text) {
                         LabeledContent(trAI("Antwortbudget vor Eingabe","Output budget before input"),value:String(spec.limit))
                     }
@@ -143,6 +159,9 @@ private struct EndpointSettings: View {
         .textInputAutocapitalization(.never).autocorrectionDisabled()
         .onChange(of:server) { secret = ""; runtime.clearCatalog(); status = ""; probeText = ""; ProviderAccess.revoke() }
         .onChange(of:model) { ProviderAccess.revoke() }
+        .onChange(of:sampling) { ProviderAccess.revoke() }
+        .onChange(of:temperature) { ProviderAccess.revoke() }
+        .onChange(of:topP) { ProviderAccess.revoke() }
     }
 
     private func testGeneration() async {

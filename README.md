@@ -58,3 +58,5 @@ Auf der Hauptkarte: beschriftete Direktaktionen KI-Chat und Heatmap oberhalb der
 Lokaler Kontext: typisierte Ziel-, Reise- und Zeitraumfilter; klassifizierte Verkehrsmittel mit Wochenendfiltern; unbekannte Folgefragen bleiben lokal.
 
 Chat: letzte Antwort neu erzeugen, Inline-Markdown, ausdrücklich gespeicherte lokale Textkopien und optionale Einzelfreigabe für frühere freie Nachrichten.
+
+Privater Ollama-Gateway: zwei explizit erlaubte Chatmodelle mit unterschiedlichen Policy-Limits; optionale gemeldete Samplingparameter. Qwen-Generierung noch nicht abgenommen.

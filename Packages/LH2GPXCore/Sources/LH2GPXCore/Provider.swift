@@ -26,6 +26,7 @@ public struct ProviderModel: Sendable, Equatable, Identifiable {
     public let id: String
     public let maxOutput: Int?
     public let contextBudget: Int?
+    public let samplingSupported: Bool
 
     private static func integer(_ value: Any?) -> Int? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
@@ -37,6 +38,7 @@ public struct ProviderModel: Sendable, Equatable, Identifiable {
         self.id = id
         maxOutput = custom ? Self.integer(entry["gateway_max_output_tokens"]) : nil
         contextBudget = custom ? Self.integer(entry["gateway_context_budget"]) : nil
+        samplingSupported = custom && (entry["gateway_sampling"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } == true
     }
 }
 
@@ -58,6 +60,16 @@ public struct FreeChatPair: Sendable, Equatable {
     }
 }
 
+public struct ProviderSampling: Sendable, Equatable {
+    public let temperature: Double
+    public let topP: Double
+    public init(temperature:Double,topP:Double) throws {
+        guard temperature.isFinite, topP.isFinite, (0...2).contains(temperature), (0.01...1).contains(topP) else { throw ProviderRequest.Failure.input }
+        self.temperature = temperature
+        self.topP = topP
+    }
+}
+
 public struct ProviderRequest: Sendable {
     public enum Failure: Error { case endpoint, model, input, response, unsupported, context }
     public enum Mode: String, Sendable { case plan, text, probe }
@@ -70,11 +82,17 @@ public struct ProviderRequest: Sendable {
     public let requestedLimit: Int
     public let mode: Mode
     public let historyCount: Int
+    public let sampling: ProviderSampling?
     public var streaming: Bool { mode != .plan }
     public var account: String { provider.rawValue + "|" + base.absoluteString }
-    public var scope: String { account + "|" + model + "|" + String(limit) + "|" + mode.rawValue + (historyCount > 0 ? "|history" : "") }
+    public var scope: String {
+        var parts = [account,model,String(limit),mode.rawValue]
+        if historyCount > 0 { parts.append("history") }
+        if let sampling { parts += ["sampling",String(sampling.temperature),String(sampling.topP)] }
+        return parts.joined(separator:"|")
+    }
 
-    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan, capabilities: ProviderModel? = nil, history: [FreeChatPair] = []) throws {
+    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan, capabilities: ProviderModel? = nil, history: [FreeChatPair] = [], sampling: ProviderSampling? = nil) throws {
         let address = (provider.custom ? server : provider.base).trimmingCharacters(in: .whitespacesAndNewlines)
         guard provider != .apple, address.count < 512, !address.contains("\\"),
               let components = URLComponents(string: address), components.scheme?.lowercased() == "https",
@@ -87,6 +105,8 @@ public struct ProviderRequest: Sendable {
         self.mode = mode
         guard history.isEmpty || (mode == .text && question != nil && history == FreeChatPair.bounded(history)) else { throw Failure.input }
         historyCount = history.count
+        guard sampling == nil || (mode == .text && provider.custom && capabilities?.id == self.model && capabilities?.samplingSupported == true) else { throw Failure.input }
+        self.sampling = sampling
         let wanted = mode == .plan ? min(1024, max(64,limit)) : (mode == .probe ? 32 : min(8192, max(256,limit)))
         requestedLimit = wanted
         let policy = provider.custom && capabilities?.id == self.model ? capabilities : nil
@@ -135,6 +155,10 @@ public struct ProviderRequest: Sendable {
             url = base.appendingPathComponent("chat/completions")
             body["messages"] = [["role":"system","content":instruction]] + conversation
             body[provider == .openAI ? "max_completion_tokens" : "max_tokens"] = self.limit
+        }
+        if let sampling {
+            body["temperature"] = sampling.temperature
+            body["top_p"] = sampling.topP
         }
         if mode != .plan {
             body["stream"] = true
