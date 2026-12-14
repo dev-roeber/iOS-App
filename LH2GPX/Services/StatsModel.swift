@@ -46,9 +46,7 @@ nonisolated struct StatsModel: Sendable {
             if previous != selected.longestDay?.distanceMeters { longestID = day.persistentModelID }
             if let t = day.temperatureMax, t.isFinite { warmest = max(warmest ?? t, t) }
             if let t = day.temperatureMin, t.isFinite { coldest = min(coldest ?? t, t) }
-            for visit in day.visits ?? [] {
-                selected.addVisit(name: visit.isWaypoint ? nil : visit.name)
-            }
+            selected.includeVisits(of: day)
             let tracks = day.tracks ?? []
             let real = tracks.contains { !$0.isGoogleActivity }
             for track in tracks {
@@ -93,7 +91,7 @@ nonisolated struct StatsModel: Sendable {
         var descriptor = FetchDescriptor<Day>(sortBy: [SortDescriptor(\Day.date, order: .reverse)])
         if let interval {
             let start = interval.start, end = interval.end
-            descriptor.predicate = #Predicate { $0.date >= start && $0.date <= end }
+            descriptor.predicate = #Predicate { $0.date >= start && $0.date < end }
         }
         descriptor.relationshipKeyPathsForPrefetching = [\Day.tracks, \Day.visits]
         var builder = Builder()
@@ -103,5 +101,28 @@ nonisolated struct StatsModel: Sendable {
         }
         try Task.checkCancellation()
         return builder.finish(year: year)
+    }
+}
+
+/// Keep the distance-only path independent of SwiftData relationship faults.
+nonisolated extension StatsRollup {
+    mutating func includeVisits(of day: Day) {
+        for visit in day.visits ?? [] {
+            addVisit(name: visit.name, isWaypoint: visit.isWaypoint)
+        }
+    }
+
+    static func history(_ context: ModelContext, range: Range<Date>, visits: Bool) throws -> StatsRollup {
+        let start = range.lowerBound, end = range.upperBound
+        var descriptor = FetchDescriptor<Day>(predicate: #Predicate { $0.date >= start && $0.date < end },
+                                              sortBy: [SortDescriptor(\Day.date, order: .reverse)])
+        if visits { descriptor.relationshipKeyPathsForPrefetching = [\Day.visits] }
+        var result = StatsRollup()
+        try context.enumerate(descriptor, batchSize: 64) { day in
+            try Task.checkCancellation()
+            result.addDay(date: day.date, meters: day.distanceMeters)
+            if visits { result.includeVisits(of: day) }
+        }
+        return result
     }
 }

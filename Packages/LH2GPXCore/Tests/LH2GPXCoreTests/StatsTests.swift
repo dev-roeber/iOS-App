@@ -54,3 +54,25 @@ import LH2GPXCore
     #expect(dst.upperBound.timeIntervalSince(dst.lowerBound) == 23 * 3600)
     #expect(march.formatted(style) == "2026-03-29")
 }
+
+@Test func sharedHistoryCountsDaysAndVisits() throws {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+    let start = try DistanceQuestion.dateStyle(in: cal.timeZone).parse("2026-03-29")
+    var stats = StatsRollup(calendar: cal)
+    stats.addDay(date: start, meters: .nan)
+    #expect(stats.measuredMeters == nil)
+    stats.addDay(date: start, meters: 0)
+    #expect(stats.measuredMeters == 0)
+    stats.addDay(date: start.addingTimeInterval(22 * 3600), meters: 4)
+    stats.addDay(date: start.addingTimeInterval(23 * 3600), meters: 2)
+    #expect(stats.days.count == 2)
+    #expect(stats.averageMeters == 3)
+    #expect(stats.invalidDistances == 1)
+    stats.addVisit(name: "Marker", isWaypoint: true)
+    stats.addVisit(name: nil)
+    stats.addVisit(name: " A\nB ")
+    stats.addVisit(name: "A B")
+    #expect(stats.visitCount == 3)
+    #expect(stats.topPlaces().first?.count == 2)
+}

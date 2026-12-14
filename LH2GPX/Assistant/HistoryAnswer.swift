@@ -13,31 +13,25 @@ nonisolated enum HistoryAnswer {
         case .months(let previous, let current):
             func summary(_ range: Range<Date>) throws -> String {
                 let start = range.lowerBound, end = range.upperBound
-                let days = try context.fetch(FetchDescriptor<Day>(predicate: #Predicate {
-                    $0.date >= start && $0.date < end
-                }))
+                let result = try StatsRollup.history(context, range: range, visits: true)
                 let last = Calendar.current.date(byAdding: .day, value: -1, to: end) ?? start
                 let label = start.formatted(date: .abbreviated, time: .omitted) + " – " + last.formatted(date: .abbreviated, time: .omitted)
-                guard !days.isEmpty else { return label + "\n" + empty }
-                let meters = days.reduce(0.0) { $0 + ($1.distanceMeters.isFinite ? max(0, $1.distanceMeters) : 0) }
-                let count = Set(days.map { Calendar.current.startOfDay(for: $0.date) }).count
-                let visits = days.reduce(0) { $0 + ($1.visits ?? []).filter { !$0.isWaypoint }.count }
+                guard !result.days.isEmpty else { return label + "\n" + empty }
+                let count = result.days.count
+                let visits = result.visitCount
                 let details = de ? "Tage mit Daten: \(count) · Aufenthalte: \(visits)" : "Days with data: \(count) · Visits: \(visits)"
-                return label + "\n" + Formatting.distance(meters) + " · " + details
+                return label + "\n" + (result.measuredMeters.map { Formatting.distance($0) } ?? "—") + " · " + details
             }
             return try summary(current) + "\n\n" + summary(previous)
         case .topDays:
-            var totals: [Date: Double] = [:]
-            let calendar = Calendar.current
-            try context.enumerate(FetchDescriptor<Day>(), batchSize: 128) { day in
-                guard day.distanceMeters.isFinite, day.distanceMeters > 0 else { return }
-                totals[calendar.startOfDay(for: day.date), default: 0] += day.distanceMeters
-            }
-            guard !totals.isEmpty else { return empty }
-            let top = totals.sorted { a, b in a.value == b.value ? a.key > b.key : a.value > b.value }.prefix(5)
+            let result = try StatsRollup.history(context, range: Date.distantPast..<Date.distantFuture, visits: false)
+            let top = result.days.filter { $0.distanceMeters > 0 }.sorted { a, b in
+                a.distanceMeters == b.distanceMeters ? a.date > b.date : a.distanceMeters > b.distanceMeters
+            }.prefix(5)
+            guard !top.isEmpty else { return empty }
             let heading = de ? "Längste Tagesstrecken aller Jahre" : "Longest daily distances across all years"
-            return heading + "\n" + top.map { date, distance in
-                date.formatted(date: .abbreviated, time: .omitted) + " · " + Formatting.distance(distance)
+            return heading + "\n" + top.map { row in
+                row.date.formatted(date: .abbreviated, time: .omitted) + " · " + Formatting.distance(row.distanceMeters)
             }.joined(separator: "\n")
         case .lastLake:
             var latest: (Date, String)?

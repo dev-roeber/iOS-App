@@ -32,7 +32,13 @@ public struct StatsRollup: Sendable {
         public let distanceMeters: Double
     }
 
-    public init() {}
+    private let calendar: Calendar
+    private var indices: [Date: Int] = [:]
+    public private(set) var invalidDistances = 0
+    public private(set) var validDistances = 0
+    public var measuredMeters: Double? { validDistances == 0 ? nil : totalMeters }
+
+    public init(calendar: Calendar = .current) { self.calendar = calendar }
     public private(set) var days: [Row] = []
     public private(set) var totalMeters = 0.0
     public private(set) var visitCount = 0
@@ -42,15 +48,31 @@ public struct StatsRollup: Sendable {
     public var averageMeters: Double { days.isEmpty ? 0 : totalMeters / Double(days.count) }
 
     public mutating func addDay(date: Date, meters: Double) {
-        let row = Row(date: date, distanceMeters: meters.isFinite ? max(0, meters) : 0)
-        days.append(row)
-        if (totalMeters + row.distanceMeters).isFinite { totalMeters += row.distanceMeters }
-        if row.distanceMeters > (longestDay?.distanceMeters ?? -1) { longestDay = row }
+        let key = calendar.startOfDay(for: date)
+        let previous = indices[key].map { days[$0].distanceMeters } ?? 0
+        let valid = meters.isFinite && meters >= 0 && (totalMeters + meters).isFinite
+        if valid {
+            validDistances += 1
+            totalMeters += meters
+        } else {
+            invalidDistances += 1
+        }
+        let row = Row(date: key, distanceMeters: previous + (valid ? meters : 0))
+        if let index = indices[key] {
+            days[index] = row
+        } else {
+            indices[key] = days.count
+            days.append(row)
+        }
+        if valid && row.distanceMeters > (longestDay?.distanceMeters ?? -1) { longestDay = row }
     }
 
-    public mutating func addVisit(name: String?) {
+    public mutating func addVisit(name: String?, isWaypoint: Bool = false) {
+        guard !isWaypoint else { return }
         visitCount += 1
-        if let name, !name.isEmpty { counts[name, default: 0] += 1 }
+        guard let label = name?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " "),
+              !label.isEmpty else { return }
+        counts[label, default: 0] += 1
     }
 
     public mutating func addActivity(name: String, meters: Double) {
@@ -61,7 +83,6 @@ public struct StatsRollup: Sendable {
 
     /// Strecke pro Monat für die letzten `count` Monate (auch leere Monate).
     public func months(count: Int = 12, until end: Date = .now) -> [MonthValue] {
-        let calendar = Calendar.current
         guard let current = calendar.dateInterval(of: .month, for: end)?.start else { return [] }
         var totals: [Date: Double] = [:]
         for day in days {
@@ -82,7 +103,6 @@ public struct StatsRollup: Sendable {
 
     /// Durchschnittliche Strecke je Wochentag (nur Tage mit Daten).
     public var weekdays: [WeekdayValue] {
-        let calendar = Calendar.current
         var sums: [Int: (meters: Double, count: Int)] = [:]
         for day in days {
             let weekday = calendar.component(.weekday, from: day.date)
@@ -103,7 +123,6 @@ public struct StatsRollup: Sendable {
 
     /// Längste Serie aufeinanderfolgender Tage mit Daten, und die aktuelle Serie.
     public var streaks: (longest: Int, current: Int) {
-        let calendar = Calendar.current
         let dates = Set(days.map { calendar.startOfDay(for: $0.date) }).sorted()
         var longest = 0, run = 0
         var previous: Date?
@@ -149,7 +168,6 @@ public struct StatsRollup: Sendable {
     /// Aufsummierte Strecke über das Jahr, in Wochenschritten, für den Vergleich mit dem Vorjahr.
     /// Das laufende Jahr endet am heutigen Tag.
     public func cumulative(year: Int, now: Date = .now) -> [CumulativeValue] {
-        let calendar = Calendar.current
         var perDay: [Int: Double] = [:]
         for day in days where calendar.component(.year, from: day.date) == year {
             perDay[calendar.ordinality(of: .day, in: .year, for: day.date) ?? 1, default: 0] += day.distanceMeters
@@ -171,7 +189,6 @@ public struct StatsRollup: Sendable {
 
     /// Strecke eines Jahres bis zum gleichen Kalendertag wie heute.
     public func total(year: Int, untilDayOfYear limit: Int) -> Double {
-        let calendar = Calendar.current
         return days
             .filter { calendar.component(.year, from: $0.date) == year && (calendar.ordinality(of: .day, in: .year, for: $0.date) ?? 0) <= limit }
             .reduce(0) { $0 + $1.distanceMeters }

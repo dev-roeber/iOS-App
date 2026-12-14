@@ -104,14 +104,6 @@ final class AssistantModel {
 
     @concurrent
     private static func sum(container: ModelContainer, range: Range<Date>) async throws -> Double? {
-        let start = range.lowerBound, end = range.upperBound
-        let context = ModelContext(container)
-        let descriptor = FetchDescriptor<Day>(predicate: #Predicate { $0.date >= start && $0.date < end })
-        let rows = try context.fetch(descriptor)
-        var total: Double?
-        for row in rows where row.distanceMeters.isFinite && row.distanceMeters >= 0 {
-            total = (total ?? 0) + row.distanceMeters
-        }
-        return total
+        try StatsRollup.history(ModelContext(container), range: range, visits: false).measuredMeters
     }
 }

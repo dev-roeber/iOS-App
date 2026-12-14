@@ -105,18 +105,29 @@ nonisolated enum LocalReader {
                                               sortBy: [SortDescriptor(\Day.date, order: .reverse)])
         var lines: [String] = []
         var longest: (Double, Date)?
-        var total = 0.0
-        var count = 0
-        var frequencies: [String: Int] = [:]
-        var visits = 0
+        if let range = query.interval, query.operation == .distance || (query.operation == .days && query.place == nil) {
+            let result = try StatsRollup.history(context, range: range, visits: query.operation == .days)
+            guard !result.days.isEmpty else { return scope + "\n" + String(localized: "In diesem Zeitraum gibt es keine Daten.") }
+            let distance = result.measuredMeters.map { Formatting.distance($0) } ?? "—"
+            lines = [scope, (de ? "Erfasste Tage: " : "Recorded days: ") + String(result.days.count) + " · " + distance]
+            if result.invalidDistances > 0 { lines.append(de ? "Streckenangaben unvollständig." : "Incomplete distance data.") }
+            if query.operation == .days {
+                lines.append((de ? "Aufenthalte: " : "Visits: ") + String(result.visitCount))
+                let top = result.topPlaces()
+                if top.isEmpty {
+                    lines.append(de ? "Keine Ortsnamen gespeichert." : "No saved place names.")
+                } else {
+                    lines.append(de ? "Häufigste Bezeichnungen (Besuche)" : "Top labels (visits)")
+                    lines += top.map { String($0.name.prefix(80)) + " (" + String($0.count) + ")" }
+                }
+            }
+            return lines.joined(separator: "\n")
+        }
         try context.enumerate(descriptor, batchSize: 64) { day in
             try Task.checkCancellation()
             let date = day.date.formatted(date: .abbreviated, time: .omitted)
             switch query.operation {
-            case .distance:
-                guard day.distanceMeters.isFinite, day.distanceMeters >= 0 else { return }
-                count += 1
-                total += day.distanceMeters
+            case .distance: return
             case .longest:
                 for track in day.tracks ?? [] where track.isGoogleActivity || track.source != .googleTimeline {
                     if query.cycling && !["cycling","on_bicycle"].contains(track.activityType?.lowercased() ?? "") { continue }
@@ -126,15 +137,6 @@ nonisolated enum LocalReader {
             case .weather:
                 guard lines.count < 10, let high = day.temperatureMax, high.isFinite else { return }
                 lines.append(date + " · " + (de ? "Höchstwert " : "High ") + Formatting.temperature(high))
-            case .days where query.place == nil:
-                count += 1
-                if day.distanceMeters.isFinite && day.distanceMeters >= 0 { total += day.distanceMeters }
-                for visit in day.visits ?? [] where !visit.isWaypoint {
-                    visits += 1
-                    guard let name = visit.name?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " "),
-                          !name.isEmpty else { continue }
-                    frequencies[String(name.prefix(80)), default: 0] += 1
-                }
             case .visits, .days:
                 guard lines.count < 10 else { return }
                 var names = Set((day.visits ?? []).filter { !$0.isWaypoint }.compactMap { $0.name })
@@ -145,20 +147,6 @@ nonisolated enum LocalReader {
                 let labels = names.sorted().prefix(4).map { String($0.prefix(80)).replacingOccurrences(of: "\n", with: " ") }
                 lines.append(([date] + labels).joined(separator: " · "))
             }
-        }
-        if query.operation == .days && count > 0 {
-            lines = [String(count) + (de ? " erfasste Tage · " : " recorded days · ") + Formatting.distance(total),
-                     String(visits) + (de ? " Aufenthalte" : " visits")]
-            let top = frequencies.sorted { a, b in a.value == b.value ? a.key < b.key : a.value > b.value }
-            if top.isEmpty {
-                lines.append(de ? "Keine Ortsnamen gespeichert." : "No saved place names.")
-            } else {
-                lines.append(de ? "Häufigste Bezeichnungen (Besuche)" : "Top labels (visits)")
-                lines += top.prefix(5).map { $0.key + " (" + String($0.value) + ")" }
-            }
-        }
-        if query.operation == .distance && count > 0 {
-            lines = [Formatting.distance(total) + " · " + (de ? "Tage mit Daten: " : "Days with data: ") + String(count)]
         }
         if let longest {
             let label = query.cycling ? (de ? "Längste Radtour" : "Longest bike ride") : (de ? "Längster Weg" : "Longest trip")

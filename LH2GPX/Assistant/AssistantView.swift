@@ -1,3 +1,4 @@
+import LH2GPXCore
 import SwiftUI
 import SwiftData
 
@@ -209,7 +210,7 @@ private struct HistoryMapResult: View {
         let visible = paged ? (month.flatMap { grouped[$0] } ?? []) : days
         let tracks = visible.flatMap(\.displayTracks)
         let visits = visible.flatMap { $0.visits ?? [] }
-        let meters = days.reduce(0.0) { $0 + ($1.distanceMeters.isFinite ? max(0, $1.distanceMeters) : 0) }
+        let totals = days.reduce(into: StatsRollup()) { $0.addDay(date: $1.date, meters: $1.distanceMeters) }
         List {
             Section {
                 Text(interval.lowerBound.formatted(date: .abbreviated, time: .omitted) + " – " +
@@ -217,8 +218,8 @@ private struct HistoryMapResult: View {
                 if days.isEmpty {
                     Text(de ? "Keine gespeicherten Tage." : "No recorded days.")
                 } else {
-                    LabeledContent(de ? "Gesamtstrecke" : "Total distance", value: Formatting.distance(meters))
-                    LabeledContent(de ? "Erfasste Tage" : "Recorded days", value: String(days.count))
+                    LabeledContent(de ? "Gesamtstrecke" : "Total distance", value: totals.measuredMeters.map { Formatting.distance($0) } ?? "—")
+                    LabeledContent(de ? "Erfasste Tage" : "Recorded days", value: String(totals.days.count))
                 }
             }
             if !days.isEmpty {
