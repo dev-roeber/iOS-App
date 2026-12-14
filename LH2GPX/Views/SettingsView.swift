@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.spotlightKey) private var spotlightEnabled = true
     @State private var isTitling = false
     @AppStorage(AppSettings.autoPauseKey) private var autoPause = true
+    @AppStorage(AppSettings.photosKey) private var showPhotos = true
     @State private var titledCount = 0
     @State private var titleTask: Task<Void, Never>?
     @Environment(\.colorScheme) private var colorScheme
@@ -157,7 +158,7 @@ struct SettingsView: View {
                             titleTask = Task {
                                 titledCount = 0
                                 isTitling = true
-                                await TitleService.titleRecentDays(in: context) { titledCount = $0 }
+                                _ = await TitleService.titleRecentDays(in: context) { titledCount = $0 }
                                 isTitling = false
                                 await SpotlightService.reindexRecent()
                             }
@@ -189,10 +190,11 @@ struct SettingsView: View {
                                 if spotlightEnabled { await SpotlightService.reindexRecent() } else { await SpotlightService.removeAll() }
                             }
                         }
+                    Toggle("Fotos in Tagen zeigen", isOn: $showPhotos)
                 } header: {
-                    Text("Suche")
+                    Text("Suche und Fotos")
                 } footer: {
-                    Text("Tage und Orte erscheinen in der Spotlight-Suche und können per Siri abgerufen werden.")
+                    Text("Tage und Orte erscheinen in der Spotlight-Suche und können per Siri abgerufen werden. Fotos werden nur aus deiner Mediathek gelesen, nicht kopiert.")
                 }
 
                 Section {

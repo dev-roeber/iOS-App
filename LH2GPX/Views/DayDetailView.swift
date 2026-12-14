@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftData
 import SwiftUI
 
@@ -8,12 +9,13 @@ struct DayDetailView: View {
     @State private var weather: DayWeatherDetail?
     @State private var weatherInsight: String?
     @State private var isTitling = false
+    @State private var photos: [PhotoService.Photo] = []
     @State private var mapExpanded = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.m) {
-                DayMap(tracks: day.displayTracks, visits: day.visits ?? [])
+                DayMap(tracks: day.displayTracks, visits: day.visits ?? [], photos: photos.compactMap(\.coordinate))
                     .frame(height: mapExpanded ? 520 : 300)
                     .clipShape(.rect(cornerRadius: Theme.Radius.card))
                     .overlay(alignment: .topTrailing) {
@@ -34,6 +36,7 @@ struct DayDetailView: View {
                 if let weather {
                     DayWeatherCard(detail: weather, insight: weatherInsight)
                 }
+                DayPhotosCard(photos: photos) { photos = PhotoService.photos(for: day) }
                 DayProfileCard(tracks: day.displayTracks.filter { !$0.isGoogleActivity })
                 DayTimelineCard(day: day)
             }
@@ -54,6 +57,7 @@ struct DayDetailView: View {
             }
         }
         .task {
+            photos = PhotoService.photos(for: day)
             await DayWeatherService.loadIfNeeded(for: day)
             weather = await WeatherDetailService.detail(for: day)
             await PlaceNameService.fillNames(for: day, in: context)
@@ -140,9 +144,10 @@ struct DayDetailView: View {
 struct DayMap: View {
     let tracks: [Track]
     let visits: [Visit]
+    var photos: [CLLocationCoordinate2D] = []
 
     var body: some View {
-        TerrainMapView(tracks: tracks, visits: visits, bottomPadding: 40)
+        TerrainMapView(tracks: tracks, visits: visits, bottomPadding: 40, photoLocations: photos)
     }
 }
 

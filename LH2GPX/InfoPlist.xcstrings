@@ -34,6 +34,23 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LH2GPX zeigt Fotos, die du an einem Tag aufgenommen hast, im Tag und auf der Karte. Die Fotos bleiben in deiner Mediathek."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LH2GPX shows photos you took on a day in that day and on the map. The photos stay in your library."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

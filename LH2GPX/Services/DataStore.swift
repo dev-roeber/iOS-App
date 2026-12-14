@@ -54,6 +54,7 @@ nonisolated enum AppSettings {
     static let weatherInsightKey = "weatherInsight"
     static let spotlightKey = "spotlightIndex"
     static let autoPauseKey = "autoPause"
+    static let photosKey = "showPhotos"
     static let onboardingDoneKey = "onboardingDone"
 
     static var autoPauseEnabled: Bool {

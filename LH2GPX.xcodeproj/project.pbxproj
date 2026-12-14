@@ -222,6 +222,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "LH2GPX nutzt deinen Standort, um eine von dir gestartete Aufnahme auch im Hintergrund fortzusetzen.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "LH2GPX zeigt deinen Standort auf der Karte und zeichnet Wege auf, die du selbst startest.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "LH2GPX zeigt Fotos, die du an einem Tag aufgenommen hast, im Tag und auf der Karte. Die Fotos bleiben in deiner Mediathek.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -259,6 +260,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "LH2GPX nutzt deinen Standort, um eine von dir gestartete Aufnahme auch im Hintergrund fortzusetzen.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "LH2GPX zeigt deinen Standort auf der Karte und zeichnet Wege auf, die du selbst startest.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "LH2GPX zeigt Fotos, die du an einem Tag aufgenommen hast, im Tag und auf der Karte. Die Fotos bleiben in deiner Mediathek.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

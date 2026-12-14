@@ -17,6 +17,8 @@ struct TerrainMapView: UIViewRepresentable {
     var heatmap = false
     /// Meldet den sichtbaren Ausschnitt (z. B. für Offline-Gebiete).
     var onRegionChange: ((MKMapRect) -> Void)?
+    /// Aufnahmeorte von Fotos des Tages.
+    var photoLocations: [CLLocationCoordinate2D] = []
 
     @AppStorage(AppSettings.contoursKey) private var showContours = true
     @AppStorage(AppSettings.mapStyleKey) private var mapStyle = MapStyle.terrain.rawValue
@@ -39,6 +41,7 @@ struct TerrainMapView: UIViewRepresentable {
         coordinator.updateStyle(on: map, style: MapStyle(rawValue: mapStyle) ?? .terrain)
         coordinator.updateContours(on: map, enabled: showContours && !heatmap, isDark: colorScheme == .dark)
         coordinator.updateContent(on: map, tracks: tracks, visits: visits)
+        coordinator.updatePhotos(on: map, locations: photoLocations)
         coordinator.updateLive(on: map, points: livePoints)
         if map.showsUserLocation != showsUserLocation {
             map.showsUserLocation = showsUserLocation
@@ -109,13 +112,26 @@ struct TerrainMapView: UIViewRepresentable {
             }
         }
 
+        private var photoCount = -1
+
+        func updatePhotos(on map: MKMapView, locations: [CLLocationCoordinate2D]) {
+            guard locations.count != photoCount else { return }
+            photoCount = locations.count
+            map.removeAnnotations(map.annotations.filter { $0 is PhotoAnnotation })
+            for location in locations {
+                let annotation = PhotoAnnotation()
+                annotation.coordinate = location
+                map.addAnnotation(annotation)
+            }
+        }
+
         func updateContent(on map: MKMapView, tracks: [Track], visits: [Visit]) {
             let key = tracks.map(\.persistentModelID) + visits.map(\.persistentModelID)
             guard key != contentKey else { return }
             contentKey = key
 
             map.removeOverlays(map.overlays.filter { ($0 as? TrackPolyline)?.isLive == false })
-            map.removeAnnotations(map.annotations.filter { $0 is MKPointAnnotation })
+            map.removeAnnotations(map.annotations.filter { $0 is MKPointAnnotation && !($0 is PhotoAnnotation) })
 
             // Viele Punkte vereinfachen, damit die Karte flüssig bleibt.
             let totalPoints = tracks.reduce(0) { $0 + $1.pointCount }
@@ -183,6 +199,13 @@ struct TerrainMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+            if annotation is PhotoAnnotation {
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: Self.visitID, for: annotation) as? MKMarkerAnnotationView
+                view?.markerTintColor = UIColor(named: "Weather")
+                view?.glyphImage = UIImage(systemName: "camera.fill")
+                view?.displayPriority = .defaultLow
+                return view
+            }
             guard annotation is MKPointAnnotation,
                   let view = mapView.dequeueReusableAnnotationView(withIdentifier: Self.visitID, for: annotation) as? MKMarkerAnnotationView
             else { return nil }
@@ -193,6 +216,9 @@ struct TerrainMapView: UIViewRepresentable {
         }
     }
 }
+
+/// Aufnahmeort eines Fotos.
+nonisolated final class PhotoAnnotation: MKPointAnnotation {}
 
 /// Wegpunkt aus einer Aufnahme (eigenes Symbol).
 nonisolated final class WaypointAnnotation: MKPointAnnotation {}
