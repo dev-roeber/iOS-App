@@ -251,12 +251,12 @@ struct HistoryMapResult: View {
         let month = selectedMonth.flatMap { grouped[$0] == nil ? nil : $0 } ?? months.first
         let visible = paged ? (month.flatMap { grouped[$0] } ?? []) : days
         let tracks = visible.flatMap { filter.tracks(for: $0) }
-        let visits: [Visit] = filter.cycling ? [] : visible.flatMap { $0.visits ?? [] }
+        let visits: [Visit] = filter.activity != nil ? [] : visible.flatMap { $0.visits ?? [] }
         let totals = days.reduce(into: StatsRollup()) { $0.addDay(date: $1.date, meters: filter.meters($1)) }
         List {
             Section {
                 Text(filter.caption)
-                if filter.cycling {
+                if filter.activity != nil {
                     Text(de ? "Gestrichelt zeigt Start und Ziel. Tagesdetails zeigen den gesamten Tag." : "Dashes connect start and end. Day details include all activities.")
                         .font(.caption)
                 }

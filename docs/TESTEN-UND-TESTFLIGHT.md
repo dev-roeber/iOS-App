@@ -78,3 +78,6 @@ Auf einem isolierten Testdatensatz prüfen. Externe Testanfragen können Kosten 
 | Anbieter/Endpoint/Key wechseln | Keine Übernahme fremder Modellgrenzen; erneuter Modellabruf |
 | Streaming-Test / Modellliste / Planfehler / lokaler Chat | Getrennte HTTP- und Chat-Zähler; Live-Phase und Laufzeit; unbekannte Tokens als — |
 | Diagnose löschen während eines Aufrufs | Gelöschter Verlauf wird nicht durch alte Messung wiederhergestellt |
+
+### Paket 1 – Kontextregressionen
+USA → Italien → unbekannte Kombination → Jahr; Zugfahrten November → nur Wochenenden → nur Busfahrten → Oktober → Karte. Rückfrage statt stiller Filterverlust bei nicht unterstützter Kombination. Neue Hauptfrage ohne versteckte Filter. DE/EN prüfen.

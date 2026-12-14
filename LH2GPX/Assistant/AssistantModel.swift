@@ -18,12 +18,20 @@ final class AssistantModel {
 
     private(set) var messages: [Message] = []
     private(set) var isResponding = false
-    private var lastWasDistance = false
-    var lastDistanceAnswer: Bool { lastWasDistance }
-    private var lastInterval: HistoryFilter?
-    private var destination: DestinationContext?
-    private var travel: TravelPlan?
+    private var context: ConversationContext = .empty
+    var lastDistanceAnswer: Bool { context.wasDistance }
     private var knowledge: TravelKnowledge?
+    private struct Turn {
+        let userID: UUID
+        let question: String
+        let typed: Bool
+        let freeText: Bool
+        let previous: ConversationContext
+    }
+    private var lastTurn: Turn?
+    var canRegenerate: Bool {
+        lastTurn != nil && !isResponding && pending == nil && activeTask == nil
+    }
     private var generation = UUID()
     private var activeTask: Task<Void, Never>?
     private var streamingID: UUID?
@@ -36,6 +44,18 @@ final class AssistantModel {
             await send(text, typed: typed, freeText: freeText)
             if token == generation { activeTask = nil }
         }
+    }
+
+    /// Recompute only the last turn from its original local scope and current
+    /// settings. A one-time external grant is never reused automatically.
+    func regenerate() {
+        guard canRegenerate, let turn = lastTurn,
+              let index = messages.firstIndex(where:{ $0.id == turn.userID }) else { return }
+        context = turn.previous
+        knowledge = nil // reload data; do not reuse an old result snapshot
+        messages.removeSubrange(index...)
+        lastTurn = nil
+        start(turn.question,typed:turn.typed,freeText:turn.freeText)
     }
 
     func stop() {
@@ -73,7 +93,9 @@ final class AssistantModel {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard pending == nil, !question.isEmpty, !isResponding else { return }
         let token = generation
-        messages.append(Message(role: .user, text: question))
+        let user = Message(role:.user,text:question)
+        lastTurn = Turn(userID:user.id,question:question,typed:typed,freeText:freeText,previous:context)
+        messages.append(user)
         isResponding = true
         let trace = ProviderAccess.beginChat()
         var route = "local"
@@ -86,11 +108,8 @@ final class AssistantModel {
         }
         do {
             if freeText {
-                destination = nil
-                travel = nil
+                context = .empty
                 knowledge = nil
-                lastInterval = nil
-                lastWasDistance = false
                 let spec: ProviderRequest
                 do { spec = try ProviderAccess.request(question, mode:.text) }
                 catch {
@@ -120,56 +139,52 @@ final class AssistantModel {
                 }
                 guard token == generation else { return }
                 let range = HistoryFilter(interval:span.start..<span.end)
-                lastWasDistance = true
-                lastInterval = range
+                context = .period(range,distance:true)
+                knowledge = nil
                 let caption = de ? "Gesamte Tagesstrecke am Besuchstag, einschließlich Wegen außerhalb des Gebiets." : "Full distance on the visit date, including travel outside the area."
                 outcome = "OK"
                 messages.append(Message(role:.assistant,text:range.caption + " · " + Formatting.distance(day.distanceMeters) + "\n" + caption,interval:range,route:"local"))
                 return
             }
-            if let next = DestinationContext.parse(question, previous: destination),
-               let result = try await RecordedEvidence.read(question, container: DataStore.shared, destination: next) {
-                guard token == generation, !Task.isCancelled else { return }
-                destination = next
-                travel = nil
-                knowledge = nil
-                lastInterval = nil
-                lastWasDistance = false
-                outcome = "OK"
-                messages.append(Message(role: .assistant, text: result.text + "\n\n" + String(localized: "Quelle: lokal gespeicherter Verlauf"), evidence: result,route:"local"))
-                return
-            }
-            destination = nil
-            if LocalQuery.accepts(question), let plan = TravelPlan.parse(question, previous:travel) {
-                let de = Locale.current.language.languageCode == .german
-                if plan.output == .clarify {
-                    let prompt = travel == nil
-                        ? (de ? "Welche Länder und welchen Zeitraum meinst du? Zum Beispiel „Welche Länder habe ich seit 2015 besucht?“" : "Which countries and dates? Try “Which countries have I visited since 2015?”")
-                        : (de ? "Welchen Filter meinst du? Zum Beispiel „Davon nur Flugreisen“, „Nur Dänemark“ oder „Seit 2018“." : "Which filter? Try “Only flights”, “Only Denmark” or “Since 2018”.")
-                    outcome = "Clarification"
-                    messages.append(Message(role:.assistant,text:prompt,route:"local"))
+            let plan = AssistantQueryPlan.parse(question,context:context)
+            switch plan {
+            case .destination(let next):
+                if let result = try await RecordedEvidence.read(question,container:DataStore.shared,destination:next) {
+                    guard token == generation, !Task.isCancelled else { return }
+                    context = .destination(next)
+                    knowledge = nil
+                    outcome = "OK"
+                    messages.append(Message(role:.assistant,text:result.text + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf"),evidence:result,route:"local"))
                     return
                 }
+            case .travel(let trip):
                 let index: TravelKnowledge
-                if !plan.fresh, let knowledge { index = knowledge }
+                if !trip.fresh, let knowledge { index = knowledge }
                 else { index = try await TravelKnowledge.load(DataStore.shared) }
-                guard token == generation else { return }
-                let result = try await index.evaluate(plan)
                 guard token == generation, !Task.isCancelled else { return }
-                travel = plan
+                let result = try await index.evaluate(trip)
+                guard token == generation, !Task.isCancelled else { return }
+                context = .travel(trip)
                 knowledge = index
-                lastInterval = nil
-                lastWasDistance = false
                 outcome = "OK"
                 messages.append(Message(role:.assistant,text:result.text,evidence:result,route:"local"))
                 return
+            case .clarify:
+                outcome = "Clarification"
+                messages.append(Message(role:.assistant,text:Self.clarification(for:context),route:"local"))
+                return
+            case .unresolved:
+                // A fresh question must not inherit hidden constraints.
+                context = .empty
+                knowledge = nil
+            case .filter, .query: break
             }
-            travel = nil
-            knowledge = nil
-            let result = try await Self.resolve(question, followUp: lastWasDistance, previous: lastInterval, typed: typed)
+            let result = try await Self.resolve(question, plan:plan, typed:typed)
             guard token == generation, !Task.isCancelled else { return }
-            lastWasDistance = result.distance
-            lastInterval = result.interval
+            if result.outcome != "Clarification" {
+                context = result.context
+                knowledge = nil
+            }
             route = result.route
             actualProvider = route == "apple" ? AIProvider.apple.rawValue : "On-device"
             outcome = result.outcome
@@ -191,8 +206,6 @@ final class AssistantModel {
             } else { pending = item }
         } catch {
             guard token == generation, !Task.isCancelled else { return }
-            lastWasDistance = false
-            lastInterval = nil
             outcome = "Error"
             messages.append(Message(role: .error, text: String(localized: "Das hat nicht geklappt. Versuche es gleich noch einmal.")))
         }
@@ -254,14 +267,13 @@ final class AssistantModel {
             UserDefaults.standard.set(usage, forKey: ProviderAccess.usageKey)
             let body = try await LocalReader.read(query, container: DataStore.shared)
             guard token == generation, current(item), !Task.isCancelled else { return }
-            lastWasDistance = query.operation == .distance
-            lastInterval = nil
-            if query.place == nil && (lastWasDistance || query.operation == .days) {
-                lastInterval = query.interval.map { HistoryFilter(interval: $0) }
-            }
-            let origin = item.spec.provider.rawValue + " · " + item.spec.model
-            outcome = "OK"
-            messages.append(Message(role:.assistant, text:body + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf") + "\n" + origin, interval:lastInterval,route:route))
+            let result = Resolution(text:body + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf") + "\n" + item.spec.provider.rawValue + " · " + item.spec.model,
+                                    distance:query.operation == .distance,
+                                    interval:Self.mapFilter(query),route:route,outcome:"OK")
+            context = result.context
+            knowledge = nil
+            outcome = result.outcome
+            messages.append(Message(role:.assistant,text:result.text,interval:result.interval,route:route))
         } catch {
             guard token == generation, current(item), !Task.isCancelled else { return }
             route = "fallback"
@@ -271,12 +283,11 @@ final class AssistantModel {
 
     private func fallback(_ question: String, _ token: UUID, reason: String? = nil) async -> String {
         guard generation == token, !Task.isCancelled else { return "Cancelled" }
-        let result = try? await Self.resolve(question, followUp:lastWasDistance, previous:lastInterval)
+        let result = try? await Self.resolve(question,plan:AssistantQueryPlan.parse(question,context:context))
         guard generation == token, !Task.isCancelled else { return "Cancelled" }
-        lastInterval = result?.interval
-        lastWasDistance = result?.distance ?? false
+        if let result, result.outcome != "Clarification" { context = result.context; knowledge = nil }
         let info = (reason ?? String(localized:"Externe Anfrage nicht nutzbar.")) + "\n" + String(localized:"Lokale Auswertung:")
-        messages.append(Message(role:.assistant, text:info + "\n" + (result?.text ?? "–"), interval:lastInterval, evidence:result?.evidence,route:"fallback"))
+        messages.append(Message(role:.assistant, text:info + "\n" + (result?.text ?? "–"), interval:result?.interval, evidence:result?.evidence,route:"fallback"))
         return result?.outcome ?? "Error"
     }
 
@@ -284,69 +295,106 @@ final class AssistantModel {
         stop()
         pending = nil
         chatGrant = nil
-        destination = nil
-        travel = nil
+        context = .empty
         knowledge = nil
         generation = UUID()
-        lastInterval = nil
+        lastTurn = nil
         messages = []
-        lastWasDistance = false
         isResponding = false
     }
 
     static func answer(_ question: String) async throws -> String {
-        let result = try await resolve(question, followUp: false)
+        let result = try await resolve(question, plan:AssistantQueryPlan.parse(question,context:.empty))
         return result.text
     }
 
-    private static func resolve(_ question: String, followUp: Bool, previous: HistoryFilter? = nil, typed: Bool = false) async throws -> (text: String, distance: Bool, interval: HistoryFilter?, evidence: RecordedEvidence?, route: String, outcome: String) {
-        let clarification = String(localized: "Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.")
-        guard LocalQuery.accepts(question) else { return (clarification, false, nil, nil, "local", "Clarification") }
+    private struct Resolution {
+        let text: String
+        var distance = false
+        var interval: HistoryFilter? = nil
+        var evidence: RecordedEvidence? = nil
+        var route = "local"
+        var outcome = "OK"
+        var context: ConversationContext {
+            interval.map { .period($0,distance:distance) } ?? .empty
+        }
+    }
+
+    private static func clarification(for context: ConversationContext) -> String {
+        let de = Locale.current.language.languageCode == .german
+        switch context {
+        case .destination:
+            return de ? "Meinst du ein anderes Land oder einen Zeitraum? Zum Beispiel: „Und in Italien?“ oder „Nur 2019?“. Den bisherigen Filter behalte ich." :
+                        "Do you mean another country or a date range? Try “And in Italy?” or “Only 2019?”. The current filter is retained."
+        case .travel:
+            return de ? "Welchen Reisefilter meinst du? Zum Beispiel „Davon nur Flugreisen“, „Nur Dänemark“ oder „Seit 2018“." :
+                        "Which travel filter? Try “Only flights”, “Only Denmark” or “Since 2018”."
+        case .period:
+            return de ? "Welche Änderung am Zeitraum oder Verkehrsmittel meinst du? Der bisherige Filter bleibt erhalten." :
+                        "Which date or activity filter should change? The current filter is retained."
+        case .empty:
+            return String(localized:"Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.")
+        }
+    }
+
+    private static func mapFilter(_ query: LocalQuery) -> HistoryFilter? {
+        guard query.place == nil, !query.cycling, query.operation == .days || query.operation == .distance else { return nil }
+        return query.interval.map { HistoryFilter(interval:$0) }
+    }
+
+    private static func resolve(_ question: String, plan: AssistantQueryPlan, typed: Bool = false) async throws -> Resolution {
+        let clarification = Resolution(text:Self.clarification(for:.empty),outcome:"Clarification")
+        guard LocalQuery.accepts(question) else { return clarification }
+        let source = "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf")
+        switch plan {
+        case .clarify: return clarification
+        case .filter(let filter):
+            let body = try await filter.summary(in:DataStore.shared)
+            let q = LocalQuery.normalized(question)
+            let map = ["und wo","wo war ich da","and where","zeige das auf der karte","show on map"].contains(q)
+            return Resolution(text:body + source,distance:!map,interval:filter)
+        case .query(let query):
+            let body = try await LocalReader.read(query,container:DataStore.shared)
+            return Resolution(text:body + source,distance:query.operation == .distance,interval:mapFilter(query))
+        case .destination(let destination):
+            if let evidence = try await RecordedEvidence.read(question,container:DataStore.shared,destination:destination) {
+                return Resolution(text:evidence.text + source,evidence:evidence)
+            }
+        case .travel(let trip):
+            let index = try await TravelKnowledge.load(DataStore.shared)
+            let evidence = try await index.evaluate(trip)
+            return Resolution(text:evidence.text,evidence:evidence)
+        case .unresolved: break
+        }
         if let kind = MapQuestion.parse(question), kind != .busiestDay {
             let evidence = try await RecordedEvidence.frequent(kind,container:DataStore.shared)
-            return (evidence.text,false,nil,evidence,"local","OK")
+            return Resolution(text:evidence.text,evidence:evidence)
         }
-        if let result = try await RecordedEvidence.read(question, container: DataStore.shared) {
-            return (result.text + "\n\n" + String(localized: "Quelle: lokal gespeicherter Verlauf"), false, nil, result,"local","OK")
+        if let evidence = try await RecordedEvidence.read(question,container:DataStore.shared) {
+            return Resolution(text:evidence.text + source,evidence:evidence)
         }
-        let body: String
-        var distance = false
+        if let request = VisitIndex.Request.parse(question) {
+            return Resolution(text:try await HistoryAnswer.visits(request,container:DataStore.shared) + source)
+        }
+        if let range = DistanceQuestion.range(question) {
+            return Resolution(text:try await distanceAnswer(range) + source,distance:true,interval:HistoryFilter(interval:range))
+        }
+        if let query = HistoryQuestion.parse(question) {
+            return Resolution(text:try await HistoryAnswer.read(query,container:DataStore.shared) + source)
+        }
+        let query: LocalQuery
         var route = "local"
-        var interval: HistoryFilter?
-        if let filter = HistoryFilter.parse(question, previous: previous) {
-            interval = filter
-            body = try await filter.summary(in: DataStore.shared)
-        } else if let request = VisitIndex.Request.parse(question) {
-            body = try await HistoryAnswer.visits(request, container: DataStore.shared)
-        } else if let range = DistanceQuestion.range(question, followUp: followUp) {
-            interval = HistoryFilter(interval: range)
-            body = try await distanceAnswer(range)
-            distance = true
-        } else if let query = HistoryQuestion.parse(question) {
-            body = try await HistoryAnswer.read(query, container: DataStore.shared)
-        } else {
-            let query: LocalQuery
-            if let previous, let next = LocalQuery.continuation(question, interval: previous.interval, wasDistance: followUp) {
-                query = next
-            } else if let direct = LocalQuery.direct(question) {
-                query = direct
-            } else if typed && ProviderAccess.enabled && ProviderAccess.provider != .apple {
-                throw NeedsConsent()
-            } else if ProviderAccess.enabled, DaySummaryService.status == .available {
-                route = "apple"
-                guard let planned = try await LocalIntelligence.plan(question) else {
-                    return (clarification,false,nil,nil,route,"Clarification")
-                }
-                query = planned
-            } else { return (clarification, false, nil, nil, "local", "Clarification") }
-            if query.place == nil && (query.operation == .days || query.operation == .distance) {
-                interval = query.interval.map { HistoryFilter(interval: $0) }
+        if let direct = LocalQuery.direct(question) { query = direct }
+        else if typed && ProviderAccess.enabled && ProviderAccess.provider != .apple { throw NeedsConsent() }
+        else if ProviderAccess.enabled, DaySummaryService.status == .available {
+            route = "apple"
+            guard let planned = try await LocalIntelligence.plan(question) else {
+                return Resolution(text:clarification.text,route:route,outcome:"Clarification")
             }
-            body = try await LocalReader.read(query, container: DataStore.shared)
-            distance = query.operation == .distance
-        }
-        let source = String(localized: "Quelle: lokal gespeicherter Verlauf")
-        return (body + "\n\n" + source, distance, interval, nil, route, "OK")
+            query = planned
+        } else { return clarification }
+        return Resolution(text:try await LocalReader.read(query,container:DataStore.shared) + source,
+                          distance:query.operation == .distance,interval:mapFilter(query),route:route)
     }
 
     private static func distanceAnswer(_ range: Range<Date>) async throws -> String {

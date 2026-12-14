@@ -78,3 +78,45 @@ import LH2GPXCore
     #expect(!bike.matches(activity: nil))
     #expect(HistoryFilter.parse("Nur Fahrradfahrten", previous: nil) == nil)
 }
+
+@Test func unifiedConversationAndActivityScopes() throws {
+    var cal = Calendar(identifier:.gregorian)
+    cal.timeZone = try #require(TimeZone(identifier:"Europe/Berlin"))
+    let now = try DistanceQuestion.dateStyle(in:cal.timeZone).parse("2026-12-14")
+    func plan(_ question:String,_ context:ConversationContext) -> AssistantQueryPlan {
+        AssistantQueryPlan.parse(question,context:context,now:now,calendar:cal)
+    }
+    guard case .destination(let usa) = plan("Wann war ich in den USA?",.empty),
+          case .destination(let italy) = plan("Und in Italien?",.destination(usa)) else {
+        Issue.record("Expected explicit country continuation"); return
+    }
+    #expect(italy.destination.code == "IT")
+    guard case .clarify = plan("Und nur mit dem Zug?",.destination(italy)) else {
+        Issue.record("Unsupported country/activity combination must not broaden"); return
+    }
+    guard case .filter(let train) = plan("Zeige Zugfahrten im November",.destination(italy)),
+          case .filter(let weekends) = plan("Nur Wochenenden",.period(train,distance:true)),
+          case .filter(let bus) = plan("Davon nur Busfahrten",.period(weekends,distance:true)) else {
+        Issue.record("Expected period/activity chain"); return
+    }
+    #expect(train.activity == .train)
+    #expect(bus.activity == .bus)
+    #expect(bus.weekends)
+    #expect(bus.interval == train.interval)
+    #expect(bus.matches(activity:"IN_BUS"))
+    #expect(!bus.matches(activity:"IN_TRAIN"))
+    guard case .filter(let prior) = plan("Und im Oktober?",.period(bus,distance:true)) else {
+        Issue.record("Expected date change retaining filters"); return
+    }
+    #expect(prior.activity == .bus && prior.weekends)
+    #expect(prior.interval.upperBound == bus.interval.lowerBound)
+    guard case .clarify = plan("Und das Wetter?",.period(prior,distance:true)),
+          case .clarify = plan("Und in Italien?",.empty),
+          case .unresolved = plan("Wie weit war ich gestern unterwegs?",.period(prior,distance:true)) else {
+        Issue.record("Context must not broaden or leak into a fresh question"); return
+    }
+    guard case .filter(let english) = plan("Show weekend bike rides in November",.empty) else {
+        Issue.record("Expected English activity filter"); return
+    }
+    #expect(english.activity == .bicycle && english.weekends)
+}

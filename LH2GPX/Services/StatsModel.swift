@@ -129,15 +129,15 @@ nonisolated extension StatsRollup {
 
 nonisolated extension HistoryFilter {
     func tracks(for day: Day) -> [Track] {
-        cycling ? (day.tracks ?? []).filter { matches(activity: $0.activityType) } : day.displayTracks
+        activity != nil ? (day.tracks ?? []).filter { matches(activity: $0.activityType) } : day.displayTracks
     }
 
     func accepts(_ day: Day) -> Bool {
-        includes(day.date) && (!cycling || !tracks(for: day).isEmpty)
+        includes(day.date) && (activity == nil || !tracks(for: day).isEmpty)
     }
 
     func meters(_ day: Day) -> Double {
-        guard cycling else { return day.distanceMeters }
+        guard activity != nil else { return day.distanceMeters }
         let values = tracks(for: day).map(\.distanceMeters).filter { $0.isFinite && $0 >= 0 }
         return values.isEmpty ? .nan : values.reduce(0, +)
     }
@@ -147,7 +147,7 @@ nonisolated extension HistoryFilter {
         var parts = [interval.lowerBound.formatted(date: .abbreviated, time: .omitted) + " – " +
                      interval.upperBound.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted)]
         if weekends { parts.append(de ? "Wochenenden" : "Weekends") }
-        if cycling { parts.append(de ? "Fahrrad · klassifizierte Wege" : "Cycling · classified trips") }
+        if let activity { parts.append(activity.label(german:de) + (de ? " · klassifizierte Wege" : " · classified trips")) }
         return parts.joined(separator: " · ")
     }
 

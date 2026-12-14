@@ -54,3 +54,5 @@ ci_scripts/             Xcode-Cloud-Skripte
 - Entwicklungs- und Abnahmezustand: [KI-Architektur](docs/AI-ARCHITECTURE.md), [iPhone-Test](docs/TESTEN-UND-TESTFLIGHT.md). Bis zur bestätigten CI- und Geräteabnahme keine Release-Zusage.
 
 Auf der Hauptkarte: beschriftete Direktaktionen KI-Chat und Heatmap oberhalb der Zeitraum-Zusammenfassung; Gerätelayout separat abnehmen.
+
+Lokaler Kontext: typisierte Ziel-, Reise- und Zeitraumfilter; klassifizierte Verkehrsmittel mit Wochenendfiltern; unbekannte Folgefragen bleiben lokal.
