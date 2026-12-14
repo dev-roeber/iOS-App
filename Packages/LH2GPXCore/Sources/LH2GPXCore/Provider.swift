@@ -79,7 +79,7 @@ public struct ProviderRequest: Sendable {
             body["messages"] = [["role":"system","content":instruction],user]
             body[provider == .openAI ? "max_completion_tokens" : "max_tokens"] = self.limit
         }
-        if streaming {
+        if mode != .plan {
             body["stream"] = true
             if provider == .openAI || provider == .ollama { body["stream_options"] = ["include_usage":true] }
         }
