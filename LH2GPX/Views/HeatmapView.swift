@@ -27,7 +27,7 @@ struct HeatmapView: View {
                             .padding(.bottom, Theme.Spacing.l)
                     }
             } else if data == nil {
-                ProgressView()
+                DeferredMapStatsProgress()
             } else {
                 ContentUnavailableView(
                     "Keine Wege", systemImage: "flame",
@@ -35,7 +35,8 @@ struct HeatmapView: View {
                 )
             }
         }
-        .background(Theme.background)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background.ignoresSafeArea())
         .navigationTitle(Text("Heatmap \(title)"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: retry) {

@@ -13,7 +13,7 @@ struct StatsView: View {
     @State private var snapshot: StatsModel?
     @State private var revision = 0
     @State private var failed = false
-    private var years: [Int] { snapshot?.years ?? [] }
+    @State private var years: [Int] = []
 
     var body: some View {
         NavigationStack {
@@ -37,11 +37,13 @@ struct StatsView: View {
                         placesCard(stats)
                     }
                     .padding(Theme.Spacing.l)
-                } else {
-                    ProgressView().padding()
                 }
             }
-            .background(Theme.background)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background.ignoresSafeArea())
+            .overlay {
+                if snapshot == nil && !failed { DeferredMapStatsProgress() }
+            }
             .navigationTitle("Statistik")
             .task(id: revision) { await reload() }
             .onChange(of: year) {
@@ -81,9 +83,10 @@ struct StatsView: View {
         failed = false
         do {
             // Coalesce bursts of saves during imports and CloudKit sync.
-            if snapshot != nil || revision > 0 { try await Task.sleep(for: .milliseconds(300)) }
+            if snapshot != nil { try await Task.sleep(for: .milliseconds(300)) }
             let result = try await StatsModel.load(container: context.container, year: year)
             try Task.checkCancellation()
+            years = result.years
             snapshot = result
             if let year, !result.years.contains(year) { self.year = nil }
         } catch {
@@ -397,5 +400,21 @@ private struct StatsDayDestination: View {
     var body: some View {
         if let day = matches.first { DayDetailView(day: day) }
         else { NoDataView(title: "Noch keine Statistik", symbol: "chart.bar") }
+    }
+}
+
+/// Keep the screen full width even when a short load has no visible content.
+struct DeferredMapStatsProgress: View {
+    @State private var visible = false
+
+    var body: some View {
+        Color.clear
+            .overlay { if visible { ProgressView() } }
+            .allowsHitTesting(false)
+            .task {
+                do { try await Task.sleep(for: .milliseconds(200)) }
+                catch { return }
+                visible = true
+            }
     }
 }
