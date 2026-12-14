@@ -241,7 +241,7 @@ final class LinuxStabilizationRegressionTests: XCTestCase {
     /// payload (~50 000 entries) and verify the streaming pipeline:
     ///
     /// - Streams chunk-fed via `IncrementalParser.feed` (the same hot path
-    ///   `AppContentLoader.streamGoogleTimelineCandidateIfApplicable` uses
+    ///   `AppContentLoader.streamTimelineEntry` uses
     ///   inside `Archive.extract(_:bufferSize:)`).
     /// - Produces an export with non-zero days/paths.
     /// - Every produced path is in the canonical flat shape

@@ -219,14 +219,11 @@ struct AppOverviewTracksMapView: View {
                         style: MapTrackStyle.stroke(width: MapTrackStyle.Width.overview * MapTrackStyle.haloMultiplier)
                     )
                 if preferences.mapTrackColorMode == .speed,
-                   let speeds = path.speedSamples,
-                   speeds.count == path.coordinates.count {
-                    ForEach(0..<(path.coordinates.count - 1), id: \.self) { i in
-                        let avg = (speeds[i] + speeds[i + 1]) * 0.5
-                        let normalized = min(max(avg / 16.7, 0.0), 1.0)
-                        MapPolyline(coordinates: [path.coordinates[i], path.coordinates[i + 1]])
+                   !path.speedRuns.isEmpty {
+                    ForEach(path.speedRuns, id: \.indices) { run in
+                        MapPolyline(coordinates: Array(path.coordinates[run.indices]))
                             .stroke(
-                                SpeedColors.color(for: normalized),
+                                SpeedColors.color(for: run.normalized),
                                 style: MapTrackStyle.stroke(width: MapTrackStyle.Width.overview)
                             )
                     }
@@ -391,13 +388,7 @@ struct AppOverviewTracksMapView: View {
         AppMapStyleResolver.mapStyle(for: preferences.preferredMapStyle, showsRealisticElevation: preferences.mapShowsRealisticElevation)
     }
 
-    /// Resolves the polyline stroke color for the overview map, honoring the
-    /// global `mapTrackColorMode` Layer-Panel selection. The overview render
-    /// pipeline does not (yet) carry per-segment speed samples, so the Tempo
-    /// layer falls back to a uniform speed-warm tint — giving the user the
-    /// visible feedback that "Tempo" is the active layer while keeping the
-    /// existing simplification / hashing model untouched. True per-segment
-    /// speed coloring on overview-style maps is tracked as a follow-up phase.
+    /// Uniform stroke for routes without usable samples or over budget.
     private func overviewStrokeColor(for activityType: String?) -> Color {
         switch preferences.mapTrackColorMode {
         case .activity:
@@ -652,14 +643,11 @@ struct AppOverviewExploreSheet: View {
                         style: MapTrackStyle.stroke(width: MapTrackStyle.Width.overview * MapTrackStyle.haloMultiplier)
                     )
                 if preferences.mapTrackColorMode == .speed,
-                   let speeds = path.speedSamples,
-                   speeds.count == path.coordinates.count {
-                    ForEach(0..<(path.coordinates.count - 1), id: \.self) { i in
-                        let avg = (speeds[i] + speeds[i + 1]) * 0.5
-                        let normalized = min(max(avg / 16.7, 0.0), 1.0)
-                        MapPolyline(coordinates: [path.coordinates[i], path.coordinates[i + 1]])
+                   !path.speedRuns.isEmpty {
+                    ForEach(path.speedRuns, id: \.indices) { run in
+                        MapPolyline(coordinates: Array(path.coordinates[run.indices]))
                             .stroke(
-                                SpeedColors.color(for: normalized),
+                                SpeedColors.color(for: run.normalized),
                                 style: MapTrackStyle.stroke(width: MapTrackStyle.Width.overview)
                             )
                     }
@@ -744,11 +732,20 @@ struct OverviewMapPathOverlay: Equatable {
     /// uniform tint. Required for the Tempo (per-segment) layer on the
     /// Insights / Days overview map.
     let speedSamples: [Double]?
+    let speedRuns: [OverviewSpeedRun]
 
-    init(coordinates: [CLLocationCoordinate2D], activityType: String?, speedSamples: [Double]? = nil) {
+    init(
+        coordinates: [CLLocationCoordinate2D], activityType: String?,
+        speedSamples: [Double]? = nil, routeCount: Int = 1
+    ) {
         self.coordinates = coordinates
         self.activityType = activityType
         self.speedSamples = speedSamples
+        if let speedSamples, speedSamples.count == coordinates.count {
+            self.speedRuns = OverviewSpeedPlan.runs(samples: speedSamples, routeCount: routeCount)
+        } else {
+            self.speedRuns = []
+        }
     }
 }
 
@@ -864,13 +861,20 @@ struct OverviewMapPathCandidate {
 
 struct OverviewMapRenderProfile {
     let routeLimit: Int
-    /// Hard cap on MapPolyline overlays sent to MapKit.
+    /// Route cap. OverviewSpeedPlan additionally budgets individual strokes.
     /// Prevents freeze/crash for large datasets. Export data is never affected.
     let overlayLimit: Int
     let gridDimension: Int
     let maxRoutesPerCell: Int
     let simplificationEpsilonM: Double
     let maxPolylinePoints: Int
+
+    /// Approximate one sample per 600th of the visible north/south extent.
+    /// Zooming in restores detail without lifting point or line caps.
+    func epsilon(latitudeDelta: Double?) -> Double {
+        guard let span = latitudeDelta, span.isFinite, span > 0 else { return simplificationEpsilonM }
+        return min(simplificationEpsilonM, max(2, span * 111_000 / 600))
+    }
 
     static func resolve(routeCount: Int, totalPointCount: Int) -> OverviewMapRenderProfile {
         switch (routeCount, totalPointCount) {
@@ -894,7 +898,7 @@ struct OverviewMapRenderProfile {
             )
         case let (routes, points) where routes > 60 || points > 15_000:
             return OverviewMapRenderProfile(
-                routeLimit: routeCount, overlayLimit: 300,
+                routeLimit: routeCount, overlayLimit: OverviewSpeedPlan.lineLimit / 2,
                 gridDimension: 8, maxRoutesPerCell: 6,
                 simplificationEpsilonM: 50, maxPolylinePoints: 160
             )
@@ -1125,7 +1129,10 @@ enum OverviewMapPreparation {
         pathOverlays.reserveCapacity(selected.count)
         for candidate in selected {
             if Task.isCancelled { break }
-            if let overlay = makeOverlay(from: candidate, profile: profile) {
+            if let overlay = makeOverlay(
+                from: candidate, profile: profile, routeCount: selected.count,
+                latitudeDelta: viewportRegion?.span.latitudeDelta
+            ) {
                 pathOverlays.append(overlay)
             }
         }
@@ -1198,7 +1205,7 @@ enum OverviewMapPreparation {
         )
         let selected = selectCandidates(candidates, viewport: region, profile: profile)
         let pathOverlays = selected.compactMap { candidate in
-            makeOverlay(from: candidate, profile: profile)
+            makeOverlay(from: candidate, profile: profile, routeCount: selected.count)
         }
         let isCapped = pathOverlays.count < candidates.count
         let isOptimized = profile.simplificationEpsilonM > 30 || profile.maxPolylinePoints < 220 || isCapped
@@ -1322,11 +1329,13 @@ enum OverviewMapPreparation {
 
     private nonisolated static func makeOverlay(
         from candidate: OverviewMapPathCandidate,
-        profile: OverviewMapRenderProfile
+        profile: OverviewMapRenderProfile,
+        routeCount: Int,
+        latitudeDelta: Double? = nil
     ) -> OverviewMapPathOverlay? {
         let simplified = PathSimplification.douglasPeucker(
             candidate.fullCoordinates,
-            epsilon: profile.simplificationEpsilonM
+            epsilon: profile.epsilon(latitudeDelta: latitudeDelta)
         )
         let decimated = decimate(simplified, maxPoints: profile.maxPolylinePoints)
         guard decimated.count >= 2 else { return nil }
@@ -1350,7 +1359,8 @@ enum OverviewMapPreparation {
         return OverviewMapPathOverlay(
             coordinates: decimated,
             activityType: candidate.activityType,
-            speedSamples: speedSamples
+            speedSamples: speedSamples,
+            routeCount: routeCount
         )
     }
 

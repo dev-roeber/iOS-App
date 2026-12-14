@@ -51,7 +51,7 @@ public struct LocalTimelineDayListView: View {
 
     @ViewBuilder
     private var rowsList: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(state.rows, id: \.dayId) { row in
                 Button {
                     onSelect(row)

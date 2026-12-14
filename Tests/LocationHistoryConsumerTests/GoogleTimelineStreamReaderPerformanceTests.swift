@@ -18,7 +18,7 @@ import XCTest
 /// - 5 000-entry synthetic JSON via `convert(data:)` (the in-memory path
 ///   used after ZIP extraction or fixture load).
 /// - The chunked `IncrementalParser` fed in 1 KB chunks — the hot path used
-///   by ZIP-entry streaming inside `AppContentLoader.streamGoogleTimelineCandidateIfApplicable`.
+///   by ZIP-entry streaming inside `AppContentLoader.streamTimelineEntry`.
 final class GoogleTimelineStreamReaderPerformanceTests: XCTestCase {
 
     // MARK: - Disk-streaming path

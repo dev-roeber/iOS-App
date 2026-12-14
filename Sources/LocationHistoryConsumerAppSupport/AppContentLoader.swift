@@ -133,7 +133,8 @@ public enum AppContentLoader {
         onPhase: (@Sendable (ImportPhase) -> Void)? = nil
     ) async throws -> AppSessionContent {
         ImportMemoryProbe.log("import.fileSelected \(url.lastPathComponent)")
-        return try await Task.detached(priority: .userInitiated) {
+        let worker = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
             ImportMemoryProbe.log("loader.start \(url.lastPathComponent)")
             onPhase?(.reading)
             try assertAutoRestoreEligible(
@@ -155,7 +156,12 @@ public enum AppContentLoader {
             ImportMemoryProbe.log("loader.afterSessionInit")
             ImportMemoryProbe.log("loader.end")
             return content
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 
     /// Phase-7A — feature-flagged Loader-Einstieg, der bei aktivem
@@ -201,22 +207,12 @@ public enum AppContentLoader {
         // 1) ZIP: nur dann Store-Pfad, wenn genau ein Google-Timeline-Entry
         //    ohne LH2GPX-Geschwister vorhanden ist. Sonst Legacy.
         if ext == "zip" {
-            if let timelineData = try extractSingleGoogleTimelineEntry(zipURL: url) {
-                onPhase?(.parsing)
-                return try await runStoreImport(
-                    payload: .data(timelineData, sourceFilename: filename),
-                    flags: flags,
-                    storeFactoryProvider: storeFactoryProvider,
-                    onPhase: onPhase,
-                    importProgress: importProgress,
-                    importCancellation: importCancellation
-                )
-            }
-            // Kein eindeutiges Google-Timeline-ZIP → Legacy-Pfad (LH2GPX/GPX/TCX).
-            let legacy = try await loadImportedContent(
-                from: url, autoRestoreMode: autoRestoreMode, onPhase: onPhase
+            return try await runStoreImport(
+                payload: .zip(url, sourceFilename: filename),
+                flags: flags, storeFactoryProvider: storeFactoryProvider,
+                onPhase: onPhase, importProgress: importProgress,
+                importCancellation: importCancellation
             )
-            return .inMemory(legacy)
         }
 
         // 2) Direkte JSON-Datei: nur Google-Timeline geht in den Store.
@@ -242,7 +238,7 @@ public enum AppContentLoader {
 
     private enum StoreImportPayload {
         case file(URL, sourceFilename: String)
-        case data(Data, sourceFilename: String)
+        case zip(URL, sourceFilename: String)
     }
 
     private static func runStoreImport(
@@ -253,13 +249,21 @@ public enum AppContentLoader {
         importProgress: LocalTimelineImportProgressSink? = nil,
         importCancellation: LocalTimelineImportCancellation? = nil
     ) async throws -> AppSessionContentSource {
-        return try await Task.detached(priority: .userInitiated) {
-            let sourceFilename: String = {
-                switch payload {
-                case let .file(_, name): return name
-                case let .data(_, name): return name
+        return try await Task.detached(priority: .userInitiated) { () throws -> AppSessionContentSource in
+            let sourceFilename: String
+            let timeline: (Archive, Entry)?
+            switch payload {
+            case let .file(_, name):
+                sourceFilename = name
+                timeline = nil
+            case let .zip(url, name):
+                sourceFilename = name
+                guard let selected = singleGoogleTimelineEntry(zipURL: url) else {
+                    return .inMemory(try loadZipContent(from: url, onPhase: onPhase))
                 }
-            }()
+                timeline = selected
+                onPhase?(.parsing)
+            }
 
             let factory: LocalTimelineStoreFactory
             do {
@@ -289,10 +293,15 @@ public enum AppContentLoader {
                     summary = try GoogleTimelineStoreImporter.importFromFile(
                         url: url, sourceFilename: name, store: store, hooks: hooks
                     )
-                case let .data(data, name):
-                    summary = try GoogleTimelineStoreImporter.importFromData(
-                        data, sourceFilename: name, store: store, hooks: hooks
-                    )
+                case let .zip(_, name):
+                    guard let (archive, entry) = timeline else { throw AppContentLoaderError.decodeFailed(name) }
+                    summary = try GoogleTimelineStoreImporter.importChunks(
+                        totalBytes: Int64(entry.uncompressedSize), sourceFilename: name,
+                        store: store, hooks: hooks
+                    ) { consume in
+                        let crc = try archive.extract(entry, bufferSize: 256 * 1024) { try consume($0) }
+                        guard crc == entry.checksum else { throw AppContentLoaderError.decodeFailed(name) }
+                    }
                 }
             } catch is LocalTimelineImportCancellationError {
                 throw AppContentLoaderError.importCancelled(sourceFilename)
@@ -317,10 +326,8 @@ public enum AppContentLoader {
         }.value
     }
 
-    /// Sniff-only Helfer: liefert die ausgepackten Bytes des einen
-    /// Google-Timeline-Entries, falls das ZIP genau einen passenden Entry und
-    /// keinen LH2GPX-Geschwister hat. Anderenfalls `nil` (→ Legacy-Pfad).
-    private static func extractSingleGoogleTimelineEntry(zipURL: URL) throws -> Data? {
+    /// Keep the archive and selected entry together on the import worker.
+    private static func singleGoogleTimelineEntry(zipURL: URL) -> (Archive, Entry)? {
         let archive: Archive
         do {
             archive = try Archive(url: zipURL, accessMode: .read)
@@ -353,15 +360,7 @@ public enum AppContentLoader {
             return nil
         }
 
-        var data = Data()
-        do {
-            _ = try archive.extract(chosen, bufferSize: 256 * 1024) { chunk in
-                data.append(chunk)
-            }
-        } catch {
-            return nil
-        }
-        return data.isEmpty ? nil : data
+        return (archive, chosen)
     }
 
     /// Maximum size (256 MB) for a JSON file or single ZIP entry.
@@ -480,7 +479,11 @@ public enum AppContentLoader {
         return collected.isEmpty ? nil : collected
     }
 
-    private static func loadZipContent(from url: URL, onPhase: (@Sendable (ImportPhase) -> Void)? = nil) throws -> AppSessionContent {
+    static func loadZipContent(
+        from url: URL,
+        onPhase: (@Sendable (ImportPhase) -> Void)? = nil,
+        memoryLimit: Int64 = maximumInMemoryImportBytes
+    ) throws -> AppSessionContent {
         let zipName = url.lastPathComponent
         let archive: Archive
         do {
@@ -491,174 +494,126 @@ public enum AppContentLoader {
             throw AppContentLoaderError.fileReadFailed(zipName)
         }
 
-        // Collect JSON candidates, excluding macOS resource forks, hidden files, and oversized entries.
-        let candidates = archive.filter { isJsonCandidate($0) }
-
-        // Early Google-Timeline streaming path. We sniff the first 1 KB of
-        // each JSON candidate (without decompressing the rest) to look for a
-        // top-level array. If exactly one candidate is a raw Google Timeline
-        // and no candidate looks like an LH2GPX object, we stream-decompress
-        // that single entry through the incremental converter — peak RAM is
-        // then ~one element (~few KB) instead of the full uncompressed entry
-        // size sitting in `extracted` alongside the Foundation tree.
         onPhase?(.parsing)
-        if let streamed = try streamGoogleTimelineCandidateIfApplicable(
-            candidates: candidates,
-            archive: archive,
-            zipName: zipName,
-            onPhase: onPhase
-        ) {
-            return streamed
-        }
-
-        // Extract each JSON candidate once; reuse the Data for both LH2GPX and Google Timeline attempts.
-        let extracted: [(entry: Entry, data: Data)] = candidates.compactMap { entry in
-            var data = Data()
-            guard (try? archive.extract(entry, bufferSize: 65536) { data.append($0) }) != nil else { return nil }
-            return (entry, data)
-        }
-
-        // Try to decode each extracted candidate as a valid LH2GPX app export.
-        // Cheap sniff first — LH2GPX export is a JSON object (`{`); skip
-        // arrays without paying for a `JSONSerialization` parse, which on a
-        // 46 MB Google Timeline file would allocate ~150-200 MB of transient
-        // Foundation objects per attempt.
-        let valid: [(entry: Entry, export: AppExport)] = extracted.compactMap { item in
-            guard GoogleTimelineConverter.isJSONObject(item.data) else { return nil }
-            guard let export = try? AppExportDecoder.decode(data: item.data) else { return nil }
-            return (item.entry, export)
-        }
-
-        switch valid.count {
-        case 0:
-            // No LH2GPX export found — try Google Timeline, then GPX/TCX.
-            return try loadNonLH2GPXFromExtracted(extracted, archive: archive, zipName: zipName)
-        case 1:
-            return AppSessionContent(export: valid[0].export, source: .importedFile(filename: zipName))
-        default:
-            // Multiple valid LH2GPX exports: prefer the canonical name if present and unambiguous.
-            let preferred = valid.first(where: {
-                ($0.entry.path as NSString).lastPathComponent == "app_export.json"
-            })
-            if let preferred {
-                return AppSessionContent(export: preferred.export, source: .importedFile(filename: zipName))
-            }
-            throw AppContentLoaderError.multipleExportsInZip(zipName)
-        }
-    }
-
-    /// Fallback when no LH2GPX JSON export was found: try Google Timeline, then GPX, then TCX.
-    private static func loadNonLH2GPXFromExtracted(
-        _ extracted: [(entry: Entry, data: Data)],
-        archive: Archive,
-        zipName: String
-    ) throws -> AppSessionContent {
-        // 1. Try Google Timeline
-        let timelineCandidates = extracted.filter { GoogleTimelineConverter.isGoogleTimeline($0.data) }
-
-        switch timelineCandidates.count {
-        case 1:
-            do {
-                let export = try GoogleTimelineConverter.convert(data: timelineCandidates[0].data)
-                return AppSessionContent(export: export, source: .importedFile(filename: zipName))
-            } catch {
-                throw AppContentLoaderError.decodeFailed(zipName)
-            }
-        case let n where n > 1:
-            let preferred = timelineCandidates.first(where: {
-                ($0.entry.path as NSString).lastPathComponent == "location-history.json"
-            })
-            if let preferred {
-                do {
-                    let export = try GoogleTimelineConverter.convert(data: preferred.data)
-                    return AppSessionContent(export: export, source: .importedFile(filename: zipName))
-                } catch {
-                    throw AppContentLoaderError.decodeFailed(zipName)
+        var preferred: [Entry] = []
+        var objects: [Entry] = []
+        var timelines: [Entry] = []
+        for entry in archive where isJsonCandidate(entry) {
+            try Task.checkCancellation()
+            guard let head = sniffEntryHead(archive: archive, entry: entry) else { continue }
+            if GoogleTimelineConverter.isGoogleTimeline(head) {
+                timelines.append(entry)
+            } else if GoogleTimelineConverter.isJSONObject(head) {
+                if (entry.path as NSString).lastPathComponent == "app_export.json" {
+                    preferred.append(entry)
+                } else {
+                    objects.append(entry)
                 }
             }
-            throw AppContentLoaderError.multipleExportsInZip(zipName)
-        default:
-            break
+        }
+
+        // Retain only entry metadata between attempts. A valid canonical
+        // export wins regardless of archive order. Re-read the winner only
+        // when ambiguity requires checking another noncanonical candidate.
+        var winner: Entry?
+        func decode(_ entry: Entry) throws -> AppExport? {
+            guard let data = try bufferedEntry(entry) else { return nil }
+            return try? AppExportDecoder.decode(data: data)
+        }
+        func bufferedEntry(_ entry: Entry) throws -> Data? {
+            // Never silently substitute a lower-priority source when the
+            // selected candidate could not be checked within the budget.
+            try readZipEntry(entry, archive: archive, name: zipName, limit: memoryLimit)
+        }
+        func content(_ export: AppExport) -> AppSessionContent {
+            onPhase?(.building)
+            return AppSessionContent(export: export, source: .importedFile(filename: zipName))
+        }
+        for entry in preferred {
+            if let export = try decode(entry) { return content(export) }
+        }
+        for (index, entry) in objects.enumerated() {
+            guard let export = try decode(entry) else { continue }
+            guard winner == nil else { throw AppContentLoaderError.multipleExportsInZip(zipName) }
+            if index == objects.count - 1 { return content(export) }
+            winner = entry
+        }
+        if let winner {
+            guard let export = try decode(winner) else { throw AppContentLoaderError.decodeFailed(zipName) }
+            return content(export)
+        }
+        if let first = timelines.first {
+            let canonical = timelines.first { ($0.path as NSString).lastPathComponent == "location-history.json" }
+            guard timelines.count == 1 || canonical != nil else {
+                throw AppContentLoaderError.multipleExportsInZip(zipName)
+            }
+            return try streamTimelineEntry(canonical ?? first, archive: archive, zipName: zipName, onPhase: onPhase)
         }
 
         // 2. Try GPX entries in the ZIP
         let gpxEntries = archive.filter { isGPXCandidate($0) }
         for entry in gpxEntries {
-            var data = Data()
-            guard (try? archive.extract(entry, bufferSize: 65536) { data.append($0) }) != nil else { continue }
+            guard let data = try bufferedEntry(entry) else { continue }
             if let export = try? GPXImportParser.parse(data, fileName: (entry.path as NSString).lastPathComponent) {
-                return AppSessionContent(export: export, source: .importedFile(filename: zipName))
+                return content(export)
             }
         }
 
         // 3. Try TCX entries in the ZIP
         let tcxEntries = archive.filter { isTCXCandidate($0) }
         for entry in tcxEntries {
-            var data = Data()
-            guard (try? archive.extract(entry, bufferSize: 65536) { data.append($0) }) != nil else { continue }
+            guard let data = try bufferedEntry(entry) else { continue }
             if let export = try? TCXImportParser.parse(data, fileName: (entry.path as NSString).lastPathComponent) {
-                return AppSessionContent(export: export, source: .importedFile(filename: zipName))
+                return content(export)
             }
         }
 
         throw AppContentLoaderError.jsonNotFoundInZip(zipName)
     }
 
-    /// Inspects each JSON candidate's first ~1 KB to classify it as Google
-    /// Timeline (`[`) or LH2GPX-shaped (`{`). If exactly one Timeline entry
-    /// is present and **no** entry looks like an LH2GPX object, the entry is
-    /// stream-decompressed straight through the per-element converter.
-    /// Returns the loaded `AppSessionContent`, or `nil` to signal that the
-    /// caller should continue with the existing extract-then-decode path.
-    private static func streamGoogleTimelineCandidateIfApplicable(
-        candidates: [Entry],
-        archive: Archive,
-        zipName: String,
-        onPhase: (@Sendable (ImportPhase) -> Void)? = nil
-    ) throws -> AppSessionContent? {
-        var timelineEntries: [Entry] = []
-        var sawObjectShapedEntry = false
-
-        ImportMemoryProbe.log("zip.entry.sniff.start candidates=\(candidates.count)")
-        for entry in candidates {
-            guard let head = sniffEntryHead(archive: archive, entry: entry) else { continue }
-            if GoogleTimelineConverter.isGoogleTimeline(head) {
-                timelineEntries.append(entry)
-            } else if GoogleTimelineConverter.isJSONObject(head) {
-                sawObjectShapedEntry = true
+    private static func readZipEntry(
+        _ entry: Entry, archive: Archive, name: String, limit: Int64
+    ) throws -> Data? {
+        try Task.checkCancellation()
+        func checkSize(_ bytes: Int64) throws {
+            if bytes > limit {
+                throw AppContentLoaderError.importTooLargeForInMemoryLoad(filename: name, bytes: bytes, limit: limit)
             }
         }
-        ImportMemoryProbe.log("zip.entry.sniff.end timeline=\(timelineEntries.count) hasObject=\(sawObjectShapedEntry)")
-
-        // Defer to the legacy extract-and-decode path if there is any object-
-        // shaped candidate (likely an LH2GPX export) or anything other than
-        // a single Timeline entry.
-        guard !sawObjectShapedEntry else { return nil }
-
-        let chosen: Entry
-        switch timelineEntries.count {
-        case 0:
+        try checkSize(Int64(clamping: entry.uncompressedSize))
+        var data = Data()
+        do {
+            let crc = try archive.extract(entry, bufferSize: 65536) { chunk in
+                try Task.checkCancellation()
+                try checkSize(Int64(data.count) + Int64(chunk.count))
+                data.append(chunk)
+            }
+            guard crc == entry.checksum, data.count == entry.uncompressedSize else {
+                throw AppContentLoaderError.decodeFailed(name)
+            }
+            return data
+        } catch let error as AppContentLoaderError {
+            throw error
+        } catch {
+            try Task.checkCancellation()
             return nil
-        case 1:
-            chosen = timelineEntries[0]
-        default:
-            // Multiple Timeline-shaped entries: prefer the canonical filename
-            // if exactly one matches; otherwise let the legacy path emit the
-            // proper "multiple exports" error.
-            guard let preferred = timelineEntries.first(where: {
-                ($0.path as NSString).lastPathComponent == "location-history.json"
-            }) else {
-                return nil
-            }
-            chosen = preferred
         }
+    }
 
+    private static func streamTimelineEntry(
+        _ chosen: Entry, archive: Archive, zipName: String,
+        onPhase: (@Sendable (ImportPhase) -> Void)?
+    ) throws -> AppSessionContent {
         let converter = GoogleTimelineConverter.incrementalStreamConverter()
         do {
             ImportMemoryProbe.log("zip.stream.start")
             ImportMemoryProbe.log("zipStream.beforeExtract")
             var streamedChunks = 0
-            _ = try archive.extract(chosen, bufferSize: 256 * 1024) { chunk in
+            var bytes: UInt64 = 0
+            let crc = try archive.extract(chosen, bufferSize: 256 * 1024) { chunk in
+                bytes += UInt64(chunk.count)
+                guard bytes <= chosen.uncompressedSize else { throw AppContentLoaderError.decodeFailed(zipName) }
+                try Task.checkCancellation()
                 try converter.feed(chunk)
                 streamedChunks += 1
                 // Tightened from every 64 to every 8 chunks (~2 MB) per
@@ -666,6 +621,9 @@ public enum AppContentLoader {
                 // the post-stream peak window because finalize() landed
                 // before the next probe fired.
                 ImportMemoryProbe.logEvery("zip.stream.chunk", counter: streamedChunks, every: 8)
+            }
+            guard bytes == chosen.uncompressedSize, crc == chosen.checksum else {
+                throw AppContentLoaderError.decodeFailed(zipName)
             }
             ImportMemoryProbe.log("converter.beforeFinalize")
             ImportMemoryProbe.log("zipStream.beforeFinalize")
@@ -679,6 +637,7 @@ public enum AppContentLoader {
             ImportMemoryProbe.log("zipStream.afterSessionInit")
             return content
         } catch {
+            try Task.checkCancellation()
             throw AppContentLoaderError.decodeFailed(zipName)
         }
     }

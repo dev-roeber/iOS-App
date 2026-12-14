@@ -199,6 +199,16 @@ public final class LocalTimelineImportWriter {
     }
 
     public func addPath(_ input: PathInput, dayKeyOverride: String? = nil) throws {
+        try writePath(input, dayKeyOverride: dayKeyOverride, minimumPairs: 2)
+    }
+
+    /// Google timelinePath can represent an isolated observation, sometimes
+    /// the only data for that day. Keep it without fabricating a second point.
+    func addTimelinePath(_ input: PathInput) throws {
+        try writePath(input, dayKeyOverride: nil, minimumPairs: 1)
+    }
+
+    private func writePath(_ input: PathInput, dayKeyOverride: String?, minimumPairs: Int) throws {
         totalEntries += 1
         let dayKey: String
         if let dayKeyOverride {
@@ -209,7 +219,7 @@ public final class LocalTimelineImportWriter {
             skippedEntries += 1
             return
         }
-        guard input.flatCoordinates.count >= 4,
+        guard input.flatCoordinates.count >= minimumPairs * 2,
               input.flatCoordinates.count.isMultiple(of: 2) else {
             skippedEntries += 1
             return

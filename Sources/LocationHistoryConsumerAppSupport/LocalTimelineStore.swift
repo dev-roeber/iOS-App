@@ -558,6 +558,16 @@ public final class LocalTimelineStore {
         return Int(sqlite3_column_int64(stmt, 0))
     }
 
+    func totalActivityCount(forImportId importId: String) throws -> Int {
+        let sql = "SELECT COUNT(*) FROM activities a JOIN days d ON d.id = a.day_id WHERE d.import_id = ?;"
+        let stmt = try prepare(sql)
+        defer { sqlite3_finalize(stmt) }
+        try bindText(stmt, index: 1, value: importId, name: "import_id")
+        let rc = sqlite3_step(stmt)
+        guard rc == SQLITE_ROW else { throw stepError(rc: rc) }
+        return Int(sqlite3_column_int64(stmt, 0))
+    }
+
     /// Path metadata for a single day, **without** the `coord_blob`. Used by
     /// the read-surface so DayDetail can list paths and decide which one to
     /// decode lazily.

@@ -406,8 +406,16 @@ final class LH2GPXWrapperUITests: XCTestCase {
 
         // App must be usable post-import: switch tabs without dialog.
         let daysTab = app.tabBars.buttons["Tage"]
-        if daysTab.waitForExistence(timeout: 8) { daysTab.tap() }
-        XCTAssertTrue(app.tabBars.firstMatch.exists, "Tab bar must remain present after navigating Tage post-import")
+        guard daysTab.waitForExistence(timeout: 8) else {
+            return XCTFail("Days tab missing after synthetic import")
+        }
+        daysTab.tap()
+        let importedDay = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'days.row.' OR identifier BEGINSWITH 'days.month.'")
+        ).firstMatch
+        XCTAssertTrue(importedDay.waitForExistence(timeout: 20), "Expected imported days after switching tabs")
+        overviewTab.tap()
+        XCTAssertTrue(overviewTab.isSelected, "Map tab must remain usable after import")
 
         attach(screenshot(app), name: "large_import_post_import_overview")
     }

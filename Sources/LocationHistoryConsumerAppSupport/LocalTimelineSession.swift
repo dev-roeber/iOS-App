@@ -77,19 +77,13 @@ extension LocalTimelineSession {
             throw LocalTimelineSessionError.unknownImport(importID: importID)
         }
 
-        let dayCount = try reader.days(forImportId: importID).count
+        let dayCount = try reader.dayCount(forImportId: importID)
         let routeCount = try reader.totalRouteCount(forImportId: importID)
         let visitCount = try reader.totalVisitCount(forImportId: importID)
         let totalDistance = try reader.totalDistance(forImportId: importID)
         let dateRange = try reader.dayDateRange(forImportId: importID)
 
-        // Activity-Counter via Day-Detail-Aggregation (bounded; pro Tag).
-        var activityCount = 0
-        for day in try reader.days(forImportId: importID) {
-            if let detail = try reader.dayDetail(dayId: day.id) {
-                activityCount += detail.activities.count
-            }
-        }
+        let activityCount = try reader.totalActivityCount(forImportId: importID)
 
         let summary = Summary(
             dayCount: dayCount,

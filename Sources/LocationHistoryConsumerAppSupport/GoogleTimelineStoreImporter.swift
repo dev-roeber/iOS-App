@@ -110,7 +110,22 @@ public enum GoogleTimelineStoreImporter {
         writerOptions: LocalTimelineImportWriter.Options = .init(),
         hooks: Hooks = Hooks()
     ) throws -> LocalTimelineImportSummary {
-        var emitter = ProgressEmitter(hooks: hooks, totalBytes: Int64(data.count))
+        try importChunks(
+            totalBytes: Int64(data.count), sourceFilename: sourceFilename,
+            store: store, writerOptions: writerOptions, hooks: hooks
+        ) { consume in
+            try consume(data)
+        }
+    }
+
+    /// Synchronous pull-through: the producer must finish (including CRC
+    /// validation) before the writer may commit the SQLite transaction.
+    static func importChunks(
+        totalBytes: Int64, sourceFilename: String, store: LocalTimelineStore,
+        writerOptions: LocalTimelineImportWriter.Options = .init(),
+        hooks: Hooks, produce: (_ consume: (Data) throws -> Void) throws -> Void
+    ) throws -> LocalTimelineImportSummary {
+        var emitter = ProgressEmitter(hooks: hooks, totalBytes: totalBytes)
         emitter.transition(to: .preparing)
 
         do {
@@ -132,10 +147,20 @@ public enum GoogleTimelineStoreImporter {
 
         emitter.transition(to: .importing)
         do {
-            try GoogleTimelineStreamReader.forEachObjectElement(in: data) { raw in
+            let parser = GoogleTimelineStreamReader.IncrementalParser()
+            var consumed: Int64 = 0
+            try produce { chunk in
                 try hooks.cancellation?.checkCancellation()
-                try ingest(raw, writer: writer, emitter: &emitter, hooks: hooks)
+                consumed += Int64(chunk.count)
+                guard consumed <= totalBytes else { throw GoogleTimelineStreamReader.StreamError.ioFailure }
+                try parser.feed(chunk) { raw in
+                    try hooks.cancellation?.checkCancellation()
+                    try ingest(raw, writer: writer, emitter: &emitter, hooks: hooks)
+                }
+                emitter.recordBytes(consumed)
             }
+            guard consumed == totalBytes else { throw GoogleTimelineStreamReader.StreamError.ioFailure }
+            try parser.finish()
             try hooks.cancellation?.checkCancellation()
             emitter.transition(to: .finalizing)
             let summary = try writer.finalize()
@@ -204,8 +229,8 @@ public enum GoogleTimelineStoreImporter {
                 flat.append(coord.lat)
                 flat.append(coord.lon)
             }
-            if flat.count >= 4 {
-                try writer.addPath(.init(
+            if flat.count >= 2 {
+                try writer.addTimelinePath(.init(
                     startTime: startTime,
                     endTime: endTime,
                     mode: nil,
@@ -284,6 +309,13 @@ private struct ProgressEmitter {
         guard hooks.progress != nil else { return }
         current = current.transitioned(to: phase, at: hooks.clock())
         emit(force: true)
+    }
+
+    mutating func recordBytes(_ bytes: Int64) {
+        guard hooks.progress != nil else { return }
+        current.bytesRead = bytes
+        current.updatedAt = hooks.clock()
+        emit(force: false)
     }
 
     mutating func recordVisit() {

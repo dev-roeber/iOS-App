@@ -35,12 +35,7 @@ public enum PathDistanceCalculator {
         }
 
         if let flat = flatCoordinates, flat.count >= 4 {
-            let pairs: [(lat: Double, lon: Double)] = stride(from: 0, to: flat.count - 1, by: 2).map {
-                (lat: flat[$0], lon: flat[$0 + 1])
-            }
-            if pairs.count >= 2 {
-                return polylineDistanceMeters(pairs)
-            }
+            return polylineDistanceMetersFromFlat(flat)
         }
 
         return 0

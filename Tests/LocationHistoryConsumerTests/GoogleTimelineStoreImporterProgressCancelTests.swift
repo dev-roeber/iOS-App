@@ -71,6 +71,34 @@ final class GoogleTimelineStoreImporterProgressCancelTests: XCTestCase {
 
     // MARK: - Progress
 
+    func testChunkProducerMustFinishBeforeCommit() throws {
+        let store = try makeStore()
+        defer { store.close() }
+        let data = Data(smallFixtureJSON().utf8)
+        let size = Int64(data.count)
+        enum Failure: Error { case checksum }
+        for declared in [size - 1, size, size + 1] {
+            XCTAssertThrowsError(try GoogleTimelineStoreImporter.importChunks(
+                totalBytes: declared, sourceFilename: "fixture.zip", store: store, hooks: .init()
+            ) { feed in
+                try feed(data)
+                if declared == size { throw Failure.checksum }
+            })
+            XCTAssertEqual(try store.countImports(), 0)
+            XCTAssertEqual(try store.countDays(), 0)
+        }
+        let recorder = Recorder()
+        let result = try GoogleTimelineStoreImporter.importChunks(
+            totalBytes: size, sourceFilename: "fixture.zip", store: store,
+            hooks: .init(progress: { recorder.record($0) })
+        ) { feed in
+            for byte in data { try feed(Data([byte])) }
+        }
+        XCTAssertEqual(result.dayCount, 1)
+        XCTAssertEqual(recorder.lastSnapshot?.bytesRead, size)
+        XCTAssertEqual(recorder.lastSnapshot?.phase, .completed)
+    }
+
     func testImporterReportsPreparingImportingFinalizingCompleted() throws {
         let store = try makeStore()
         defer { store.close() }

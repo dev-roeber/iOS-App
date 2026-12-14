@@ -57,6 +57,20 @@ final class AppContentLoaderLocalTimelineStoreTests: XCTestCase {
         return { LocalTimelineStoreFactory.temporary(under: storeRoot) }
     }
 
+    func testConfiguredTimelineArchiveInTemporaryStore() async throws {
+        guard let path = ProcessInfo.processInfo.environment["LH2GPX_TEST_ARCHIVE"] else {
+            throw XCTSkip("No local Timeline archive configured")
+        }
+        let envelope = try await AppContentLoader.loadImportedContentEnvelope(
+            from: URL(fileURLWithPath: path),
+            flags: LocalTimelineFeatureFlags(isLocalTimelineStoreEnabled: true),
+            storeFactoryProvider: makeFactoryProvider()
+        )
+        let session = try XCTUnwrap(envelope.localTimelineSession)
+        XCTAssertGreaterThan(session.summary.dayCount, 0)
+        print("Store counts: days=\(session.summary.dayCount) paths=\(session.summary.pathCount)")
+    }
+
     func testFlagDisabledFallsBackToLegacyInMemoryPath() async throws {
         let url = try writeTimelineJSON()
         let flags = LocalTimelineFeatureFlags(isLocalTimelineStoreEnabled: false)

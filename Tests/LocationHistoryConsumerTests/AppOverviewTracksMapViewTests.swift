@@ -7,6 +7,15 @@ import MapKit
 
 final class AppOverviewTracksMapViewTests: XCTestCase {
 
+    func testCloseViewportRestoresDetailWithinRenderProfile() {
+        let profile = OverviewMapRenderProfile.resolve(routeCount: 800, totalPointCount: 500_000)
+        XCTAssertEqual(profile.epsilon(latitudeDelta: nil), profile.simplificationEpsilonM)
+        XCTAssertEqual(profile.epsilon(latitudeDelta: .nan), profile.simplificationEpsilonM)
+        XCTAssertEqual(profile.epsilon(latitudeDelta: 0.001), 2)
+        XCTAssertGreaterThan(profile.epsilon(latitudeDelta: 0.1), profile.epsilon(latitudeDelta: 0.01))
+        XCTAssertEqual(profile.epsilon(latitudeDelta: 10), profile.simplificationEpsilonM)
+    }
+
     func testOverviewMapTaskKeyChangesWhenSummaryCompositionChanges() {
         let filter = AppExportQueryFilter(fromDate: "2024-01-01", toDate: "2024-01-31")
         let baseline = [

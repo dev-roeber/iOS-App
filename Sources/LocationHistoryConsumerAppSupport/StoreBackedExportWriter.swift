@@ -258,7 +258,8 @@ public final class StoreBackedExportWriter {
                 for path in snap.paths {
                     counters.pathCount += 1
                     let title = ExportUtils.xmlEscape("\(day.date) \(path.mode ?? "path")")
-                    try writer.write("  <Placemark><name>\(title)</name><LineString><coordinates>")
+                    let geometry = path.pointCount == 1 ? "Point" : "LineString"
+                    try writer.write("  <Placemark><name>\(title)</name><\(geometry)><coordinates>")
                     var iter = try iterator(for: path)
                     var first = true
                     while let c = iter.next() {
@@ -267,7 +268,7 @@ public final class StoreBackedExportWriter {
                         try writer.write("\(c.longitude),\(c.latitude),0")
                         first = false
                     }
-                    try writer.write("</coordinates></LineString></Placemark>\n")
+                    try writer.write("</coordinates></\(geometry)></Placemark>\n")
                 }
             }
 
@@ -317,14 +318,17 @@ public final class StoreBackedExportWriter {
                     first = false
                     let mode = jsonEscape(path.mode ?? "path")
                     let date = jsonEscape(day.date)
-                    try writer.write(#"{"type":"Feature","geometry":{"type":"LineString","coordinates":["#)
+                    let single = path.pointCount == 1
+                    let geometry = single ? "Point" : "LineString"
+                    try writer.write(#"{"type":"Feature","geometry":{"type":"\#(geometry)","coordinates":["#)
                     var iter = try iterator(for: path)
                     var firstCoord = true
                     while let c = iter.next() {
                         counters.pointCount += 1
                         if !firstCoord { try writer.write(",") }
                         firstCoord = false
-                        try writer.write("[\(c.longitude),\(c.latitude)]")
+                        let pair = "\(c.longitude),\(c.latitude)"
+                        try writer.write(single ? pair : "[\(pair)]")
                     }
                     try writer.write(#"]},"properties":{"kind":"path","mode":""#)
                     try writer.write(mode)

@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-14 — Stabilität 1A–1C (Entwicklungsstand)
+
+- ZIP-Import verarbeitet Kandidaten nacheinander, prüft Länge und CRC und begrenzt Vollpuffer auf 64 MiB pro Eintrag. Google-Timelines bleiben streambar.
+- Optionaler SQLite-Import verarbeitet ZIP-Blöcke mit Bytefortschritt und erhält einzelne Messpunkte. KML und GeoJSON exportieren diese als Punkte. Store bleibt standardmäßig deaktiviert.
+- Übersichtskarten begrenzen Tempo-Linien und berücksichtigen die Zoomstufe. Distanzberechnung aus flachen Koordinaten spart eine Kopie.
+- Tests für 500.000 Punkte, Altaufnahmen, Auswahl, Rollback und Export erweitert. [Messwerte und offene Apple-Prüfungen](docs/STABILITAET_2026-12-14.md).
+
 ## 2026-12-12 — Test-Truth-Sync: SwiftPM-Suite wieder gruen, Tests nicht mehr auf GitHub
 
 ### Fixed (nur Tests, kein App-Code)

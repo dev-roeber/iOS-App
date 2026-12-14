@@ -34,7 +34,7 @@ Fast alle Tests importieren `@testable` — entweder das Core-Modul `LocationHis
 - `AppExportQueriesTests`, `AppExportQueriesFilterCombinationTests` — internal `AppExportQueries`-Funktionen + Filter-Helpers.
 - `AppExportDecoderErrorTests`, `AppExportGoldenDecodingTests`, `AppExportSchemaVersionTests` — internal Decoder-Errors / Schema-Versions-Enum.
 - `GoogleTimelineStreamReaderTests`, `GoogleTimelineStreamReaderPerformanceTests`, `ZIPGoogleTimelineStreamingPathTests` — `GoogleTimelineStreamReader`, `IncrementalParser`, `convertStreaming(contentsOf:)`, `convert(data:)` sind internal.
-- `LargeImportMemorySafetyTests` — internal Streaming-Hooks von `AppContentLoader.streamGoogleTimelineCandidateIfApplicable`.
+- `LargeImportMemorySafetyTests` — Größen- und Wiederherstellungsschutz für große Importe.
 - `AppHeatmapRenderingTests`, `AppHeatmapModelEdgeCaseTests` — internal Heatmap-Tile-Builder.
 - `DayDetailViewStateTests`, `DayDetailPresentationTests` — internal `DayDetailViewState`, Section-Builder.
 - `ExportRouteSanitizerTests`, `ExportMutationsAndFilterTests` — internal Mutation/Sanitizer-Helpers.

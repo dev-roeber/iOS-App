@@ -183,6 +183,10 @@ public final class LocalTimelineStoreReader {
         try store.totalVisitCount(forImportId: importId)
     }
 
+    func totalActivityCount(forImportId importId: String) throws -> Int {
+        try store.totalActivityCount(forImportId: importId)
+    }
+
     // MARK: - Row → Record mapping
 
     private static func toRecord(_ row: ImportRow) -> LocalTimelineImportRecord {

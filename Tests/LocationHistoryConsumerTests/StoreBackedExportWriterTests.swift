@@ -113,6 +113,26 @@ final class StoreBackedExportWriterTests: XCTestCase {
 
     // MARK: - Format basics
 
+    func testIsolatedTimelineObservationKeepsItsDayAndExportsAsPoint() throws {
+        let f = try defaultFixture()
+        defer { f.store.close() }
+        let json = #"[{"startTime":"2026-01-01T10:00:00Z","timelinePath":[{"point":"geo:51,7"}]}]"#
+        let summary = try GoogleTimelineStoreImporter.importFromData(
+            Data(json.utf8), sourceFilename: "single.json", store: f.store
+        )
+        XCTAssertEqual(summary.dayCount, 1)
+        XCTAssertEqual(try f.reader.totalActivityCount(forImportId: summary.importId), 0)
+        let selection = LocalTimelineExportSelection(importID: summary.importId)
+        let geo = try f.writer.export(selection: selection, format: .geoJSON)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: geo.outputURL)) as? [String: Any])
+        let features = try XCTUnwrap(object["features"] as? [[String: Any]])
+        let geometry = try XCTUnwrap(features.first?["geometry"] as? [String: Any])
+        XCTAssertEqual(geometry["type"] as? String, "Point")
+        XCTAssertEqual(geometry["coordinates"] as? [Double], [7, 51])
+        let kml = try f.writer.export(selection: selection, format: .kml)
+        XCTAssertTrue(try read(kml.outputURL).contains("<Point><coordinates>"))
+    }
+
     func testGPXContainsTrkptFromCoordBlob() throws {
         let f = try defaultFixture()
         defer { f.store.close() }

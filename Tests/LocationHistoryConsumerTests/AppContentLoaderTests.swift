@@ -1,6 +1,6 @@
 import XCTest
 import ZIPFoundation
-import LocationHistoryConsumerAppSupport
+@testable import LocationHistoryConsumerAppSupport
 
 final class AppContentLoaderTests: XCTestCase {
 
@@ -455,21 +455,30 @@ final class AppContentLoaderTests: XCTestCase {
     }
 
     func testRealLocationHistoryZipOnDesktop() async throws {
-        let url = URL(fileURLWithPath: "/Users/sebastian/Desktop/location-history.zip")
+        let path = ProcessInfo.processInfo.environment["LH2GPX_TEST_ARCHIVE"]
+            ?? "/Users/sebastian/Desktop/location-history.zip"
+        let url = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            throw XCTSkip("location-history.zip not on Desktop")
+            throw XCTSkip("No local Timeline archive configured")
         }
         let content = try await AppContentLoader.loadImportedContent(from: url)
-        XCTAssertGreaterThan(content.daySummaries.count, 0, "Should load days from real Google Timeline ZIP")
+        let days = content.daySummaries
+        XCTAssertFalse(days.isEmpty)
+        let points = days.reduce(0) { $0 + $1.totalPathPointCount }
+        print("Timeline counts: days=\(days.count) paths=\(days.reduce(0) { $0 + $1.pathCount }) points=\(points)")
     }
 
     func testRealLocationHistoryJsonOnDesktop() async throws {
-        let url = URL(fileURLWithPath: "/Users/sebastian/Desktop/location-history.json")
+        let path = ProcessInfo.processInfo.environment["LH2GPX_TEST_JSON"]
+            ?? "/Users/sebastian/Desktop/location-history.json"
+        let url = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            throw XCTSkip("location-history.json not on Desktop")
+            throw XCTSkip("No local Timeline JSON configured")
         }
         let content = try await AppContentLoader.loadImportedContent(from: url)
-        XCTAssertGreaterThan(content.daySummaries.count, 0, "Should load days from real Google Timeline JSON")
+        let days = content.daySummaries
+        XCTAssertFalse(days.isEmpty)
+        print("Timeline counts: days=\(days.count) paths=\(days.reduce(0) { $0 + $1.pathCount }) points=\(days.reduce(0) { $0 + $1.totalPathPointCount })")
     }
 
     // MARK: - Helpers
@@ -612,6 +621,75 @@ final class AppContentLoaderTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
         try data.write(to: url)
         return url
+    }
+
+    func testDeflatedHalfMillionPointTimelineThroughPublicLoader() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("timeline.json")
+        let zip = root.appendingPathComponent("timeline.zip")
+        // Generate one block at a time so the test itself does not retain
+        // the full JSON while the loader runs.
+        let points = (0..<1000).map { #"{"point":"geo:50.\#($0 + 1000),8"}"# }.joined(separator: ",")
+        let block = Data(#"{"startTime":"2026-01-01T00:00:00Z","timelinePath":[\#(points)]}"#.utf8)
+        try Data("[".utf8).write(to: file)
+        do {
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            for index in 0..<500 {
+                if index > 0 { try handle.write(contentsOf: Data(",".utf8)) }
+                try handle.write(contentsOf: block)
+            }
+            try handle.write(contentsOf: Data("]".utf8))
+        }
+        do {
+            let archive = try Archive(url: zip, accessMode: .create)
+            try archive.addEntry(with: "location-history.json", fileURL: file, compressionMethod: .deflate)
+        }
+        let content = try await AppContentLoader.loadImportedContent(from: zip)
+        XCTAssertEqual(content.daySummaries.count, 1)
+        XCTAssertEqual(content.daySummaries.first?.pathCount, 500)
+        XCTAssertEqual(content.daySummaries.first?.totalPathPointCount, 500_000)
+    }
+
+    func testZipBufferBoundaryAndOversizedPreferredEntry() throws {
+        let data = try Data(contentsOf: TestSupport.contractFixtureURL(named: "golden_app_export_sample_small.json"))
+        let url = try makeZip(entries: ["app_export.json": data, "timeline.json": minimalGoogleTimelineData()])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let size = Int64(data.count)
+        for limit in [size, size + 1] {
+            let result = try AppContentLoader.loadZipContent(from: url, memoryLimit: limit)
+            XCTAssertGreaterThan(result.daySummaries.count, 1)
+        }
+        XCTAssertThrowsError(try AppContentLoader.loadZipContent(from: url, memoryLimit: size - 1)) { error in
+            guard case AppContentLoaderError.importTooLargeForInMemoryLoad(_, size, size - 1) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+    }
+
+    func testMixedArchiveStreamsTimelineAfterInvalidObjects() throws {
+        var entries = Dictionary(uniqueKeysWithValues: (1...16).map { ("backup\($0).json", Data("{}".utf8)) })
+        entries["app_export.json"] = Data("{".utf8)
+        entries["location-history.json"] = minimalGoogleTimelineData()
+        let url = try makeZip(entries: entries)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let result = try AppContentLoader.loadZipContent(from: url, memoryLimit: 2)
+        XCTAssertEqual(result.daySummaries.count, 1)
+    }
+
+    func testZipXMLFormatsRespectBufferLimitBeforeParsing() throws {
+        for ext in ["gpx", "tcx"] {
+            let url = try makeZip(entries: ["route." + ext: Data("12345".utf8)])
+            defer { try? FileManager.default.removeItem(at: url) }
+            XCTAssertThrowsError(try AppContentLoader.loadZipContent(from: url, memoryLimit: 4)) { error in
+                guard case AppContentLoaderError.importTooLargeForInMemoryLoad(_, 5, 4) = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+            }
+        }
     }
 
     private func makeZip(entries: [String: Data]) throws -> URL {
