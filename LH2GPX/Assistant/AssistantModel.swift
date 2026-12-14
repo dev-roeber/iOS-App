@@ -69,7 +69,9 @@ final class AssistantModel {
         let body: String
         var distance = false
         var interval: Range<Date>?
-        if let range = DistanceQuestion.range(question, followUp: followUp) {
+        if let request = VisitIndex.Request.parse(question) {
+            body = try await HistoryAnswer.visits(request, container: DataStore.shared)
+        } else if let range = DistanceQuestion.range(question, followUp: followUp) {
             interval = range
             body = try await distanceAnswer(range)
             distance = true

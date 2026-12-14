@@ -76,3 +76,19 @@ import LH2GPXCore
     #expect(stats.visitCount == 3)
     #expect(stats.topPlaces().first?.count == 2)
 }
+
+@Test func identifiedVisitsAndRadius() throws {
+    var index = VisitIndex()
+    let date = Date(timeIntervalSince1970: 100)
+    let query = try #require(VisitIndex.Request.parse("Wie oft war ich bei A?"))
+    let nearby = try #require(VisitIndex.Request.parse("Wie oft war ich im Umkreis von 500 m um A?"))
+    #expect(index.search(query) == .missing)
+    index.add(id: "1", name: "A", date: date, point: TrackPoint(latitude: 10, longitude: 179.999))
+    index.add(id: nil, name: nil, date: date, point: TrackPoint(latitude: 10, longitude: -179.999))
+    index.add(id: "2", name: "B", date: date, point: TrackPoint(latitude: 10, longitude: 170))
+    #expect(index.search(query) == .found(count: 1, first: date, last: date))
+    #expect(index.search(nearby) == .found(count: 2, first: date, last: date))
+    index.add(id: "3", name: "A", date: date, point: TrackPoint(latitude: 52, longitude: 10))
+    #expect(index.search(nearby) == .ambiguous)
+    #expect(VisitIndex.Request.parse("Wie oft war ich im Umkreis von -10 m um A?") == nil)
+}

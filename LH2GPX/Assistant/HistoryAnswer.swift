@@ -72,3 +72,37 @@ nonisolated enum HistoryAnswer {
         }
     }
 }
+
+extension HistoryAnswer {
+    @concurrent
+    static func visits(_ request: VisitIndex.Request, container: ModelContainer) async throws -> String {
+        let context = ModelContext(container)
+        let de = Locale.current.language.languageCode == .german
+        var index = VisitIndex()
+        try context.enumerate(FetchDescriptor<Visit>(), batchSize: 128) { visit in
+            try Task.checkCancellation()
+            guard !visit.isWaypoint, let date = visit.startDate else { return }
+            index.add(id: visit.placeID, name: visit.name, date: date,
+                      point: TrackPoint(latitude: visit.latitude, longitude: visit.longitude))
+        }
+        try Task.checkCancellation()
+        switch index.search(request) {
+        case .missing:
+            return de ? "Kein Ort mit diesem exakten Namen, gültigen Koordinaten und Orts-ID gefunden." :
+                        "No exact saved name with valid coordinates and a place ID."
+        case .ambiguous:
+            return de ? "Mehrere Orte heißen so. Welchen Ort meinst du? Bitte nenne einen eindeutigen gespeicherten Namen." :
+                        "Several places share that name. Please specify a unique saved name."
+        case let .found(count, first, last):
+            let basis: String
+            if let meters = request.radius {
+                basis = String(meters) + (de ? " m um den letzten Besuchspunkt, alle Orts-IDs und namenlosen Aufenthalte" :
+                                               " m around the latest visit point, including unnamed stays")
+            } else {
+                basis = de ? "Gleiche Orts-ID" : "Same place ID"
+            }
+            let dates = first.formatted(date: .abbreviated, time: .shortened) + " – " + last.formatted(date: .abbreviated, time: .shortened)
+            return basis + "\n" + (de ? "Erfasste Aufenthalte: " : "Recorded visits: ") + String(count) + "\n" + dates
+        }
+    }
+}
