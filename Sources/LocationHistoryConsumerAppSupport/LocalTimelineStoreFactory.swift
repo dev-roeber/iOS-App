@@ -69,7 +69,9 @@ public final class LocalTimelineStoreFactory {
         // `markExcludedFromBackup` and `applyDefaultProtection` both
         // require an existing path, which is why this happens after open.
         try LocalTimelineFileAttributes.markExcludedFromBackupIfPresent(urls: [locations.databaseFileURL])
-        try LocalTimelineFileProtection.applyDefaultProtectionIfPresent(urls: [locations.databaseFileURL])
+        try LocalTimelineFileProtection.applyDefaultProtectionIfPresent(urls: ["", "-wal", "-shm"].map {
+            URL(fileURLWithPath: locations.databaseFileURL.path + $0)
+        })
 
         return store
     }

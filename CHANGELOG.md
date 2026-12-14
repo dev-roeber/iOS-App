@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-14 — Privatsphäre und Importgrenzen (Entwicklungsbranch)
+
+- Optionale Gerätesperre, Sichtschutz, private Bereiche und getrennte Bestätigung für Sichern und Teilen. [Grenzen und Abnahme](docs/PRIVATSPHAERE_2026-12-14.md)
+- SQLite lädt ältere Tage seitenweise. Vollständig gepufferte ZIP-Einträge haben zusätzlich ein gemeinsames Lesebudget.
+
 ## 2026-12-14 — Stabilität 1A–1C (Entwicklungsstand)
 
 - ZIP-Import verarbeitet Kandidaten nacheinander, prüft Länge und CRC und begrenzt Vollpuffer auf 64 MiB pro Eintrag. Google-Timelines bleiben streambar.

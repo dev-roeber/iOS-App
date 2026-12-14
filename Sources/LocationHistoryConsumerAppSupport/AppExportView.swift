@@ -32,6 +32,7 @@ private enum ExportAreaFilterOption: String, Identifiable, CaseIterable {
 }
 
 public struct AppExportView: View {
+    @AppStorage("privacy.hideCoordinates") private var hideCoordinates = false
     @Environment(\.dismiss) private var dismiss
     private struct ImportedSelectionPruneTrigger: Equatable {
         let fromDate: String
@@ -78,6 +79,11 @@ public struct AppExportView: View {
     @State private var boundsMinLon: String = ""
     @State private var boundsMaxLon: String = ""
     @State private var polygonCoordinatesText: String = ""
+    @ObservedObject private var privacy = PrivacySettings.shared
+    @State private var exportCache = ExportCopyCache()
+    @State private var confirmExport = false
+    @State private var approvedPolicy: ExportPrivacy?
+    @State private var sharedFile: PrivateShareFile?
     @State private var isExporting = false
     @State private var exportDocument: ExportDocument?
     @State private var exportError: String?
@@ -147,6 +153,29 @@ public struct AppExportView: View {
         let selection = session.exportSelection
         exportContentObservers(summaries: summaries) {
             checkoutLayout(selection: selection, summaries: summaries)
+                .confirmationDialog(
+                    preferences.appLanguage.isGerman ? "Export prüfen" : "Review export",
+                    isPresented: $confirmExport, titleVisibility: .visible
+                ) {
+                    if approvedPolicy != nil {
+                        Button(preferences.appLanguage.isGerman ? "Datei sichern" : "Save file") {
+                            prepareExport(selection: selection, summaries: summaries, sharing: false)
+                        }
+                        #if os(iOS)
+                        Button(preferences.appLanguage.isGerman ? "Teilen …" : "Share …") {
+                            prepareExport(selection: selection, summaries: summaries, sharing: true)
+                        }
+                        #endif
+                    }
+                    Button(t("Cancel"), role: .cancel) {}
+                } message: {
+                    Text(privacyNotice)
+                }
+                #if os(iOS)
+                .sheet(item: $sharedFile) { file in
+                    PrivateShareSheet(file: file)
+                }
+                #endif
         }
     }
 
@@ -340,20 +369,9 @@ public struct AppExportView: View {
     @ViewBuilder
     private func exportHeroMap(selection: ExportSelectionState, summaries: [DaySummary]) -> some View {
         let previewData = ExportPreviewDataBuilder.previewData(
-            importedExport: session.content?.export,
-            selection: selection,
-            recordedTracks: liveLocation.recordedTracks,
-            queryFilter: effectiveQueryFilter,
-            mode: effectiveExportMode,
-            mutations: pathMutations
+            days: exportCopy(selection), selection: selection, mode: effectiveExportMode
         )
-        let review = ExportPresentation.reviewSnapshot(
-            importedExport: session.content?.export,
-            selection: selection,
-            recordedTracks: liveLocation.recordedTracks,
-            queryFilter: effectiveQueryFilter,
-            mode: effectiveExportMode
-        )
+        let review = reviewForSelection(selection)
 
         if #available(iOS 17.0, macOS 14.0, *) {
             AppExportMultiLayerHero(
@@ -468,12 +486,7 @@ public struct AppExportView: View {
     @ViewBuilder
     private func previewCard(selection: ExportSelectionState, summaries: [DaySummary]) -> some View {
         let previewData = ExportPreviewDataBuilder.previewData(
-            importedExport: session.content?.export,
-            selection: selection,
-            recordedTracks: liveLocation.recordedTracks,
-            queryFilter: effectiveQueryFilter,
-            mode: effectiveExportMode,
-            mutations: pathMutations
+            days: exportCopy(selection), selection: selection, mode: effectiveExportMode
         )
         let presentation = MapPresentation.exportPreview(
             previewData,
@@ -531,13 +544,7 @@ public struct AppExportView: View {
         summaries: [DaySummary],
         proxy: ScrollViewProxy
     ) -> some View {
-        let review = ExportPresentation.reviewSnapshot(
-            importedExport: session.content?.export,
-            selection: selection,
-            recordedTracks: liveLocation.recordedTracks,
-            queryFilter: effectiveQueryFilter,
-            mode: effectiveExportMode
-        )
+        let review = reviewForSelection(selection)
         let distance = selectedDistance(selection: selection, summaries: summaries)
 
         LHCard {
@@ -1119,37 +1126,41 @@ public struct AppExportView: View {
                 }
                 .pickerStyle(.segmented)
 
-                switch selectedAreaFilter {
-                case .none:
-                    Text(t("Optional area filters affect imported history only. Saved Live Tracks always keep their full recorded geometry."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                case .bounds:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(t("Enter latitude and longitude bounds. Values are combined with any upstream export filters."))
+                if hideCoordinates && selectedAreaFilter != .none {
+                    Label("•••, •••", systemImage: "lock.fill")
+                } else {
+                    switch selectedAreaFilter {
+                    case .none:
+                        Text(t("Optional area filters affect imported history only. Saved Live Tracks always keep their full recorded geometry."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        HStack(spacing: 12) {
-                            TextField(t("Min lat"), text: $boundsMinLat).textFieldStyle(.roundedBorder)
-                            TextField(t("Max lat"), text: $boundsMaxLat).textFieldStyle(.roundedBorder)
+                    case .bounds:
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(t("Enter latitude and longitude bounds. Values are combined with any upstream export filters."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                TextField(t("Min lat"), text: $boundsMinLat).textFieldStyle(.roundedBorder)
+                                TextField(t("Max lat"), text: $boundsMaxLat).textFieldStyle(.roundedBorder)
+                            }
+                            HStack(spacing: 12) {
+                                TextField(t("Min lon"), text: $boundsMinLon).textFieldStyle(.roundedBorder)
+                                TextField(t("Max lon"), text: $boundsMaxLon).textFieldStyle(.roundedBorder)
+                            }
                         }
-                        HStack(spacing: 12) {
-                            TextField(t("Min lon"), text: $boundsMinLon).textFieldStyle(.roundedBorder)
-                            TextField(t("Max lon"), text: $boundsMaxLon).textFieldStyle(.roundedBorder)
+                    case .polygon:
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(t("Enter one `lat,lon` pair per line. At least three vertices are required."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            TextEditor(text: $polygonCoordinatesText)
+                                .frame(minHeight: 96)
+                                .padding(4)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .stroke(Color.secondary.opacity(0.2))
+                                )
                         }
-                    }
-                case .polygon:
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(t("Enter one `lat,lon` pair per line. At least three vertices are required."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        TextEditor(text: $polygonCoordinatesText)
-                            .frame(minHeight: 96)
-                            .padding(4)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(Color.secondary.opacity(0.2))
-                            )
                     }
                 }
 
@@ -1176,7 +1187,9 @@ public struct AppExportView: View {
     @ViewBuilder
     private func bottomBar(selection: ExportSelectionState, summaries: [DaySummary]) -> some View {
         LHExportBottomBar(
-            summary: ExportPresentation.bottomBarSummary(
+            summary: privacy.policy?.enabled != false
+                ? (preferences.appLanguage.isGerman ? "Exportschutz · nur Strecken" : "Protected export · tracks only")
+                : ExportPresentation.bottomBarSummary(
                 importedExport: session.content?.export,
                 selection: selection,
                 recordedTracks: liveLocation.recordedTracks,
@@ -1196,7 +1209,9 @@ public struct AppExportView: View {
                 language: preferences.appLanguage
             ),
             onExport: {
-                prepareExport(selection: selection, summaries: summaries)
+                privacy.reload()
+                approvedPolicy = privacy.policy
+                confirmExport = true
             }
         )
     }
@@ -1308,13 +1323,7 @@ public struct AppExportView: View {
 
     @ViewBuilder
     private func compactPreviewSummary(selection: ExportSelectionState, summaries: [DaySummary]) -> some View {
-        let review = ExportPresentation.reviewSnapshot(
-            importedExport: session.content?.export,
-            selection: selection,
-            recordedTracks: liveLocation.recordedTracks,
-            queryFilter: effectiveQueryFilter,
-            mode: effectiveExportMode
-        )
+        let review = reviewForSelection(selection)
 
         VStack(alignment: .leading, spacing: 10) {
             Label(
@@ -1474,6 +1483,35 @@ public struct AppExportView: View {
 
     // MARK: - Export Logic
 
+    private func exportCopy(_ selection: ExportSelectionState) -> [Day] {
+        if privacy.policy?.enabled == true && !effectiveExportMode.includesTracks { return [] }
+        return exportCache.copy(content: session.content, selection: selection,
+                                tracks: liveLocation.recordedTracks, filter: effectiveQueryFilter,
+                                mutations: pathMutations, policy: privacy.policy)
+    }
+
+    private func reviewForSelection(_ selection: ExportSelectionState) -> ExportPresentation.ReviewSnapshot {
+        guard privacy.policy?.enabled != false else {
+            return ExportPresentation.reviewSnapshot(
+                importedExport: session.content?.export, selection: selection,
+                recordedTracks: liveLocation.recordedTracks, queryFilter: effectiveQueryFilter,
+                mode: effectiveExportMode
+            )
+        }
+        let days = exportCopy(selection)
+        let routeCount = days.reduce(0) { $0 + $1.paths.count }
+        let points = days.reduce(0) { sum, day in sum + day.paths.reduce(0) { $0 + $1.points.count } }
+        let readiness: ExportReadiness = selection.isEmpty ? .nothingSelected :
+            (days.isEmpty ? .noExportableContent(selectedSourceCount: selection.totalCount) :
+                .ready(selectedSourceCount: selection.totalCount, exportableSourceCount: days.count,
+                       routeCount: routeCount, waypointCount: 0, selectedDayCount: selection.selectedDayCount,
+                       selectedRecordedTrackCount: selection.selectedRecordedTrackCount))
+        return .init(readiness: readiness, selectedDayCount: selection.selectedDayCount,
+                     selectedRecordedTrackCount: selection.selectedRecordedTrackCount,
+                     routeCount: routeCount, waypointCount: 0, pointCount: points,
+                     selectedDates: Array(Set(days.map(\.date))).sorted())
+    }
+
     private func isExportReady(selection: ExportSelectionState, summaries: [DaySummary]) -> Bool {
         switch ExportPresentation.readiness(
             importedExport: session.content?.export,
@@ -1488,11 +1526,17 @@ public struct AppExportView: View {
     }
 
     private func selectedDistance(selection: ExportSelectionState, summaries _: [DaySummary]) -> Double {
+        if privacy.policy?.enabled != false {
+            return exportCopy(selection).reduce(0) { sum, day in
+                sum + day.paths.reduce(0) { $0 + PathDistanceCalculator.effectiveDistance(for: $1) }
+            }
+        }
         let exportDays = ExportSelectionContent.exportDays(
             importedExport: session.content?.export,
             selection: selection,
             recordedTracks: liveLocation.recordedTracks,
-            queryFilter: effectiveQueryFilter
+            queryFilter: effectiveQueryFilter,
+            mutations: pathMutations
         )
         return exportDays.reduce(0) { partial, day in
             partial + day.paths.reduce(0) { $0 + ($1.distanceM ?? 0) }
@@ -1500,7 +1544,8 @@ public struct AppExportView: View {
     }
 
     private func exportFilenamePreview(selection: ExportSelectionState, summaries: [DaySummary]) -> String {
-        ExportPresentation.suggestedFilename(
+        if privacy.policy?.enabled == true { return "LH2GPX-private.\(selectedFormat.fileExtension)" }
+        return ExportPresentation.suggestedFilename(
             selection: selection,
             summaries: summaries,
             recordedTracks: liveLocation.recordedTracks,
@@ -1570,7 +1615,29 @@ public struct AppExportView: View {
         dismiss()
     }
 
-    private func prepareExport(selection: ExportSelectionState, summaries: [DaySummary]) {
+    private var privacyNotice: String {
+        let de = preferences.appLanguage.isGerman
+        guard let policy = approvedPolicy else {
+            return de ? "Privatzonen nicht lesbar. Export gesperrt." : "Private zones unavailable. Export blocked."
+        }
+        if policy.enabled {
+            return de ? "Geschützte Kopie mit Tagesdatum. Nur verbleibende Strecken, ohne Wegpunkte, Aktivitäten oder genaue Zeiten." :
+                "Protected copy with dates. Remaining tracks only, without waypoints, activities or precise times."
+        }
+        return de ? "Ohne Maskierung. Die Datei kann genaue Standorte und Zeiten enthalten." :
+            "Unmasked. The file may contain precise locations and times."
+    }
+
+    private func prepareExport(selection: ExportSelectionState, summaries: [DaySummary], sharing: Bool) {
+        privacy.reload()
+        guard let policy = privacy.policy, policy == approvedPolicy else {
+            exportError = preferences.appLanguage.isGerman ? "Datenschutz prüfen und erneut versuchen." : "Review privacy settings and retry."
+            return
+        }
+        if policy.enabled && !effectiveExportMode.includesTracks {
+            exportError = preferences.appLanguage.isGerman ? "Bei aktivem Schutz bitte Strecken wählen." : "Select tracks when protection is active."
+            return
+        }
         guard isExportReady(selection: selection, summaries: summaries) else {
             exportError = ExportPresentation.helperMessage(
                 importedExport: session.content?.export,
@@ -1584,14 +1651,7 @@ public struct AppExportView: View {
             return
         }
 
-        let exportDays = ExportSelectionContent.exportDays(
-            importedExport: session.content?.export,
-            selection: selection,
-            recordedTracks: liveLocation.recordedTracks,
-            queryFilter: effectiveQueryFilter,
-            mutations: pathMutations
-        )
-
+        let exportDays = exportCopy(selection)
         guard !exportDays.isEmpty else {
             exportError = t("The current selection contains no exportable route paths.")
             return
@@ -1607,7 +1667,7 @@ public struct AppExportView: View {
                 #if canImport(UniformTypeIdentifiers)
                 exportContentType = .kmz
                 #endif
-                isExporting = true
+                presentPreparedDocument(sharing: sharing)
             } catch {
                 exportError = t("KMZ export failed. Please try again or choose a different file format.")
             }
@@ -1640,7 +1700,18 @@ public struct AppExportView: View {
         #if canImport(UniformTypeIdentifiers)
         exportContentType = selectedFormat.contentType
         #endif
-        isExporting = true
+        presentPreparedDocument(sharing: sharing)
+    }
+
+    private func presentPreparedDocument(sharing: Bool) {
+        guard sharing, let document = exportDocument else {
+            isExporting = true
+            return
+        }
+        do {
+            sharedFile = try PrivateShareFile(document: document)
+        } catch { exportError = error.localizedDescription }
+        exportDocument = nil
     }
 
     private func pruneInvalidRecordedTrackSelection(validTracks: [RecordedTrack]) {

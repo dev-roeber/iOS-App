@@ -654,6 +654,17 @@ final class AppContentLoaderTests: XCTestCase {
         XCTAssertEqual(content.daySummaries.first?.totalPathPointCount, 500_000)
     }
 
+    func testBufferedWorkBudgetAccumulatesAcrossCandidates() throws {
+        let url = try makeZip(entries: ["one.json": Data("{}".utf8), "two.json": Data("{}".utf8),
+                                        "location-history.json": minimalGoogleTimelineData()])
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertThrowsError(try AppContentLoader.loadZipContent(from: url, bufferedWorkLimit: 3)) {
+            guard case AppContentLoaderError.fileTooLarge = $0 else { return XCTFail("Expected archive limit") }
+        }
+        let result = try AppContentLoader.loadZipContent(from: url, bufferedWorkLimit: 4)
+        XCTAssertEqual(result.daySummaries.count, 1)
+    }
+
     func testZipBufferBoundaryAndOversizedPreferredEntry() throws {
         let data = try Data(contentsOf: TestSupport.contractFixtureURL(named: "golden_app_export_sample_small.json"))
         let url = try makeZip(entries: ["app_export.json": data, "timeline.json": minimalGoogleTimelineData()])

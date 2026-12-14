@@ -272,6 +272,11 @@ final class LH2GPXWrapperUITests: XCTestCase {
         let exportAction = app.buttons.matching(identifier: "export.primaryButton").firstMatch
         if exportAction.waitForExistence(timeout: 5), exportAction.isEnabled {
             exportAction.tap()
+            let confirm = app.buttons.matching(
+                NSPredicate(format: "label == %@ OR label == %@", "Datei sichern", "Save file")
+            ).firstMatch
+            guard confirm.waitForExistence(timeout: 5) else { return XCTFail("Missing export confirmation") }
+            confirm.tap()
             XCTAssertTrue(waitForExportPresentation(in: app, timeout: 10))
             dismissPresentedExportUI(in: app)
         }
@@ -644,7 +649,7 @@ final class LH2GPXWrapperUITests: XCTestCase {
     private func waitForExportPresentation(in app: XCUIApplication, timeout: TimeInterval) -> Bool {
         let started = Date()
         while Date().timeIntervalSince(started) < timeout {
-            if app.buttons["Cancel"].exists ||
+            if app.buttons["Abbrechen"].exists || app.buttons["Cancel"].exists ||
                 app.navigationBars.buttons["Cancel"].exists ||
                 springboard.buttons["Cancel"].exists ||
                 springboard.buttons["Save"].exists ||

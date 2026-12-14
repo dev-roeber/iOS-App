@@ -4,6 +4,7 @@ import LocationHistoryConsumerAppSupport
 final class RecordedTrackStoreTests: XCTestCase {
     func testLoadReturnsEmptyWhenStoreFileIsMissing() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
         let store = RecordedTrackFileStore(baseDirectory: root)
 
         let tracks = try store.loadTracks()
@@ -13,6 +14,7 @@ final class RecordedTrackStoreTests: XCTestCase {
 
     func testSaveAndLoadRoundTripsTracks() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
         let store = RecordedTrackFileStore(baseDirectory: root)
         let track = makeTrack()
 
@@ -24,6 +26,7 @@ final class RecordedTrackStoreTests: XCTestCase {
 
     func testStoreWritesToDedicatedRecordedTracksPath() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
         let store = RecordedTrackFileStore(baseDirectory: root)
 
         try store.saveTracks([makeTrack()])
@@ -32,6 +35,10 @@ final class RecordedTrackStoreTests: XCTestCase {
             .appendingPathComponent("RecordedTracks", isDirectory: true)
             .appendingPathComponent("recorded_live_tracks.json", isDirectory: false)
         XCTAssertTrue(FileManager.default.fileExists(atPath: expectedFile.path))
+        #if os(iOS)
+        XCTAssertEqual(LocalTimelineFileProtection.currentProtection(of: expectedFile),
+                       FileProtectionType.completeUnlessOpen.rawValue)
+        #endif
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("app_export.json").path))
     }
 

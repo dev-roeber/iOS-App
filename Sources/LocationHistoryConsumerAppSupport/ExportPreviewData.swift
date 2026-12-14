@@ -21,9 +21,10 @@ enum ExportPreviewDataBuilder {
         recordedTracks: [RecordedTrack],
         queryFilter: AppExportQueryFilter? = nil,
         mode: ExportMode,
-        mutations: ImportedPathMutationSet = .empty
+        mutations: ImportedPathMutationSet = .empty,
+        privacy: ExportPrivacy? = ExportPrivacy()
     ) -> ExportPreviewData {
-        let exportDays = ExportSelectionContent.exportDays(
+        let selected = ExportSelectionContent.exportDays(
             importedExport: importedExport,
             selection: selection,
             recordedTracks: recordedTracks,
@@ -31,6 +32,12 @@ enum ExportPreviewDataBuilder {
             mutations: mutations
         )
 
+        let exportDays = privacy?.filtered(selected) ?? []
+        return previewData(days: exportDays, selection: selection, mode: mode)
+    }
+
+    static func previewData(days exportDays: [Day], selection: ExportSelectionState,
+                            mode: ExportMode) -> ExportPreviewData {
         let waypointAnnotations = mode.includesWaypoints
             ? ExportWaypointExtractor.waypoints(from: exportDays).compactMap { wp -> DayMapVisitAnnotation? in
                 // Phase Map-Train 2: drop NaN/Inf/sentinel coords at the

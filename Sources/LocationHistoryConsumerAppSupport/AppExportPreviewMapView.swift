@@ -5,6 +5,7 @@ import LocationHistoryConsumer
 
 @available(iOS 17.0, macOS 14.0, *)
 struct AppExportPreviewMapView: View {
+    @AppStorage("privacy.hideNames") private var hideNames = false
     @EnvironmentObject private var preferences: AppPreferences
 
     let previewData: ExportPreviewData
@@ -82,7 +83,7 @@ struct AppExportPreviewMapView: View {
         let map = Map(position: mapPositionBinding) {
             let _ = region
             ForEach(Array(renderData.waypointAnnotations.enumerated()), id: \.offset) { _, annotation in
-                Marker(annotation.semanticType ?? "Waypoint", coordinate: annotation.coordinate)
+                Marker(hideNames ? "Waypoint" : (annotation.semanticType ?? "Waypoint"), coordinate: annotation.coordinate)
                 .tint(MapPalette.visitColor(for: annotation.semanticType))
             }
             ForEach(Array(renderData.pathOverlays.enumerated()), id: \.offset) { _, path in

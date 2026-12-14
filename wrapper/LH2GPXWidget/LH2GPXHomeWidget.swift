@@ -302,7 +302,7 @@ struct LH2GPXHomeWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: LH2GPXProvider()) { entry in
-            LH2GPXWidgetEntryView(entry: entry)
+            LH2GPXWidgetEntryView(entry: entry).privacySensitive()
         }
         .configurationDisplayName("LH2GPX")
         .description(WidgetStr.widgetDescription)

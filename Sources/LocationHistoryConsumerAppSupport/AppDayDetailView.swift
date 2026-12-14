@@ -8,6 +8,7 @@ import MapKit
 // MARK: - Day Detail
 
 public struct AppDayDetailView: View {
+    @AppStorage("privacy.hideNames") private var hideNames = false
     @EnvironmentObject private var preferences: AppPreferences
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     let detail: DayDetailViewState?
@@ -832,10 +833,10 @@ public struct AppDayDetailView: View {
     private func visitCard(_ visit: DayDetailViewState.VisitItem) -> some View {
         coloredCard(color: CardAccent.visit) {
             HStack(spacing: 6) {
-                Image(systemName: iconForVisitType(visit.semanticType))
+                Image(systemName: iconForVisitType(hideNames ? nil : visit.semanticType))
                     .foregroundColor(CardAccent.visit)
                     .font(.subheadline)
-                Text(t(visit.semanticType?.capitalized ?? "Visit"))
+                Text(hideNames ? t("Visit") : t(visit.semanticType?.capitalized ?? "Visit"))
                     .font(.subheadline.weight(.medium))
             }
             if let start = visit.startTime, let end = visit.endTime {

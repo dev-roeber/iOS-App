@@ -19,6 +19,7 @@ public final class AppDayMapCameraController: ObservableObject {
 
 @available(iOS 17.0, macOS 14.0, *)
 public struct AppDayMapView: View {
+    @AppStorage("privacy.hideNames") private var hideNames = false
     @EnvironmentObject private var preferences: AppPreferences
     let mapData: DayMapData
     /// When `true` the map fills available height (for landscape side-by-side layouts).
@@ -215,10 +216,10 @@ public struct AppDayMapView: View {
 
             ForEach(renderData.visitAnnotations) { visit in
                 Marker(
-                    t(displayNameForVisitType(visit.semanticType, default: "Visit")),
+                    hideNames ? t("Visit") : t(displayNameForVisitType(visit.semanticType, default: "Visit")),
                     coordinate: visit.coordinate
                 )
-                .tint(MapPalette.visitColor(for: visit.semanticType))
+                .tint(MapPalette.visitColor(for: hideNames ? nil : visit.semanticType))
             }
         }
         .mapStyle(AppMapStyleResolver.mapStyle(for: preferences.preferredMapStyle, showsRealisticElevation: preferences.mapShowsRealisticElevation))

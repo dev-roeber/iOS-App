@@ -77,6 +77,9 @@ public enum AppContentLoaderError: LocalizedError {
         case let .decodeFailed(name):
             return "'\(name)' could not be decoded. The file may have been created with an incompatible version of the LocationHistory2GPX tool."
         case let .fileTooLarge(name):
+            if name.lowercased().hasSuffix(".zip") {
+                return "'\(name)' exceeds the 256 MiB budget for buffered archive reads. Select a smaller archive."
+            }
             return "'\(name)' exceeds the 256 MB limit for JSON imports."
         case let .jsonNotFoundInZip(name):
             return "'\(name)' does not contain a supported location history export. The ZIP must contain exactly one compatible LH2GPX export JSON, one Google Timeline JSON such as location-history.json, or a GPX/TCX track file."
@@ -132,10 +135,10 @@ public enum AppContentLoader {
         autoRestoreMode: Bool = false,
         onPhase: (@Sendable (ImportPhase) -> Void)? = nil
     ) async throws -> AppSessionContent {
-        ImportMemoryProbe.log("import.fileSelected \(url.lastPathComponent)")
+        ImportMemoryProbe.log("import.fileSelected")
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
-            ImportMemoryProbe.log("loader.start \(url.lastPathComponent)")
+            ImportMemoryProbe.log("loader.start")
             onPhase?(.reading)
             try assertAutoRestoreEligible(
                 url: url,
@@ -482,7 +485,8 @@ public enum AppContentLoader {
     static func loadZipContent(
         from url: URL,
         onPhase: (@Sendable (ImportPhase) -> Void)? = nil,
-        memoryLimit: Int64 = maximumInMemoryImportBytes
+        memoryLimit: Int64 = maximumInMemoryImportBytes,
+        bufferedWorkLimit: Int64 = maxSupportedFileSizeBytes
     ) throws -> AppSessionContent {
         let zipName = url.lastPathComponent
         let archive: Archive
@@ -515,6 +519,7 @@ public enum AppContentLoader {
         // Retain only entry metadata between attempts. A valid canonical
         // export wins regardless of archive order. Re-read the winner only
         // when ambiguity requires checking another noncanonical candidate.
+        var remaining = bufferedWorkLimit
         var winner: Entry?
         func decode(_ entry: Entry) throws -> AppExport? {
             guard let data = try bufferedEntry(entry) else { return nil }
@@ -523,7 +528,10 @@ public enum AppContentLoader {
         func bufferedEntry(_ entry: Entry) throws -> Data? {
             // Never silently substitute a lower-priority source when the
             // selected candidate could not be checked within the budget.
-            try readZipEntry(entry, archive: archive, name: zipName, limit: memoryLimit)
+            let size = Int64(clamping: entry.uncompressedSize)
+            guard size <= remaining else { throw AppContentLoaderError.fileTooLarge(zipName) }
+            remaining -= size
+            return try readZipEntry(entry, archive: archive, name: zipName, limit: memoryLimit)
         }
         func content(_ export: AppExport) -> AppSessionContent {
             onPhase?(.building)
@@ -586,6 +594,9 @@ public enum AppContentLoader {
             let crc = try archive.extract(entry, bufferSize: 65536) { chunk in
                 try Task.checkCancellation()
                 try checkSize(Int64(data.count) + Int64(chunk.count))
+                guard UInt64(data.count) + UInt64(chunk.count) <= entry.uncompressedSize else {
+                    throw AppContentLoaderError.decodeFailed(name)
+                }
                 data.append(chunk)
             }
             guard crc == entry.checksum, data.count == entry.uncompressedSize else {

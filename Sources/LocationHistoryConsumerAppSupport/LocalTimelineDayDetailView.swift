@@ -11,6 +11,7 @@ import SwiftUI
 /// werden — Phase-9B verzichtet komplett auf das Anzeigen der Geometrie und
 /// dokumentiert lediglich, dass Punkte vorhanden sind.
 public struct LocalTimelineDayDetailView: View {
+    @AppStorage("privacy.hideNames") private var hideNames = false
 
     public typealias ViewState = LocalTimelineDayDetailViewStateAdapter.ViewState
 
@@ -123,7 +124,7 @@ public struct LocalTimelineDayDetailView: View {
             sectionTitle("Visits", count: state.visits.count)
             ForEach(state.visits, id: \.id) { visit in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(visit.name ?? "Unnamed visit")
+                    Text(hideNames ? "Visit" : (visit.name ?? "Unnamed visit"))
                         .font(.subheadline)
                     Text(formatTimeRange(start: visit.startTime, end: visit.endTime))
                         .font(.footnote)

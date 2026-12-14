@@ -33,6 +33,22 @@ final class LGFeaturesUITests: XCTestCase {
     // MARK: - Heatmap als 5. Quick-Action
 
     @MainActor
+    func testPrivacyCoverHidesMainWindowUntilResumed() throws {
+        let app = launchedApp()
+        let menu = app.buttons["appshell.actionsMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        let hide = app.buttons["appshell.menu.hideNow"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        hide.tap()
+        let resume = app.buttons["privacy.unlock"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertFalse(menu.isHittable)
+        resume.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertFalse(resume.exists)
+    }
+
     func testHeatmapQuickActionPillExists() throws {
         // Existence-Check für die Heatmap-Quick-Action-Pill (Commit dfa884e
         // re-integriert AppHeatmapView via mapTab.quickActions.heatmap in

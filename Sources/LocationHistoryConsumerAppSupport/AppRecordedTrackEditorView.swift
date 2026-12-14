@@ -4,6 +4,7 @@ import MapKit
 
 @available(iOS 17.0, macOS 14.0, *)
 struct AppRecordedTrackEditorView: View {
+    @AppStorage("privacy.hideCoordinates") private var hideCoordinates = false
     @EnvironmentObject private var preferences: AppPreferences
     @Environment(\.dismiss) private var dismiss
 
@@ -359,19 +360,23 @@ struct AppRecordedTrackEditorView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    TextField(
-                        t("Latitude"),
-                        value: latitudeBinding(for: index),
-                        format: .number.precision(.fractionLength(0...6))
-                    )
-                    .textFieldStyle(.roundedBorder)
+                    if hideCoordinates {
+                        Label("•••, •••", systemImage: "lock.fill")
+                    } else {
+                        TextField(
+                            t("Latitude"),
+                            value: latitudeBinding(for: index),
+                            format: .number.precision(.fractionLength(0...6))
+                        )
+                        .textFieldStyle(.roundedBorder)
 
-                    TextField(
-                        t("Longitude"),
-                        value: longitudeBinding(for: index),
-                        format: .number.precision(.fractionLength(0...6))
-                    )
-                    .textFieldStyle(.roundedBorder)
+                        TextField(
+                            t("Longitude"),
+                            value: longitudeBinding(for: index),
+                            format: .number.precision(.fractionLength(0...6))
+                        )
+                        .textFieldStyle(.roundedBorder)
+                    }
 
                     TextField(
                         t("Accuracy (m)"),

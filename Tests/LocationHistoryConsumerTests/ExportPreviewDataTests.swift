@@ -3,6 +3,32 @@ import LocationHistoryConsumer
 @testable import LocationHistoryConsumerAppSupport
 
 final class ExportPreviewDataTests: XCTestCase {
+    func testPrivatePreviewCacheInvalidatesOnPolicyAndDeletionChanges() throws {
+        let export = exportWith(days: """
+        {"date":"2024-05-01","visits":[],"activities":[],"paths":[{"points":[
+          {"lat":50,"lon":7.98},{"lat":50,"lon":7.99},{"lat":50,"lon":8},
+          {"lat":50,"lon":8.01},{"lat":50,"lon":8.02}
+        ]}]}
+        """)
+        let content = AppSessionContent(export: export, source: .importedFile(filename: "test.json"))
+        var selection = ExportSelectionState()
+        selection.toggle("2024-05-01")
+        let cache = ExportCopyCache()
+        func preview(_ policy: ExportPrivacy?, mutations: ImportedPathMutationSet = .empty) -> ExportPreviewData {
+            let days = cache.copy(content: content, selection: selection, tracks: [], filter: nil,
+                                  mutations: mutations, policy: policy)
+            return ExportPreviewDataBuilder.previewData(days: days, selection: selection, mode: .both)
+        }
+        let policy = ExportPrivacy(zones: [.init(latitude: 50, longitude: 8, radius: 100)])
+        XCTAssertEqual(preview(.init()).pathOverlays.count, 1)
+        XCTAssertEqual(preview(policy).pathOverlays.count, 2)
+        XCTAssertFalse(preview(nil).hasMapContent)
+        XCTAssertFalse(preview(policy, mutations: .init(deletions: [.init(dayKey: "2024-05-01", pathIndex: 0)])).hasMapContent)
+        XCTAssertEqual(preview(policy).pathOverlays.count, 2)
+        selection.clearAll()
+        XCTAssertFalse(preview(policy).hasMapContent)
+    }
+
     func testPreviewDataUsesSelectedImportedDaysAndSavedTracks() {
         let export = exportWith(days: """
         {

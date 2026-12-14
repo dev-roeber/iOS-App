@@ -28,7 +28,7 @@ private struct TrackingLockScreenView: View {
                 // symbolEffect requires iOS 17+; omitted for 16.2 compat
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(context.attributes.trackName.isEmpty ? WidgetStr.liveTrack : context.attributes.trackName)
+                Text(WidgetStr.liveTrack)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -110,7 +110,7 @@ struct TrackingLiveActivityWidget: Widget {
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TrackingAttributes.self) { context in
-            TrackingLockScreenView(context: context)
+            TrackingLockScreenView(context: context).privacySensitive()
         } dynamicIsland: { context in
             let primary = primaryValue(for: context)
             return DynamicIsland {
@@ -134,7 +134,7 @@ struct TrackingLiveActivityWidget: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack {
-                        Text(context.attributes.trackName.isEmpty ? WidgetStr.liveTrack : context.attributes.trackName)
+                        Text(WidgetStr.liveTrack)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -174,7 +174,7 @@ struct TrackingLiveActivityWidget: Widget {
                 Image(systemName: context.state.isPaused ? "pause.circle.fill" : "location.fill.viewfinder")
                     .foregroundStyle(context.state.isPaused ? .orange : Color.accentColor)
             } compactTrailing: {
-                compactTrailingView(context: context)
+                compactTrailingView(context: context).privacySensitive()
             } minimal: {
                 minimalView(context: context)
             }

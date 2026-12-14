@@ -3,3 +3,4 @@
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "Background recording only happens when you explicitly enable it. Locations stay on the device unless you configure an upload server.";
 "NSPhotoLibraryAddUsageDescription" = "Required to save exported map snapshots to your photo library.";
 "NSUserTrackingUsageDescription" = "LH2GPX does not track you; this permission is only requested if a third-party integration is enabled.";
+"NSFaceIDUsageDescription" = "Unlock your private location history in LH2GPX.";

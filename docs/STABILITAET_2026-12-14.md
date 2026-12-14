@@ -1,6 +1,6 @@
 # LH2GPX · Stabilitätsupdate 1A–1C
 
-Codex, 14.12.2026 · Basis a33e47b auf work · Anschluss an [Analyse](REVIEW_2026-12-14.md) und [Funktionsabgleich](FUNKTIONSABGLEICH_650.md). Der App-Store-Stand bleibt unverändert. Kein Push oder Upload. Mindestversion iOS 17 und Standardpfad bleiben erhalten.
+Codex, 14.12.2026 · Basis a33e47b auf work · Anschluss an [Analyse](REVIEW_2026-12-14.md) und [Funktionsabgleich](FUNKTIONSABGLEICH_650.md). Der App-Store-Stand bleibt unverändert. Historischer Stand vor Push. Siehe [aktuelle Übergabe](PRIVATSPHAERE_2026-12-14.md). Mindestversion iOS 17 und Standardpfad bleiben erhalten.
 
 ## 1A · Import und Datenbestand
 

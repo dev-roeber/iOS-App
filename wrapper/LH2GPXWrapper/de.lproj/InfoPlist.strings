@@ -3,3 +3,4 @@
 "NSLocationAlwaysAndWhenInUseUsageDescription" = "Hintergrund-Aufzeichnung nur, wenn du sie explizit aktivierst. Standorte bleiben auf dem Gerät, sofern du keinen Upload-Server konfigurierst.";
 "NSPhotoLibraryAddUsageDescription" = "Damit exportierte Karten-Snapshots in deine Foto-Bibliothek gespeichert werden können.";
 "NSUserTrackingUsageDescription" = "LH2GPX trackt dich nicht; diese Erlaubnis wird nur abgefragt, falls eine Drittanbieter-Integration aktiviert ist.";
+"NSFaceIDUsageDescription" = "Entsperre deinen persönlichen Standortverlauf in LH2GPX.";

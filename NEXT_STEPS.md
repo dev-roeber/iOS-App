@@ -6,8 +6,9 @@ Bereinigt gemaess AGENTS.md-Governance ("NEXT_STEPS darf nur offene, priorisiert
 ### Prioritäten vom 14.12.2026 · [Analyse und KI-Übergabe](docs/REVIEW_2026-12-14.md)
 
 - [ ] P0 [Stabilitätsupdate 1A–1C](docs/STABILITAET_2026-12-14.md) unter Xcode prüfen. Original-ZIP und JSON auf Hardware getrennt messen. Datenübernahme aus bestehender Installation absichern.
+- [ ] P0 [Privatsphäre](docs/PRIVATSPHAERE_2026-12-14.md) auf isoliertem Gerät abnehmen, inklusive Gerätesperre, Bildschirmaufnahme, Widgets und Freigabe.
 - [ ] P1 Linienbudget und Zoom in beiden Kartenansichten profilieren. Vor Merge parallele Formatter-Änderungen abgleichen.
-- [ ] P1 Store vor Freigabe auf Datenparität prüfen, abgeleitete Aktivitätspfade unterscheiden und Tagesabfragen paginieren. Standard bleibt aus.
+- [ ] P1 Store vor Freigabe auf Datenparität prüfen, abgeleitete Aktivitätspfade unterscheiden und Seitenwechsel bei identischem Datum auf iOS prüfen. Standard bleibt aus.
 - [ ] Release-Status anhand README vom 12.12. und aktueller Cloud-/ASC-Daten abgleichen. Die folgenden Mai-Buildnummern sind historisch.
 
 ### Verbleibend offen — Xcode Cloud Archive-Fail Build 155/156 Retest (2026-05-08)

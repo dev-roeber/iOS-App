@@ -13,6 +13,7 @@ import Charts
 #endif
 
 public struct AppInsightsContentView: View {
+    @AppStorage("privacy.hideNames") private var hideNames = false
     private struct InsightsDerivedModel {
         let trendItems: [InsightsMonthlyTrendItem]
         let availableWeekdayMetrics: [InsightsWeekdayMetric]
@@ -1264,7 +1265,7 @@ public struct AppInsightsContentView: View {
         }
 
         insightSection(t("Visit Types"), icon: "mappin.and.ellipse") {
-            if !insights.visitTypeBreakdown.isEmpty {
+            if !hideNames && !insights.visitTypeBreakdown.isEmpty {
                 #if canImport(Charts)
                 visitTypeChart
                 #endif

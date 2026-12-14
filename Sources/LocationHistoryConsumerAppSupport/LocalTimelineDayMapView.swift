@@ -16,6 +16,7 @@ import SwiftUI
 /// - Heatmap-/Overview-/Live-Tracking-Logik
 /// - eager `coord_blob`-Decodierung außerhalb der `selectedPathIDs`
 public struct LocalTimelineDayMapView: View {
+    @AppStorage("privacy.hideCoordinates") private var hideCoordinates = false
 
     public typealias ViewState = LocalTimelineDayMapViewState
 
@@ -174,7 +175,7 @@ public struct LocalTimelineDayMapView: View {
     }
 
     private func format(_ d: Double) -> String {
-        String(format: "%.4f", d)
+        hideCoordinates ? "•••" : String(format: "%.4f", d)
     }
 }
 #endif

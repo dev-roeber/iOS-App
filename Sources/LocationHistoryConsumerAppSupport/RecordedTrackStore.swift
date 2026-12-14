@@ -38,6 +38,9 @@ public struct RecordedTrackFileStore: RecordedTrackStoring {
             return []
         }
 
+        #if os(iOS)
+        try LocalTimelineFileProtection.applyDefaultProtection(to: storageURL)
+        #endif
         let data = try Data(contentsOf: storageURL)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -57,7 +60,11 @@ public struct RecordedTrackFileStore: RecordedTrackStoring {
             tracks: tracks.sorted { $0.startedAt > $1.startedAt }
         )
         let data = try encoder.encode(payload)
+        #if os(iOS)
+        try data.write(to: storageURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+        #else
         try data.write(to: storageURL, options: .atomic)
+        #endif
 
         // Recorded live tracks contain user GPS coordinates. Mark the
         // directory and the file as excluded from iCloud / iTunes backup so

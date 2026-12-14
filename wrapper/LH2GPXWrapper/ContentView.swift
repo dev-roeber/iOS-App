@@ -227,6 +227,12 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("appshell.menu.options")
             .accessibilityHint(t("Opens app settings — language, units, live recording, upload, iCloud and privacy options."))
+            Button {
+                NotificationCenter.default.post(name: Notification.Name("LH2GPX.hideNow"), object: nil)
+            } label: {
+                Label(preferences.appLanguage.isGerman ? "Jetzt verdecken" : "Hide now", systemImage: "eye.slash")
+            }
+            .accessibilityIdentifier("appshell.menu.hideNow")
             if session.hasLoadedContent || session.message?.kind == .error {
                 Divider()
                 Button(role: .destructive, action: clearCurrentContent) {

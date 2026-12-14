@@ -701,6 +701,7 @@ struct AppPrivacyOptionsView: View {
 
     var body: some View {
         Form {
+            PrivacyOptionsView(german: preferences.appLanguage.isGerman)
             Section {
                 privacyRow(label: t("Location Data"), value: t("Stored locally on this device"))
                 privacyRow(label: t("Server Upload"), value: serverUploadPrivacyValue)

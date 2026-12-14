@@ -94,7 +94,7 @@ public final class ActivityManager {
     private func _startActivityInternal(trackName: String, startTime: Date) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
-        let attributes = TrackingAttributes(trackName: trackName, startTime: startTime)
+        let attributes = TrackingAttributes(trackName: "", startTime: startTime)
         let initialState = TrackingStatus(
             isRecording: true,
             distanceMeters: 0,

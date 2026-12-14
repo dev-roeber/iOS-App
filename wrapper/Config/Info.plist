@@ -22,6 +22,8 @@
 	<string>$(GIT_COMMIT_SHA)</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Your location is used only inside LH2GPX to continue a live track you started manually, even when the app is no longer in the foreground.</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Unlock your private location history in LH2GPX.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your location is used only inside LH2GPX to show your position on the map and to record live tracks you start manually.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
