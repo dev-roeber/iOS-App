@@ -601,12 +601,12 @@
         }
       }
     },
-    "Beantwortet eine Frage zu deinen Wegen, Strecken und Orten mit Apple Intelligence.": {
+    "Beantwortet eine Frage zu deinen Wegen, Strecken und Orten.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Answers a question about your trips, distances and places with Apple Intelligence."
+            "value": "Answers a question about your trips, distances and places."
           }
         }
       }
