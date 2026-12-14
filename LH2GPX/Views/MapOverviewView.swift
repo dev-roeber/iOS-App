@@ -10,6 +10,7 @@ struct MapOverviewView: View {
     @AppStorage(AppSettings.mapWeatherKey) private var showMapWeather = true
     @State private var weather = LiveWeatherModel()
     @State private var showWeather = false
+    @State private var showOffline = false
     private let recorder = LocationRecorder.shared
 
     var body: some View {
@@ -18,7 +19,8 @@ struct MapOverviewView: View {
             tracks: recent.flatMap(\.displayTracks),
             visits: recent.flatMap { $0.visits ?? [] },
             livePoints: recorder.points,
-            showsUserLocation: recorder.isRecording
+            showsUserLocation: recorder.isRecording,
+            onRegionChange: { OfflineAreaStore.shared.visibleRect = $0 }
         )
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .topLeading) {
@@ -28,9 +30,29 @@ struct MapOverviewView: View {
                     .padding(.top, Theme.Spacing.s)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                showOffline = true
+            } label: {
+                Image(systemName: "arrow.down.circle")
+                    .font(.headline)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.top, 56)
+            .accessibilityLabel(Text("Gebiet offline laden"))
+        }
         .overlay(alignment: .bottomTrailing) {
             RecordControl(recorder: recorder)
                 .padding(Theme.Spacing.l)
+        }
+        .sheet(isPresented: $showOffline) {
+            NavigationStack {
+                OfflineAreasView(rect: OfflineAreaStore.shared.visibleRect)
+            }
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showWeather) {
             LiveWeatherSheet(model: weather, fallback: fallbackLocation)

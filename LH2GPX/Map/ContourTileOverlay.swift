@@ -54,8 +54,13 @@ nonisolated final class ContourTileOverlay: MKTileOverlay, @unchecked Sendable {
         let scale = 1 << (path.z - sourceZoom)
         let sourceX = path.x / scale, sourceY = path.y / scale
 
-        let url = URL(string: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/\(sourceZoom)/\(sourceX)/\(sourceY).png")!
-        let (data, _) = try await Self.session.data(from: url)
+        // Offline-Gebiete zuerst, sonst aus dem Netz (mit Plattencache).
+        let data: Data
+        if let local = OfflineTiles.localData(z: sourceZoom, x: sourceX, y: sourceY) {
+            data = local
+        } else {
+            data = try await Self.session.data(from: OfflineTiles.remoteURL(z: sourceZoom, x: sourceX, y: sourceY)).0
+        }
         guard let grid = Self.decodeTerrarium(data) else { throw URLError(.cannotDecodeContentData) }
 
         let interval = ContourBuilder.interval(forZoom: path.z)

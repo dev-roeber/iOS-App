@@ -105,6 +105,11 @@ struct SettingsView: View {
                     } label: {
                         Label("Punktabstand", systemImage: "point.3.connected.trianglepath.dotted")
                     }
+                    NavigationLink {
+                        OfflineAreasView()
+                    } label: {
+                        Label("Offline-Gebiete", systemImage: "arrow.down.circle")
+                    }
                     Toggle("Auto-Pause bei Stillstand", isOn: $autoPause)
                 } header: {
                     Text("Aufnahme")
