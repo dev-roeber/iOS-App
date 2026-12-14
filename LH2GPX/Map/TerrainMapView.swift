@@ -15,6 +15,7 @@ struct TerrainMapView: UIViewRepresentable {
     var bottomPadding: CGFloat = 220
     /// Alle Wege dünn und halbtransparent: häufige Strecken leuchten kräftiger.
     var heatmap: HeatmapIndex? = nil
+    var heatRevision: UUID? = nil
     var attributionInset: CGFloat = 0
     /// Meldet den sichtbaren Ausschnitt (z. B. für Offline-Gebiete).
     var onRegionChange: ((MKMapRect) -> Void)?
@@ -46,11 +47,8 @@ struct TerrainMapView: UIViewRepresentable {
         coordinator.onRegionChange = onRegionChange
         coordinator.updateStyle(on: map, style: MapStyle(rawValue: mapStyle) ?? .terrain)
         coordinator.updateContours(on: map, enabled: showContours && heatmap == nil, isDark: colorScheme == .dark)
-        if let heatmap {
-            coordinator.updateHeatmap(on: map, index: heatmap, dark: colorScheme == .dark)
-            return
-        }
-        coordinator.updateContent(on: map, tracks: tracks, visits: visits)
+        let changed = coordinator.syncHeatmap(on: map, index: heatmap, revision: heatRevision, dark: colorScheme == .dark)
+        coordinator.updateContent(on: map, tracks: tracks, visits: visits, fit: !changed && heatmap == nil && !showsUserLocation)
         coordinator.updatePhotos(on: map, locations: photoLocations)
         coordinator.updateLive(on: map, points: livePoints)
         if map.showsUserLocation != showsUserLocation {
@@ -72,7 +70,8 @@ struct TerrainMapView: UIViewRepresentable {
         private var liveCount = 0
         private var style: MapStyle?
         var bottomPadding: CGFloat = 220
-        var attributionInset: CGFloat = 0
+        var heatRevision: UUID? = nil
+    var attributionInset: CGFloat = 0
         private var heatOverlay: HeatTileOverlay?
         var onRegionChange: ((MKMapRect) -> Void)?
 
@@ -136,7 +135,19 @@ struct TerrainMapView: UIViewRepresentable {
             }
         }
 
-        func updateHeatmap(on map: MKMapView, index: HeatmapIndex, dark: Bool) {
+        private var heatRevision: UUID?
+        func syncHeatmap(on map: MKMapView, index: HeatmapIndex?, revision: UUID?, dark: Bool) -> Bool {
+            let changed = (heatOverlay != nil) != (index != nil) || heatRevision != revision
+            if changed, let overlay = heatOverlay {
+                map.removeOverlay(overlay)
+                heatOverlay = nil
+            }
+            heatRevision = revision
+            if let index { updateHeatmap(on:map,index:index,dark:dark) }
+            return changed
+        }
+
+        private func updateHeatmap(on map: MKMapView, index: HeatmapIndex, dark: Bool) {
             guard heatOverlay?.dark != dark else { return }
             let initial = heatOverlay == nil
             if let heatOverlay { map.removeOverlay(heatOverlay) }
@@ -147,7 +158,7 @@ struct TerrainMapView: UIViewRepresentable {
             let rgb = [r, g, b].map { UInt8(clamping: Int($0 * 255)) }
             let overlay = HeatTileOverlay(index: index, dark: dark, color: rgb)
             heatOverlay = overlay
-            if initial {
+            if initial && heatRevision == nil {
                 let bounds = index.bounds
                 let world = MKMapRect.world.size.width
                 let rect = MKMapRect(x: bounds.left * world, y: bounds.top * world,
@@ -161,7 +172,7 @@ struct TerrainMapView: UIViewRepresentable {
             map.addOverlay(overlay, level: .aboveRoads)
         }
 
-        func updateContent(on map: MKMapView, tracks: [Track], visits: [Visit]) {
+        func updateContent(on map: MKMapView, tracks: [Track], visits: [Visit], fit: Bool) {
             let key = tracks.map(\.persistentModelID) + visits.map(\.persistentModelID)
             guard key != contentKey else { return }
             contentKey = key
@@ -186,7 +197,7 @@ struct TerrainMapView: UIViewRepresentable {
                 annotation.title = visit.name
                 map.addAnnotation(annotation)
             }
-            zoomToContent(map)
+            if fit { zoomToContent(map) }
         }
 
         private func zoomToContent(_ map: MKMapView) {

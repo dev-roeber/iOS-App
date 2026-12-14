@@ -19,12 +19,19 @@ public struct Country: Sendable {
         return result
     }()
 
-    public static func parse(_ question: String) -> Self? {
+    private static let states = ["DE-HH":"Hamburg","DE-BE":"Berlin","DE-HB":"Bremen","DE-BY":"Bayern","DE-SN":"Sachsen","DE-RP":"Rheinland-Pfalz","DE-SL":"Saarland","DE-SH":"Schleswig-Holstein","DE-NI":"Niedersachsen","DE-NW":"Nordrhein-Westfalen","DE-BW":"Baden-Württemberg","DE-BB":"Brandenburg","DE-MV":"Mecklenburg-Vorpommern","DE-HE":"Hessen","DE-TH":"Thüringen","DE-ST":"Sachsen-Anhalt"]
+    public var displayName: String { Self.states[code] ?? Locale.current.localizedString(forRegionCode:code) ?? code }
+
+    public static func destination(_ question: String) -> Self? { parse(question, statesAllowed:true) }
+    public static func parse(_ question: String, statesAllowed: Bool = false) -> Self? {
         let q = LocalQuery.normalized(question)
-        let prefixes = ["wann war ich in ","wo war ich in ","war ich schon mal in ","war ich schon einmal in ","war ich jemals in ","war ich in ","when was i in ","where was i in ","have i ever been to ","have i been to "]
+        let prefixes = ["war ich mal in ","war ich einmal in ","wann war ich in ","wo war ich in ","war ich schon mal in ","war ich schon einmal in ","war ich jemals in ","war ich in ","when was i in ","where was i in ","have i ever been to ","have i been to "]
         guard let prefix = prefixes.first(where: { q.hasPrefix($0) }) else { return nil }
         var name = String(q.dropFirst(prefix.count))
         if let article = ["den ","der ","the "].first(where: { name.hasPrefix($0) }) { name.removeFirst(article.count) }
+        if statesAllowed, let state = states.first(where:{ LocalQuery.normalized($0.value) == name }) {
+            return Country(code:state.key,whereAsked:prefix.hasPrefix("wo ") || prefix.hasPrefix("where "))
+        }
         guard let code = names[name] else { return nil }
         return Country(code: code, whereAsked: prefix.hasPrefix("wo ") || prefix.hasPrefix("where "))
     }
@@ -92,7 +99,7 @@ extension Country {
     public static func classify(_ points: [TrackPoint]) throws -> [String?] {
         guard let files = Bundle.module.resourceURL?.appendingPathComponent("Borders") else { throw CocoaError(.fileNoSuchFile) }
         let codes = try FileManager.default.contentsOfDirectory(atPath: files.path)
-            .filter { $0.hasSuffix(".bin") }.map { String($0.dropLast(4)) }.sorted()
+            .filter { $0.count == 6 && $0.hasSuffix(".bin") }.map { String($0.dropLast(4)) }.sorted()
         guard !codes.isEmpty else { throw CocoaError(.fileNoSuchFile) }
         var result = [String?](repeating:nil, count:points.count)
         var remaining = points.indices.filter { points[$0].isValid }

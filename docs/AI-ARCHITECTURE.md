@@ -89,3 +89,4 @@ Neue Hauptfrage lädt neu. Folgefragen filtern denselben Stand. Karten lesen die
 Jahresgrenzen im Gerätekalender. Flugzuordnung ist eine Näherung nach Zielstaat und zeitlicher Nähe.
 Dauer aus vereinigten Besuchsintervallen, ohne Hochrechnung. PDF enthält nur die sichtbare Zusammenfassung.
 TravelPlanTests prüfen Abfragefolge und synthetische Modellantworten. Keine Live-Modellvergleiche.
+Deutsche Bundesländer · Natural Earth 1:10m Admin 1 (Public Domain), https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces.geojson · SHA256 22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5. pack_borders.py separat ausführen und nur DE-*.bin übernehmen.

@@ -13,6 +13,10 @@ struct MapOverviewView: View {
     @State private var showWeather = false
     private let recorder = LocationRecorder.shared
 
+    @State private var heatEnabled = false
+    @State private var heat: HeatmapIndex?
+    @State private var heatRevision: UUID?
+    @State private var heatMessage: String?
     @State private var options = false
     @State private var period = 0
     @State private var anchor = Date.now
@@ -43,17 +47,38 @@ struct MapOverviewView: View {
         }
         let totals = recent.reduce(into: StatsRollup()) { $0.addDay(date: $1.date, meters: $1.distanceMeters) }
         let label = actual.map { HistoryFilter(interval: $0).caption } ?? (de ? "Keine Daten" : "No data")
+        let heatDays = heatEnabled ? recent.map(\.persistentModelID) : nil
+        let layer = heatEnabled ? heat : nil
         // Only the map extends under the tab bar. Controls keep the safe layout.
         GeometryReader { geometry in
             TerrainMapView(
-                tracks: showTracks ? recent.flatMap(\.displayTracks) : [],
+                tracks: showTracks && layer == nil ? recent.flatMap(\.displayTracks) : [],
                 visits: showVisits ? recent.flatMap { $0.visits ?? [] } : [],
                 livePoints: recorder.points,
                 showsUserLocation: recorder.isRecording,
+                heatmap: layer,
+                heatRevision: layer == nil ? nil : heatRevision,
                 attributionInset: geometry.safeAreaInsets.bottom,
                 onRegionChange: { OfflineAreaStore.shared.visibleRect = $0 }
             )
             .ignoresSafeArea(.container, edges: .vertical)
+        }
+        .task(id:heatDays) {
+            heat = nil
+            heatMessage = nil
+            guard let heatDays else { return }
+            do {
+                let index = try await HeatmapView.load(context.container, year:nil, days:heatDays)
+                try Task.checkCancellation()
+                if index.count > 0 {
+                    heatRevision = UUID()
+                    heat = index
+                } else {
+                    heatMessage = de ? "Keine GPS-Spuren im Zeitraum" : "No GPS paths in this period"
+                }
+            } catch {
+                if !Task.isCancelled { heatMessage = de ? "Heatmap nicht verfügbar" : "Heatmap unavailable" }
+            }
         }
         .toolbarBackground(.hidden, for: .tabBar)
         .overlay(alignment: .topLeading) {
@@ -64,18 +89,36 @@ struct MapOverviewView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            Button { options = true } label: {
-                Image(systemName: "square.3.layers.3d").frame(width: 40, height: 40)
+            VStack(spacing:8) {
+                Button { options = true } label: {
+                    Image(systemName: "square.3.layers.3d").frame(width: 40, height: 40)
+                }
+                .accessibilityLabel(de ? "Zeitraum und Ebenen" : "Period and layers")
+                Button { AppNavigation.shared.ask() } label: {
+                    Image(systemName:"sparkles").frame(width:40,height:40)
+                }
+                .accessibilityLabel("Frag deine Wege")
+                Button { heatEnabled.toggle() } label: {
+                    ZStack {
+                        if heatEnabled && heat == nil && heatMessage == nil { ProgressView() }
+                        else { Image(systemName:heatEnabled ? "flame.fill" : "flame") }
+                    }.frame(width:40,height:40)
+                }
+                .tint(heatEnabled ? Color.orange : Color.accentColor)
+                .accessibilityLabel("Heatmap")
+                .accessibilityAddTraits(heatEnabled ? .isSelected : [])
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
-            .accessibilityLabel(de ? "Zeitraum und Ebenen" : "Period and layers")
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.top, Theme.Spacing.s)
         }
         .overlay(alignment: .bottomLeading) {
             Button { options = true } label: {
                 VStack(alignment: .leading, spacing: 3) {
+                    if heatEnabled {
+                        Label(heatMessage ?? "Heatmap",systemImage:"flame.fill").font(.caption.bold())
+                    }
                     Label(label, systemImage: "calendar").font(.caption.bold())
                     Text(String(totals.days.count) + (de ? " Tage · " : " days · ") + (totals.measuredMeters.map { Formatting.distance($0) } ?? "—"))
                         .font(.caption).monospacedDigit()
@@ -113,9 +156,10 @@ struct MapOverviewView: View {
                         Picker(de ? "Kartenstil" : "Map style", selection: $style) {
                             ForEach(MapStyle.allCases) { item in Text(item.title).tag(item) }
                         }
-                        Toggle(de ? "Strecken" : "Tracks", isOn: $showTracks)
+                        Toggle("Heatmap",isOn:$heatEnabled)
+                        Toggle(de ? "Strecken" : "Tracks", isOn: $showTracks).disabled(heat != nil)
                         Toggle(de ? "Aufenthalte und Wegpunkte" : "Visits and waypoints", isOn: $showVisits)
-                        Toggle("Höhenlinien auf der Karte", isOn: $contours)
+                        Toggle("Höhenlinien auf der Karte", isOn: $contours).disabled(heat != nil)
                         if weatherEnabled { Toggle(de ? "Aktuelles Wetter" : "Current weather", isOn: $showMapWeather) }
                     }
                     NavigationLink {

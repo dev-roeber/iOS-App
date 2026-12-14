@@ -53,12 +53,14 @@ struct HeatmapView: View {
     }
 
     @concurrent
-    private static func load(_ container: ModelContainer, year: Int?) async throws -> HeatmapIndex {
+    static func load(_ container: ModelContainer, year: Int?, days: [PersistentIdentifier]? = nil) async throws -> HeatmapIndex {
         let context = ModelContext(container)
         context.autosaveEnabled = false
         let calendar = Calendar.current
         var descriptor = FetchDescriptor<Day>()
-        if let year, let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
+        if let days {
+            descriptor.predicate = #Predicate { days.contains($0.persistentModelID) }
+        } else if let year, let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
            let end = calendar.date(byAdding: .year, value: 1, to: start) {
             descriptor.predicate = #Predicate { $0.date >= start && $0.date < end }
         }

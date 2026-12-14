@@ -23,12 +23,12 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
         let context = ModelContext(container)
         let calendar = Calendar.current
         var rows: [Row] = []
-        if let request = Country.parse(question) {
+        if let request = Country.destination(question) {
             guard let country = try? request.indexed() else {
                 try Task.checkCancellation()
                 return Self(text: de ? "Für dieses Gebiet fehlen lokale Grenzdaten." : "Local borders unavailable.", rows: [], places: true)
             }
-            let name = Locale.current.localizedString(forRegionCode: country.code) ?? country.code
+            let name = country.displayName
             try context.enumerate(FetchDescriptor<Visit>(), batchSize: 128) { visit in
                 try Task.checkCancellation()
                 guard !visit.isWaypoint, let date = visit.startDate,
@@ -38,7 +38,7 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
             }
             rows.sort { $0.date > $1.date }
             if rows.isEmpty {
-                return Self(text: name + (de ? " · Keine gespeicherten Aufenthalte innerhalb der Ländergrenzen gefunden. Durchreisen können fehlen." : " · No recorded stays within the borders. Transit may be missing."), rows: [], places: true)
+                return Self(text: name + (de ? " · Keine gespeicherten Aufenthalte im Gebiet gefunden. Durchreisen können fehlen." : " · No recorded stays within the borders. Transit may be missing."), rows: [], places: true)
             }
             let days = Set(rows.map { calendar.startOfDay(for: $0.date) }).sorted()
             var ranges: [ClosedRange<Date>] = []
@@ -58,7 +58,7 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
             }
             lines += periods
             if ranges.count > periods.count { lines.append(de ? "Weitere Treffer in der Liste." : "More matches in the list.") }
-            lines.append(de ? "Starttage der Aufenthalte · Ländergrenzen näherungsweise (Natural Earth)" : "Visit start dates · approximate borders (Natural Earth)")
+            lines.append(de ? "Starttage der Aufenthalte · Grenzen näherungsweise (Natural Earth)" : "Visit start dates · approximate borders (Natural Earth)")
             return Self(text: lines.joined(separator: "\n"), rows: rows, places: true)
         }
         let mode = Mobility.request(question)
@@ -228,5 +228,60 @@ struct TravelShare: View {
         ShareLink(item:report,preview:SharePreview(title)) {
             Label(de ? "Reisebericht als PDF teilen" : "Share PDF report",systemImage:"square.and.arrow.up")
         }
+    }
+}
+
+extension RecordedEvidence {
+    @concurrent
+    static func frequent(_ question: MapQuestion, container:ModelContainer) async throws -> Self {
+        let context = ModelContext(container)
+        let de = Locale.current.language.languageCode == .german
+        var groups = [String:[Row]]()
+        let places = question == .place
+        if places {
+            try context.enumerate(FetchDescriptor<Visit>(),batchSize:128) { v in
+                try Task.checkCancellation()
+                guard !v.isWaypoint, let date = v.startDate,
+                      let cell = MapQuestion.cell(TrackPoint(latitude:v.latitude,longitude:v.longitude)) else { return }
+                let id = v.placeID ?? ""
+                groups[id.isEmpty ? "grid:"+cell : "id:"+id,default:[]].append(Row(id:v.persistentModelID,date:date,text:v.name ?? "",issue:false))
+            }
+        } else {
+            try context.enumerate(FetchDescriptor<Track>(),batchSize:64) { t in
+                try Task.checkCancellation()
+                guard t.isGoogleActivity, Mobility(t.activityType) == .vehicle, let date = t.startDate,
+                      let key = MapQuestion.connection(t.points) else { return }
+                groups[key,default:[]].append(Row(id:t.persistentModelID,date:date,text:date.formatted(),issue:false))
+            }
+        }
+        let count = groups.values.map(\.count).max() ?? 0
+        let winners = groups.keys.filter { groups[$0]?.count == count }.sorted()
+        let rows = winners.flatMap { groups[$0] ?? [] }.sorted { $0.date > $1.date }
+        let title: String
+        if places {
+            let names = winners.prefix(5).map { key in
+                groups[key]?.first(where:{ !$0.text.isEmpty })?.text ?? (de ? "Ohne Namen" : "Unnamed")
+            }
+            title = names.joined(separator:", ") + (de ? " · Besuche je Ort nach Orts-ID oder Koordinatenraster" : " · Visits per place by place ID or coordinate grid")
+        } else {
+            title = de ? "Fahrzeugsegmente je Verbindung · Google, Start und Ziel im ca. 200-m-Raster, beide Richtungen. Straßenverlauf kann abweichen." : "Vehicle segments per connection · Google, endpoints on an approximate 200 m grid, both directions. Roads may differ."
+        }
+        let tied = winners.count > 1 ? (de ? " · Gleichstand " : " · Tied ") + String(winners.count) : ""
+        let text = count == 0 ? (de ? "Keine passenden Daten gefunden." : "No matching records.") : "\(count) · " + title + tied
+        return Self(text:text,rows:rows,places:places)
+    }
+
+    @concurrent
+    func longest(container:ModelContainer) async throws -> StatsRollup.Row? {
+        let calendar = Calendar.current
+        let dates = Set(rows.map { calendar.startOfDay(for:$0.date) })
+        var totals = StatsRollup(calendar:calendar)
+        try ModelContext(container).enumerate(FetchDescriptor<Day>(),batchSize:128) { day in
+            try Task.checkCancellation()
+            if dates.contains(calendar.startOfDay(for:day.date)), day.distanceMeters.isFinite, day.distanceMeters >= 0 {
+                totals.addDay(date:day.date,meters:day.distanceMeters)
+            }
+        }
+        return totals.longestDay
     }
 }

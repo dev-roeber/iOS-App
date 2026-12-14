@@ -51,6 +51,22 @@ final class AssistantModel {
         isResponding = true
         defer { if token == generation { isResponding = false } }
         do {
+            if MapQuestion.parse(question) == .busiestDay {
+                let de = Locale.current.language.languageCode == .german
+                guard let evidence = messages.dropLast().last?.evidence, evidence.places,
+                      let day = try await evidence.longest(container:DataStore.shared),
+                      let span = Calendar.current.dateInterval(of:.day,for:day.date) else {
+                    if token == generation { messages.append(Message(role:.assistant,text:de ? "Für welche Besuchstage soll ich die Tagesstrecken vergleichen?" : "Which visit dates should I compare?")) }
+                    return
+                }
+                guard token == generation else { return }
+                let range = HistoryFilter(interval:span.start..<span.end)
+                lastWasDistance = true
+                lastInterval = range
+                let caption = de ? "Gesamte Tagesstrecke am Besuchstag, einschließlich Wegen außerhalb des Gebiets." : "Full distance on the visit date, including travel outside the area."
+                messages.append(Message(role:.assistant,text:range.caption + " · " + Formatting.distance(day.distanceMeters) + "\n" + caption,interval:range))
+                return
+            }
             if LocalQuery.accepts(question), let plan = TravelPlan.parse(question, previous:travel) {
                 let de = Locale.current.language.languageCode == .german
                 if plan.output == .clarify {
@@ -166,6 +182,10 @@ final class AssistantModel {
     private static func resolve(_ question: String, followUp: Bool, previous: HistoryFilter? = nil, typed: Bool = false) async throws -> (text: String, distance: Bool, interval: HistoryFilter?, evidence: RecordedEvidence?) {
         let clarification = String(localized: "Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.")
         guard LocalQuery.accepts(question) else { return (clarification, false, nil, nil) }
+        if let kind = MapQuestion.parse(question), kind != .busiestDay {
+            let evidence = try await RecordedEvidence.frequent(kind,container:DataStore.shared)
+            return (evidence.text,false,nil,evidence)
+        }
         if let result = try await RecordedEvidence.read(question, container: DataStore.shared) {
             return (result.text + "\n\n" + String(localized: "Quelle: lokal gespeicherter Verlauf"), false, nil, result)
         }
