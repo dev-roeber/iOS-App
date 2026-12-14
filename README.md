@@ -9,7 +9,7 @@ Neuaufbau ab Dezember 2026. Der alte Stand 1.x liegt in der Git-Historie (letzte
 - SwiftData mit CloudKit-Sync (privater Container `iCloud.de.roeber.LH2GPXWrapper`)
 - MapKit for SwiftUI, WeatherKit
 - Liquid Glass (Pflicht, iOS-26-Design)
-- Apple Intelligence über Foundation Models (On-Device-Modell, kein Entitlement nötig): Tagesrückblick
+- Apple Intelligence über Foundation Models (On-Device-Modell, kein Entitlement nötig): Tagesrückblick und lokale Abfrageplanung. Optionale externe Chat-Anbieter mit Einwilligung, lokaler Faktenabfrage und separatem freiem Streaming-Modus.
 - `Packages/LH2GPXCore`: plattformneutraler Kern (Punkte, Distanz, GPX), auch unter Linux testbar
 
 ## Struktur
@@ -39,10 +39,16 @@ ci_scripts/             Xcode-Cloud-Skripte
 - [x] Gerüst: Projekt, Entitlements, Datenmodell
 - [x] Design „Gelände“: Farben (Asset-Katalog, hell/dunkel), `Design/Theme.swift`, Tabs Karte / Tage / Statistik / Mehr. Liquid Glass nur in der Bedienebene
 - [x] Höhenlinien: auf dem Gerät aus „Terrain Tiles on AWS“ (Terrarium) berechnet, Kachel-Overlay auf MKMapView, Plattencache 300 MB für offline
-- [x] Import Google-Zeitachse (iPhone-Export, Android `Timeline.json`, `Records.json`) und GPX. ZIP wird nicht gelesen.
+- [x] Import Google-Zeitachse (iPhone-Export, Android `Timeline.json`, `Records.json`) und GPX; direkter ZIP-Import mit begrenzter, geprüfter Extraktion.
 - [x] GPX-Export (Tag oder Zeitraum, Aufenthalte als Wegpunkte)
 - [ ] Wetter pro Tag (Grundgerüst vorhanden)
 - [ ] Tagesrückblick mit Apple Intelligence (Grundgerüst vorhanden)
 - [x] Aufnahme eigener Wege (Hintergrund, Zwischenspeicher, Wiederherstellung)
 - [x] Fragesuche mit Apple Intelligence in „Tage“ (Zeitraum und Ort aus der Frage, ohne KI Textsuche)
 - [ ] Sync-Test auf zwei Geräten, TestFlight
+
+## KI und Datenschutz
+- Standortfragen werden lokal ausgewertet; Länder-Folgefragen wie „Und in Italien?“ und Zeitraumkorrekturen behalten den lokalen Kontext.
+- Optionale externe Anbieter unterstützen Abfrageplanung und einen separat aktivierten freien Textmodus (SSE). Der freie Modus erhält keine Datenbank, keinen früheren Chat und keine Standortbelege; Antworten sind keine verifizierten Standortfakten.
+- Mehr → KI und Datenschutz: Modellliste, synthetischer Generierungs-/Streaming- und Abfrageplanungstest, getrennte Tokenlimits, lokale Diagnosehistorie. Fehlende Messwerte bleiben unbekannt. Keychain, HTTPS, Freigaben und Widerruf bleiben erhalten.
+- Entwicklungs- und Abnahmezustand: [KI-Architektur](docs/AI-ARCHITECTURE.md), [iPhone-Test](docs/TESTEN-UND-TESTFLIGHT.md). Bis zur bestätigten CI- und Geräteabnahme keine Release-Zusage.

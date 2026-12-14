@@ -9,6 +9,7 @@ struct AssistantView: View {
     @State private var worldResult: RecordedEvidence?
     @State private var selection: HistoryFilter?
     @State private var input = ""
+    @State private var freeText = false
     @FocusState private var inputFocused: Bool
     @Environment(\.dismiss) private var dismiss
     var initialQuestion: String?
@@ -38,7 +39,7 @@ struct AssistantView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(role: .close) { dismiss() }
+                    Button(role: .close) { model.stop(); dismiss() }
                 }
                 if !model.messages.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -51,6 +52,7 @@ struct AssistantView: View {
                 }
             }
         }
+        .onDisappear { if model.isResponding { model.stop() } }
         .sheet(item: Binding(get: { model.pending }, set: { model.pending = $0 })) { item in
             ProviderPreview(item: item, model: model)
         }
@@ -96,7 +98,7 @@ struct AssistantView: View {
                     if model.isResponding {
                         HStack(spacing: Theme.Spacing.s) {
                             ProgressView()
-                            Text("Suche in deinen Wegen …")
+                            Text(model.isStreaming ? LocalizedStringKey("KI antwortet live …") : LocalizedStringKey("Suche in deinen Wegen …"))
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.ink2)
                         }
@@ -107,7 +109,8 @@ struct AssistantView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.messages) {
-                withAnimation(.smooth) { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) }
+                if model.isStreaming { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) }
+                else { withAnimation(.smooth) { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) } }
             }
             .onChange(of: model.isResponding) {
                 if model.isResponding { withAnimation(.smooth) { proxy.scrollTo("thinking", anchor: .bottom) } }
@@ -135,7 +138,7 @@ struct AssistantView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 ForEach(AssistantModel.suggestions, id: \.key) { suggestion in
                     Button {
-                        Task { await model.send(String(localized: suggestion)) }
+                        model.start(String(localized: suggestion))
                     } label: {
                         Text(suggestion)
                             .font(.subheadline)
@@ -150,32 +153,40 @@ struct AssistantView: View {
     }
 
     private var inputBar: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            TextField("Frage zu deinen Wegen", text: $input)
+        VStack(alignment:.leading, spacing:Theme.Spacing.s) {
+            if ProviderAccess.enabled, ProviderAccess.provider != .apple {
+                Toggle("Freie KI-Antwort (ohne Standortverlauf)", isOn:$freeText)
+                    .font(.caption)
+                    .disabled(model.isResponding || model.pending != nil)
+            }
+            HStack(spacing: Theme.Spacing.s) {
+            TextField(freeText ? LocalizedStringKey("Freie KI-Frage") : LocalizedStringKey("Frage zu deinen Wegen"), text: $input)
                 .focused($inputFocused)
                 .submitLabel(.send)
                 .onSubmit(send)
                 .padding(.horizontal, Theme.Spacing.m)
                 .padding(.vertical, Theme.Spacing.s)
                 .glassEffect(.regular.interactive(), in: .capsule)
-            Button(action: send) {
-                Image(systemName: "arrow.up")
+            Button(action: { if model.isResponding { model.stop() } else { send() } }) {
+                Image(systemName: model.isResponding ? "stop.fill" : "arrow.up")
                     .font(.headline)
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.glassProminent)
             .buttonBorderShape(.circle)
-            .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || model.isResponding)
-            .accessibilityLabel(Text("Senden"))
+            .disabled(!model.isResponding && (input.trimmingCharacters(in: .whitespaces).isEmpty || model.pending != nil))
+            .accessibilityLabel(Text(model.isResponding ? LocalizedStringKey("Stoppen") : LocalizedStringKey("Senden")))
+            }
         }
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.bottom, Theme.Spacing.s)
     }
 
     private func send() {
+        guard !model.isResponding, model.pending == nil else { return }
         let text = input
         input = ""
-        Task { await model.send(text, typed: true) }
+        model.start(text, typed: true, freeText:freeText && ProviderAccess.enabled && ProviderAccess.provider != .apple)
     }
 }
 

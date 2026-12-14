@@ -3,7 +3,7 @@ import SwiftData
 import Foundation
 import Observation
 
-/// Chat and Siri use the same local read path. Only a period follow-up is retained.
+/// Chat and Siri use the same local read path. Chat retains explicit local filters.
 @Observable
 final class AssistantModel {
     struct Message: Identifiable, Equatable {
@@ -20,9 +20,34 @@ final class AssistantModel {
     private var lastWasDistance = false
     var lastDistanceAnswer: Bool { lastWasDistance }
     private var lastInterval: HistoryFilter?
+    private var destination: DestinationContext?
     private var travel: TravelPlan?
     private var knowledge: TravelKnowledge?
     private var generation = UUID()
+    private var activeTask: Task<Void, Never>?
+    private var streamingID: UUID?
+    var isStreaming: Bool { streamingID != nil }
+
+    func start(_ text: String, typed: Bool = false, freeText: Bool = false) {
+        guard !isResponding, pending == nil, activeTask == nil else { return }
+        let token = generation
+        activeTask = Task {
+            await send(text, typed: typed, freeText: freeText)
+            if token == generation { activeTask = nil }
+        }
+    }
+
+    func stop() {
+        activeTask?.cancel()
+        activeTask = nil
+        generation = UUID()
+        pending = nil
+        if let id = streamingID, let index = messages.firstIndex(where: { $0.id == id }) {
+            messages[index].text += "\n\n" + String(localized: "Abgebrochen – Antwort unvollständig.")
+        }
+        streamingID = nil
+        isResponding = false
+    }
 
     static let suggestions: [LocalizedStringResource] = [
         "Welche Länder habe ich seit 2015 besucht?",
@@ -43,7 +68,7 @@ final class AssistantModel {
     var pending: Pending?
     private var chatGrant: String?
 
-    func send(_ text: String, typed: Bool = false) async {
+    func send(_ text: String, typed: Bool = false, freeText: Bool = false) async {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard pending == nil, !question.isEmpty, !isResponding else { return }
         let token = generation
@@ -51,6 +76,22 @@ final class AssistantModel {
         isResponding = true
         defer { if token == generation { isResponding = false } }
         do {
+            if freeText {
+                destination = nil
+                travel = nil
+                knowledge = nil
+                lastInterval = nil
+                lastWasDistance = false
+                guard let spec = try? ProviderAccess.request(question, mode:.text) else {
+                    messages.append(Message(role:.error,text:String(localized:"Für freie KI-Antworten einen externen Anbieter aktivieren und konfigurieren.")))
+                    return
+                }
+                let item = Pending(spec:spec, question:question, scope:ProviderAccess.sessionScope(spec))
+                if chatGrant == item.scope || UserDefaults.standard.string(forKey:ProviderAccess.grantKey) == item.scope {
+                    await perform(item,token)
+                } else { pending = item }
+                return
+            }
             if MapQuestion.parse(question) == .busiestDay {
                 let de = Locale.current.language.languageCode == .german
                 guard let evidence = messages.dropLast().last?.evidence, evidence.places,
@@ -67,6 +108,18 @@ final class AssistantModel {
                 messages.append(Message(role:.assistant,text:range.caption + " · " + Formatting.distance(day.distanceMeters) + "\n" + caption,interval:range))
                 return
             }
+            if let next = DestinationContext.parse(question, previous: destination),
+               let result = try await RecordedEvidence.read(question, container: DataStore.shared, destination: next) {
+                guard token == generation, !Task.isCancelled else { return }
+                destination = next
+                travel = nil
+                knowledge = nil
+                lastInterval = nil
+                lastWasDistance = false
+                messages.append(Message(role: .assistant, text: result.text + "\n\n" + String(localized: "Quelle: lokal gespeicherter Verlauf"), evidence: result))
+                return
+            }
+            destination = nil
             if LocalQuery.accepts(question), let plan = TravelPlan.parse(question, previous:travel) {
                 let de = Locale.current.language.languageCode == .german
                 if plan.output == .clarify {
@@ -122,23 +175,45 @@ final class AssistantModel {
         if grant == .always { UserDefaults.standard.set(item.scope, forKey: ProviderAccess.grantKey) }
         isResponding = true
         let token = generation
-        Task {
+        activeTask = Task {
             await perform(item, token)
-            if generation == token { isResponding = false }
+            if generation == token { isResponding = false; activeTask = nil }
         }
     }
 
     private func current(_ item: Pending) -> Bool {
-        guard let spec = try? ProviderAccess.request(item.question) else { return false }
+        guard let spec = try? ProviderAccess.request(item.question, mode:item.spec.mode) else { return false }
         return ProviderAccess.sessionScope(spec) == item.scope
     }
 
     private func perform(_ item: Pending, _ token: UUID) async {
         guard token == generation, current(item), !Task.isCancelled else { return }
+        if item.spec.mode == .text {
+            let message = Message(role:.assistant,text:"")
+            messages.append(message)
+            streamingID = message.id
+            defer { if token == generation { streamingID = nil } }
+            do {
+                let incomplete = try await ProviderAccess.stream(item.spec) { delta in
+                    guard token == generation, current(item), let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+                    messages[index].text += delta
+                }
+                guard token == generation, current(item), !Task.isCancelled,
+                      let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+                if let incomplete {
+                    messages[index].text += "\n\n" + String(localized:"Antwort unvollständig:") + " " + incomplete
+                }
+                messages[index].text += "\n\n" + item.spec.provider.rawValue + " · " + item.spec.model + "\n" + String(localized:"Freie KI-Antwort · ohne Zugriff auf den Standortverlauf.")
+            } catch {
+                guard token == generation, !Task.isCancelled,
+                      let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+                messages[index].text += "\n\n" + ProviderAccess.explanation(error) + "\n" + String(localized:"Antwort unvollständig.")
+            }
+            return
+        }
         do {
-            let data = try await ProviderAccess.perform(item.spec)
+            let (query, usage) = try await ProviderAccess.perform(item.spec) { try item.spec.plan($0, question:item.question) }
             guard token == generation, current(item) else { return }
-            let (query, usage) = try item.spec.plan(data, question:item.question)
             UserDefaults.standard.set(usage, forKey: ProviderAccess.usageKey)
             let body = try await LocalReader.read(query, container: DataStore.shared)
             guard token == generation, current(item), !Task.isCancelled else { return }
@@ -149,22 +224,24 @@ final class AssistantModel {
             }
             let origin = item.spec.provider.rawValue + " · " + item.spec.model
             messages.append(Message(role:.assistant, text:body + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf") + "\n" + origin, interval:lastInterval))
-        } catch { await fallback(item.question, token) }
+        } catch { await fallback(item.question, token, reason: ProviderAccess.explanation(error)) }
     }
 
-    private func fallback(_ question: String, _ token: UUID) async {
+    private func fallback(_ question: String, _ token: UUID, reason: String? = nil) async {
         guard generation == token, !Task.isCancelled else { return }
         let result = try? await Self.resolve(question, followUp:lastWasDistance, previous:lastInterval)
         guard generation == token, !Task.isCancelled else { return }
         lastInterval = result?.interval
         lastWasDistance = result?.distance ?? false
-        let info = String(localized:"Externe Anfrage nicht nutzbar. Prüfe Server, Schlüssel und Modell. Lokale Auswertung:")
-        messages.append(Message(role:.assistant, text:info + "\n" + (result?.text ?? "–"), interval:lastInterval))
+        let info = (reason ?? String(localized:"Externe Anfrage nicht nutzbar.")) + "\n" + String(localized:"Lokale Auswertung:")
+        messages.append(Message(role:.assistant, text:info + "\n" + (result?.text ?? "–"), interval:lastInterval, evidence:result?.evidence))
     }
 
     func reset() {
+        stop()
         pending = nil
         chatGrant = nil
+        destination = nil
         travel = nil
         knowledge = nil
         generation = UUID()
@@ -211,7 +288,7 @@ final class AssistantModel {
                 query = direct
             } else if typed && ProviderAccess.enabled && ProviderAccess.provider != .apple {
                 throw NeedsConsent()
-            } else if let planned = try await LocalIntelligence.plan(question) {
+            } else if ProviderAccess.enabled, let planned = try await LocalIntelligence.plan(question) {
                 query = planned
             } else { return (clarification, false, nil, nil) }
             if query.place == nil && (query.operation == .days || query.operation == .distance) {

@@ -115,3 +115,32 @@ extension Country {
         return result
     }
 }
+
+/// Explicit local destination context. A new destination replaces the old one;
+/// a year correction retains it. No raw conversation is sent to a provider.
+public struct DestinationContext: Sendable {
+    public let destination: Country
+    public let interval: Range<Date>?
+
+    public static func parse(_ question: String, previous: Self?,
+                             now: Date = .now, calendar: Calendar = .current) -> Self? {
+        guard LocalQuery.accepts(question) else { return nil }
+        if let direct = Country.destination(question) {
+            return Self(destination: direct, interval: nil)
+        }
+        guard let previous else { return nil }
+        let normalized = LocalQuery.normalized(question)
+        for prefix in ["und in ", "and in ", "and what about ", "was ist mit "] where normalized.hasPrefix(prefix) {
+            let name = String(normalized.dropFirst(prefix.count))
+            let intent = previous.destination.whereAsked ? "wo war ich in " : "wann war ich in "
+            guard let next = Country.destination(intent + name) else { continue }
+            return Self(destination: next, interval: previous.interval)
+        }
+        for prefix in ["nur ", "only ", "und im ", "and in "] where normalized.hasPrefix(prefix) {
+            let phrase = String(normalized.dropFirst(prefix.count))
+            guard let interval = LocalQuery.dates(phrase, now: now, calendar: calendar) else { continue }
+            return Self(destination: previous.destination, interval: interval)
+        }
+        return nil
+    }
+}

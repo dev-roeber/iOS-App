@@ -1,7 +1,7 @@
 # LH2GPX 2.0 – Build und TestFlight über GitHub + Xcode Cloud
 
 Aufteilung:
-- **GitHub Actions** (`.github/workflows/ci.yml`): bei jedem Push Core-Tests (Linux) und App-Build (macOS 26). Läuft schon.
+- **GitHub Actions** (`.github/workflows/ci.yml`): bei Push auf `main` und `claude/*-wip` sowie PRs Core-Tests (Linux, Swift 6.2) und Simulator-Build (Xcode 27.2). WIP ist keine TestFlight-Auslieferung.
 - **Xcode Cloud**: archiviert, signiert, lädt nach TestFlight hoch.
 
 Im Repo ist alles vorbereitet: Shared Scheme `LH2GPX`, `ci_scripts/` neben `LH2GPX.xcodeproj` (Build-Nummer, CloudKit-Umschalter, „Was testen?“-Text aus den Commits), Export-Compliance (`ITSAppUsesNonExemptEncryption = NO`), keine externen Pakete.
@@ -19,7 +19,7 @@ Das geht im Web, weil das Xcode-Cloud-Produkt von der 1.x schon existiert. Ist �
 | Bereich | Einstellung |
 |---|---|
 | General | Name „TestFlight“, Projekt `LH2GPX.xcodeproj` (nicht mehr `wrapper/…`) |
-| Environment | Xcode: Latest Release (26.x), macOS: Latest. |
+| Environment | Xcode: Latest Release (27.2 laut aktueller CI), macOS: Latest. |
 | Start Conditions | Branch Changes, Branch `claude/lh2gpx-v2` (nach dem Merge: `main`) |
 | Actions | Archive, Plattform iOS, Scheme `LH2GPXWrapper` (Hilfsschema, siehe unten), Deployment Preparation „TestFlight (Internal Testing Only)“ |
 | Post-Actions | TestFlight Internal Testing → Gruppe aus 3. |
@@ -74,3 +74,6 @@ Der Textvergleich prüft CD-Feldnamen und Basistypen der drei Modelle. Zusätzli
 - Phase 1 aus 1.x nur fachlich übernehmen. ImportService liest Google-Einträge schrittweise, GPX vollständig. ImportSection fordert manuelles Entpacken. Direkter ZIP-Import mit Größen- und CRC-Prüfung fehlt. TerrainMapView vereinfacht ab über 3.000 Punkten. Einzelpunkte, Linienbudget, 500.000 Punkte und Speicher auf Hardware nachprüfen. SwiftData mit PointCodec statt Übernahme der alten SQLite-Paginierung.
 - Phase 2 bleibt offen. LocationRecorder schützt die lokale Aufzeichnungsdatei bis zur ersten Entsperrung. GPXExport übergibt Tracks und Aufenthalte. Vor Freigabe Schutzbedarf für Namen, Koordinaten, Zeiten und Endpunkte prüfen. App-Sperre, Sichtschutz, Zonen und getrennte Exportbestätigung aus 1.x sind für 2.0 nicht nachgewiesen. Keine entsprechenden Store-Versprechen.
 - Website, Datenschutz, Screenshots, Altersfreigabe und China-Hinweis laut Übergabe separat offen.
+
+## 7. KI Engine 2.0 – Abnahmegrenze
+Entwicklung zunächst auf `claude/lh2gpx-v2-wip`. GitHub-CI (Core und Simulator) ist keine physische Geräteprüfung. Erst nach geprüften CI-Ergebnissen, Nutzer-Go und Abgleich fremder Änderungen den TestFlight-Branch vorziehen. Kein automatischer Store-Release, kein CloudKit-Schema-Deploy für die lokale Diagnostik. Datenschutzangaben zu freiwilliger externer KI-Verarbeitung vor öffentlicher Freigabe neu prüfen. Siehe [KI-Architektur](AI-ARCHITECTURE.md) und [Gerätetests](TESTEN-UND-TESTFLIGHT.md).

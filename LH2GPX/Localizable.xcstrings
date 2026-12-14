@@ -1,6 +1,116 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Abgebrochen – Antwort unvollständig.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled – incomplete response."
+          }
+        }
+      }
+    },
+    "Für freie KI-Antworten einen externen Anbieter aktivieren und konfigurieren.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable and configure an external provider for free-form AI answers."
+          }
+        }
+      }
+    },
+    "Antwort unvollständig:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incomplete response:"
+          }
+        }
+      }
+    },
+    "Antwort unvollständig.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incomplete response."
+          }
+        }
+      }
+    },
+    "Freie KI-Antwort · ohne Zugriff auf den Standortverlauf.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free-form AI answer · without access to location history."
+          }
+        }
+      }
+    },
+    "Externe Anfrage nicht nutzbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External request unavailable."
+          }
+        }
+      }
+    },
+    "Lokale Auswertung:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local processing:"
+          }
+        }
+      }
+    },
+    "Freie KI-Antwort (ohne Standortverlauf)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free-form AI answer (without location history)"
+          }
+        }
+      }
+    },
+    "Freie KI-Frage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free-form AI question"
+          }
+        }
+      }
+    },
+    "KI antwortet live …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI is streaming …"
+          }
+        }
+      }
+    },
+    "Stoppen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
     "%@ bis %@": {
       "localizations": {
         "en": {

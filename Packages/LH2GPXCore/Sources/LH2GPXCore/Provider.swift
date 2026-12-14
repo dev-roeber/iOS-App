@@ -21,17 +21,20 @@ public enum AIProvider: String, CaseIterable, Sendable, Codable {
 }
 
 public struct ProviderRequest: Sendable {
-    public enum Failure: Error { case endpoint, model, input, response }
+    public enum Failure: Error { case endpoint, model, input, response, unsupported }
+    public enum Mode: String, Sendable { case plan, text, probe }
     public let provider: AIProvider
     public let base: URL
     public let url: URL
     public let model: String
     public let payload: Data?
     public let limit: Int
+    public let mode: Mode
+    public var streaming: Bool { mode != .plan }
     public var account: String { provider.rawValue + "|" + base.absoluteString }
-    public var scope: String { account + "|" + model + "|" + String(limit) }
+    public var scope: String { account + "|" + model + "|" + String(limit) + "|" + mode.rawValue }
 
-    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128) throws {
+    public init(provider: AIProvider, server: String, model: String, question: String? = nil, limit: Int = 128, mode: Mode = .plan) throws {
         let address = (provider.custom ? server : provider.base).trimmingCharacters(in: .whitespacesAndNewlines)
         guard provider != .apple, address.count < 512, !address.contains("\\"),
               let components = URLComponents(string: address), components.scheme?.lowercased() == "https",
@@ -41,17 +44,29 @@ public struct ProviderRequest: Sendable {
         self.provider = provider
         self.base = base
         self.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.limit = min(256, max(64,limit))
+        self.mode = mode
+        self.limit = mode == .plan ? min(1024, max(64,limit)) : (mode == .probe ? 32 : min(8192, max(256,limit)))
         guard let question else {
             url = base.appendingPathComponent("models")
             payload = nil
             return
         }
         guard !self.model.isEmpty, self.model.count <= 160, LocalQuery.accepts(self.model) else { throw Failure.model }
-        guard LocalQuery.accepts(question) else { throw Failure.input }
-        let instruction = """
+        if mode == .text {
+            guard !question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+                  question.utf8.count <= 8000,
+                  !question.unicodeScalars.contains(where: {
+                      CharacterSet.controlCharacters.contains($0) && $0.value != 10 && $0.value != 9
+                  }) else { throw Failure.input }
+        } else {
+            guard LocalQuery.accepts(question) else { throw Failure.input }
+        }
+        let planningInstruction = """
         Parse one DE/EN trip question. JSON only: {"action":"distance|days|visits|longest|weather|unsupported","period":"","place":""}. Pick one action. Copy exact time phrase and place or empty strings. Never invent or omit filters. No answers.
         """
+        let instruction = mode == .plan ? planningInstruction : (mode == .probe
+            ? "Reply with exactly OK."
+            : "Answer the user directly. You have no access to the user's location history, personal records or previous messages. Do not invent personal travel facts. If the question requires those records, explain that the local history search is required.")
         let user = ["role":"user","content":question]
         var body: [String:Any] = ["model":self.model]
         if provider == .anthropic {
@@ -63,6 +78,10 @@ public struct ProviderRequest: Sendable {
             url = base.appendingPathComponent("chat/completions")
             body["messages"] = [["role":"system","content":instruction],user]
             body[provider == .openAI ? "max_completion_tokens" : "max_tokens"] = self.limit
+        }
+        if streaming {
+            body["stream"] = true
+            if provider == .openAI || provider == .ollama { body["stream_options"] = ["include_usage":true] }
         }
         payload = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys,.withoutEscapingSlashes])
     }
@@ -84,6 +103,7 @@ public struct ProviderRequest: Sendable {
     }
 
     public func plan(_ data: Data, question: String) throws -> (LocalQuery,Int?) {
+        guard mode == .plan else { throw Failure.response }
         let obj = try object(data)
         let text: String?
         if provider == .anthropic {
@@ -94,13 +114,83 @@ public struct ProviderRequest: Sendable {
         }
         guard let text, text.utf8.count <= 2048 else { throw Failure.response }
         let values = try JSONDecoder().decode([String:String].self, from:Data(text.utf8))
-        guard values.count == 3, let action = values["action"], let period = values["period"], let place = values["place"],
-              let query = LocalQuery.validated(question: question, action: action, period: period, place: place)
+        guard values.count == 3, let action = values["action"], let period = values["period"], let place = values["place"]
+        else { throw Failure.response }
+        if action == "unsupported" { throw Failure.unsupported }
+        guard let query = LocalQuery.validated(question: question, action: action, period: period, place: place)
         else { throw Failure.response }
         let usage = obj["usage"] as? [String:Any]
         var tokens = usage?["total_tokens"] as? Int
         if let input = usage?["input_tokens"] as? Int, let output = usage?["output_tokens"] as? Int,
            (0...1000000).contains(input), (0...1000000).contains(output) { tokens = input + output }
         return (query, tokens.flatMap { (0...2000000).contains($0) ? $0 : nil })
+    }
+}
+
+/// Incremental SSE parser. Only decoded text deltas reach the caller. A clean
+/// protocol terminal event is required; EOF alone is not a successful response.
+public struct ProviderStreamDecoder: Sendable {
+    public struct Delta: Sendable {
+        public var text: String = ""
+        public var inputTokens: Int?
+        public var outputTokens: Int?
+        public var finished: Bool = false
+        public var finishReason: String?
+    }
+    private var lines: [String] = []
+    private var size = 0
+    private var ended = false
+    public init() {}
+
+    public mutating func consume(_ line: String, provider: AIProvider) throws -> Delta? {
+        guard !ended else { return nil }
+        if line.hasPrefix("data:") {
+            let payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+            size += payload.utf8.count
+            guard size <= 1_048_576 else { throw ProviderRequest.Failure.response }
+            lines.append(payload)
+            return nil
+        }
+        guard line.isEmpty, !lines.isEmpty else { return nil }
+        let payload = lines.joined(separator: "\n")
+        lines.removeAll(keepingCapacity: true)
+        size = 0
+        if payload == "[DONE]" {
+            ended = true
+            return Delta(finished: true)
+        }
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String:Any],
+              obj["error"] == nil else { throw ProviderRequest.Failure.response }
+        var delta = Delta()
+        if provider == .anthropic {
+            switch obj["type"] as? String {
+            case "error": throw ProviderRequest.Failure.response
+            case "message_start":
+                let message = obj["message"] as? [String:Any]
+                delta.inputTokens = (message?["usage"] as? [String:Any])?["input_tokens"] as? Int
+            case "content_block_delta":
+                delta.text = (obj["delta"] as? [String:Any])?["text"] as? String ?? ""
+            case "message_delta":
+                delta.outputTokens = (obj["usage"] as? [String:Any])?["output_tokens"] as? Int
+                delta.finishReason = (obj["delta"] as? [String:Any])?["stop_reason"] as? String
+            case "message_stop": delta.finished = true
+            default: break
+            }
+        } else {
+            let choice = (obj["choices"] as? [[String:Any]])?.first
+            delta.text = (choice?["delta"] as? [String:Any])?["content"] as? String ?? ""
+            delta.finishReason = choice?["finish_reason"] as? String
+            let usage = obj["usage"] as? [String:Any]
+            delta.inputTokens = usage?["prompt_tokens"] as? Int
+            delta.outputTokens = usage?["completion_tokens"] as? Int
+        }
+        delta.inputTokens = delta.inputTokens.flatMap { (0...2_000_000).contains($0) ? $0 : nil }
+        delta.outputTokens = delta.outputTokens.flatMap { (0...2_000_000).contains($0) ? $0 : nil }
+        if let reason = delta.finishReason,
+           !["stop","length","content_filter","tool_calls","function_call","end_turn","max_tokens","stop_sequence","tool_use","pause_turn","refusal"].contains(reason) {
+            delta.finishReason = "other"
+        }
+        if delta.finished { ended = true }
+        return delta
     }
 }

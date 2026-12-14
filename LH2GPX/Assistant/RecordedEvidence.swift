@@ -18,20 +18,21 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
     var output: TravelPlan.Output? = nil
 
     @concurrent
-    static func read(_ question: String, container: ModelContainer) async throws -> Self? {
+    static func read(_ question: String, container: ModelContainer, destination: DestinationContext? = nil) async throws -> Self? {
         let de = Locale.current.language.languageCode == .german
         let context = ModelContext(container)
         let calendar = Calendar.current
         var rows: [Row] = []
-        if let request = Country.destination(question) {
+        if let request = destination?.destination ?? Country.destination(question) {
             guard let country = try? request.indexed() else {
                 try Task.checkCancellation()
                 return Self(text: de ? "Für dieses Gebiet fehlen lokale Grenzdaten." : "Local borders unavailable.", rows: [], places: true)
             }
-            let name = country.displayName
+            let name = country.displayName + (destination?.interval.map { " · " + $0.lowerBound.formatted(date: .abbreviated, time: .omitted) + " – " + $0.upperBound.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted) } ?? "")
             try context.enumerate(FetchDescriptor<Visit>(), batchSize: 128) { visit in
                 try Task.checkCancellation()
                 guard !visit.isWaypoint, let date = visit.startDate,
+                      destination?.interval?.contains(date) != false,
                       country.contains(TrackPoint(latitude: visit.latitude, longitude: visit.longitude)) else { return }
                 let label = visit.name?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") ?? ""
                 rows.append(Row(id: visit.persistentModelID, date: date, text: String(label.prefix(80)), issue: false))

@@ -2,7 +2,7 @@
 
 Ohne Mac: App über TestFlight installieren (siehe XCODE-CLOUD.md) und direkt mit der Testliste in Abschnitt 2 starten.
 
-Mit Mac: Xcode 26, iPhone mit iOS 26, gleiche Apple-ID wie im Team XAGR3K7XDJ.
+Mit Mac: Xcode 27.2 (entsprechend aktueller CI), iPhone mit iOS 26, gleiche Apple-ID wie im Team XAGR3K7XDJ.
 Apple Intelligence (Tagesrückblick, Frage-Suche) braucht ein iPhone 15 Pro oder neuer mit eingeschaltetem Apple Intelligence.
 
 ## 1. Auf dem iPhone starten
@@ -46,6 +46,23 @@ Wie in Abschnitt 1; Archivieren über Product → Archive → Distribute App →
 
 ## 5. Vor dem App-Store-Release
 
-- App-Datenschutz in App Store Connect: Standort (genau), verknüpft mit Nutzer: nein, Tracking: nein. Daten liegen nur auf dem Gerät und im privaten iCloud.
+- App-Datenschutz in App Store Connect anhand der tatsächlich verwendeten Funktionen und optionalen Anbieter neu prüfen; keine pauschale Aussage „nur auf dem Gerät“ für freiwillig gesendete KI-Fragen. Standortverlauf wird im geprüften KI-Pfad nicht übertragen; private iCloud-Synchronisation, WeatherKit und weitere Dienste separat bewerten.
 - Screenshots neu (6,9" und 6,5"), Beschreibung de/en.
 - Hinweis „Apple Weather“ und Höhendaten-Quelle sind in Mehr → Info.
+
+## 6. KI-Abnahme (neuer WIP-Stand)
+| Test | Erwartung |
+|---|---|
+| „Wann war ich in den USA?“ → „Und in Italien?“ → „Nur 2019?“ | Lokal richtige Länder/Starttage und Zeitraum, keine externe Sendevorschau, Kartenbelege |
+| Neuer Chat → „Und in Italien?“ | Keine Übernahme eines alten Landes; klare Rückfrage bzw. geprüfter Plan |
+| Modelle laden bei fehlendem/falschem Schlüssel | HTTP 401/403 getrennt angezeigt |
+| Tailscale aus, TLS-Fehler, DNS-Fehler, Timeout | Differenzierte Diagnose, keine ungeprüfte Erfolgsmeldung |
+| Generierung und Streaming testen | Nur feste Testfragen nach Bestätigung; SSE-Erfolg getrennt von JSON-Planvalidierung |
+| Freie KI-Antwort aktivieren; 4096 Tokens wählen | Sendevorschau nur aktuelle Frage; echte laufende Textdeltas, Anbieter/Modellhinweis |
+| Ausgabelimit erreicht / SSE unterbrochen | Unvollständig markiert, nicht als voller Erfolg gezählt |
+| Stop, neuer Chat, Chat schließen, Freigabe widerrufen | Aktive Anfrage beendet bzw. keine weiteren Deltas sichtbar; kein alter Stream in neuem Chat |
+| Diagnose | HTTP- und Validierungserfolg separat, gemeldete Tokens oder —, Body-Bytezahlen, TTFT, Dauer; keine Rohfragen/-antworten oder Keys |
+| Diagnose löschen / vollständiges Löschen der App-Daten | Kein verbleibender Diagnoseverlauf; laufende alte Messung darf gelöschten Verlauf nicht wiederherstellen |
+| Englisch / Dark Mode / Dynamic Type | Verständliche Status- und Datenschutztexte, keine verdeckten Aktionen |
+
+Auf einem isolierten Testdatensatz prüfen. Externe Testanfragen können Kosten verursachen. WIP-CI und TestFlight-Geräteabnahme getrennt; kein TestFlight-Upload ohne ausdrückliche Freigabe.
