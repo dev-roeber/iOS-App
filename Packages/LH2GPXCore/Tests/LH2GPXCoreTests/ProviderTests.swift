@@ -44,25 +44,31 @@ import LH2GPXCore
 
 @Test func openAICompatibleStreamAndUsage() throws {
     var decoder = ProviderStreamDecoder()
-    #expect(try decoder.consume("data: {\"choices\":[{\"delta\":{\"content\":\"Grüße\"}}]}",provider:.ollama) == nil)
-    let first = try #require(decoder.consume("",provider:.ollama))
+    let pending = try decoder.consume("data: {\"choices\":[{\"delta\":{\"content\":\"Grüße\"}}]}",provider:.ollama)
+    #expect(pending == nil)
+    let firstEvent = try decoder.consume("",provider:.ollama)
+    let first = try #require(firstEvent)
     #expect(first.text == "Grüße")
     #expect(!first.finished)
     _ = try decoder.consume("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3}}",provider:.ollama)
-    let usage = try #require(decoder.consume("",provider:.ollama))
+    let usageEvent = try decoder.consume("",provider:.ollama)
+    let usage = try #require(usageEvent)
     #expect(usage.inputTokens == 12)
     #expect(usage.outputTokens == 3)
     _ = try decoder.consume("data: [DONE]",provider:.ollama)
-    #expect(try decoder.consume("",provider:.ollama)?.finished == true)
+    let terminal = try decoder.consume("",provider:.ollama)
+    #expect(terminal?.finished == true)
 }
 
 @Test func anthropicStreamAndMalformedEvent() throws {
     var decoder = ProviderStreamDecoder()
     _ = try decoder.consume("event: content_block_delta",provider:.anthropic)
     _ = try decoder.consume("data: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"Hi\"}}",provider:.anthropic)
-    #expect(try decoder.consume("",provider:.anthropic)?.text == "Hi")
+    let delta = try decoder.consume("",provider:.anthropic)
+    #expect(delta?.text == "Hi")
     _ = try decoder.consume("data: {\"type\":\"message_stop\"}",provider:.anthropic)
-    #expect(try decoder.consume("",provider:.anthropic)?.finished == true)
+    let terminal = try decoder.consume("",provider:.anthropic)
+    #expect(terminal?.finished == true)
     var broken = ProviderStreamDecoder()
     _ = try broken.consume("data: {\"error\":{\"message\":\"example\"}}",provider:.ollama)
     #expect(throws: ProviderRequest.Failure.self) { try broken.consume("",provider:.ollama) }
