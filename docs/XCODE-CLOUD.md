@@ -47,3 +47,30 @@ Später gilt: Modelländerungen nur additiv, vor jedem Release mit neuen Feldern
 ## 5. Build-Nummern
 
 `ci_pre_xcodebuild.sh` setzt `CURRENT_PROJECT_VERSION` auf die Xcode-Cloud-Buildnummer. Der Zähler läuft pro Produkt weiter, liegt also über den 1.x-Nummern. Die Version (2.0) steht als `MARKETING_VERSION` im Projekt; für 2.1 dort ändern.
+
+## 6. LH2GPX 2.0 · Release-Vorbereitung 14.12.2026
+
+Build 322 laut Übergabe intern verarbeitet. Bei „Internal Testing Only“ ist ein neues Archiv erforderlich. In Xcode Cloud einen separaten manuellen Workflow für `claude/lh2gpx-v2` vorbereiten. Scheme LH2GPXWrapper, Archive Release, Deployment Preparation „App Store Connect“, automatischen Uploadstatus kontrollieren. Keine automatische Einreichung. Bestehenden internen Workflow erhalten. Buildnummer vom CI-Skript vergeben lassen. Nach Verarbeitung in App Store Connect Commit, Version 2.0, Bundle-ID, auswählbaren Build und manuelle Veröffentlichung prüfen.
+
+### Prüfung vor Freigabe
+
+- Aus dem Projektverzeichnis `python3 ci_scripts/check_release.py` ausführen. Das prüft Projektwerte, Scheme, Entitlements und Modellreferenzen. Im signierten Export zusätzlich CloudKit Production und Push production verifizieren.
+- Aktuellen Development-Stand gemäß Abschnitt 4 zunächst nur bis Schritt 3 prüfen. Vor einem Deploy Änderungen in der Konsole einzeln prüfen. Für einen lesenden Vergleich auf dem autorisierten Mac in einem privaten temporären Ordner beide Schemata exportieren. Team und Container vorher bestätigen.
+
+```sh
+ROOT=$(git rev-parse --show-toplevel)
+DIR=$(mktemp -d)
+for ENVIRONMENT in development production; do
+  xcrun cktool export-schema --team-id XAGR3K7XDJ --container-id iCloud.de.roeber.LH2GPXWrapper --environment "$ENVIRONMENT" --output-file "$DIR/$ENVIRONMENT.ckdb" || exit 1
+done
+python3 "$ROOT/ci_scripts/check_release.py" "$DIR/development.ckdb" "$DIR/production.ckdb"
+```
+
+Der Textvergleich prüft CD-Feldnamen und Basistypen der drei Modelle. Zusätzliche Production-Felder sind erlaubt. Indizes, Berechtigungen und tatsächlicher Sync erfordern separate Kontrolle. Kein automatischer Deploy. Mit Testdaten auf zwei Geräten Erstellen, Ändern und Löschen mit privatem iCloud-Sync prüfen. Upgrade von 1.0.1 separat absichern.
+
+### Übergabe an die nächste KI
+
+- PhotoService erhält die Display-Skalierung aus SwiftUI für Vorschaubilder und Vollbild. Auf 2× und 3× prüfen, auch mit eingeschränktem Fotozugriff und iCloud-Fotos.
+- Phase 1 aus 1.x nur fachlich übernehmen. ImportService liest Google-Einträge schrittweise, GPX vollständig. ImportSection fordert manuelles Entpacken. Direkter ZIP-Import mit Größen- und CRC-Prüfung fehlt. TerrainMapView vereinfacht ab über 3.000 Punkten. Einzelpunkte, Linienbudget, 500.000 Punkte und Speicher auf Hardware nachprüfen. SwiftData mit PointCodec statt Übernahme der alten SQLite-Paginierung.
+- Phase 2 bleibt offen. LocationRecorder schützt die lokale Aufzeichnungsdatei bis zur ersten Entsperrung. GPXExport übergibt Tracks und Aufenthalte. Vor Freigabe Schutzbedarf für Namen, Koordinaten, Zeiten und Endpunkte prüfen. App-Sperre, Sichtschutz, Zonen und getrennte Exportbestätigung aus 1.x sind für 2.0 nicht nachgewiesen. Keine entsprechenden Store-Versprechen.
+- Website, Datenschutz, Screenshots, Altersfreigabe und China-Hinweis laut Übergabe separat offen.

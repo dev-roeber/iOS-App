@@ -72,6 +72,7 @@ struct DayPhotosCard: View {
 private struct PhotoThumbnail: View {
     let id: String
     let size: CGSize
+    @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
 
     var body: some View {
@@ -83,8 +84,8 @@ private struct PhotoThumbnail: View {
                     .scaledToFill()
             }
         }
-        .task(id: id) {
-            image = await PhotoService.image(for: id, size: size)
+        .task(id: "\(id)-\(displayScale)") {
+            image = await PhotoService.image(for: id, size: size, scale: displayScale)
         }
     }
 }
@@ -92,6 +93,7 @@ private struct PhotoThumbnail: View {
 private struct PhotoViewer: View {
     let photo: PhotoService.Photo
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
 
     var body: some View {
@@ -118,8 +120,8 @@ private struct PhotoViewer: View {
                 }
             }
         }
-        .task {
-            image = await PhotoService.image(for: photo.id, size: CGSize(width: 1200, height: 1200), contentMode: .aspectFit)
+        .task(id: displayScale) {
+            image = await PhotoService.image(for: photo.id, size: CGSize(width: 1200, height: 1200), scale: displayScale, contentMode: .aspectFit)
         }
     }
 }
