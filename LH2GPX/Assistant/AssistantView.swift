@@ -10,17 +10,7 @@ struct AssistantView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if case .unavailable(let reason) = DaySummaryService.status {
-                    ContentUnavailableView {
-                        Label("Apple Intelligence nicht verfügbar", systemImage: "sparkles")
-                    } description: {
-                        Text(reason)
-                    }
-                } else {
-                    conversation
-                }
-            }
+            conversation
             .background(Theme.background)
             .navigationTitle("Frag deine Wege")
             .navigationBarTitleDisplayMode(.inline)
@@ -90,7 +80,10 @@ struct AssistantView: View {
             Text("Frag einfach drauflos.")
                 .font(.display(.title2, weight: .semibold))
                 .foregroundStyle(Theme.ink)
-            Text("Apple Intelligence sucht und rechnet direkt in deinen Tagen, Wegen und Orten. Alles bleibt auf deinem iPhone.")
+            if case .unavailable(let reason) = DaySummaryService.status {
+                Text(reason).foregroundStyle(.secondary)
+            }
+            Text("Die App berechnet Antworten aus deinem Verlauf. Die Beispielfragen funktionieren auch ohne Apple Intelligence.")
                 .font(.callout)
                 .foregroundStyle(Theme.ink2)
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {

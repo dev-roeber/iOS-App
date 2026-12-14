@@ -1,11 +1,9 @@
 import LH2GPXCore
 import SwiftData
 import Foundation
-import FoundationModels
 import Observation
 
-/// Chat „Frag deine Wege“: Apple Intelligence beantwortet Fragen zu den eigenen Daten
-/// und ruft dafür die Werkzeuge in `AssistantTools` auf. Alles läuft auf dem Gerät.
+/// Chat and Siri use the same local read path. Only a period follow-up is retained.
 @Observable
 final class AssistantModel {
     struct Message: Identifiable, Equatable {
@@ -18,7 +16,7 @@ final class AssistantModel {
     private(set) var messages: [Message] = []
     private(set) var isResponding = false
     private var lastWasDistance = false
-    private var session: LanguageModelSession
+    private var generation = UUID()
 
     static let suggestions: [LocalizedStringResource] = [
         "Wie weit war ich diesen Monat unterwegs?",
@@ -28,80 +26,55 @@ final class AssistantModel {
         "An welchen Tagen war ich am meisten unterwegs?",
     ]
 
-    init() {
-        session = Self.makeSession()
-    }
-
-    static func makeSession() -> LanguageModelSession {
-        let today = Date.now
-        let calendar = Calendar.current
-        let weekday = today.formatted(.dateTime.weekday(.wide))
-        let monthStart = calendar.dateInterval(of: .month, for: today)?.start ?? today
-        return LanguageModelSession(
-            tools: [DaysTool(), TotalsTool(), PlaceTool(), LongestTracksTool()],
-            instructions: """
-                Du bist der Assistent eines persönlichen Bewegungstagebuchs. Heute ist \(weekday), der \
-                \(AssistantData.iso(today)); dieser Monat begann am \(AssistantData.iso(monthStart)). \
-                Beantworte Fragen zu Wegen, Strecken, Orten und Wetter ausschließlich mit den Werkzeugen. \
-                Rechne Zeiträume selbst in JJJJ-MM-TT um. Antworte kurz und freundlich in höchstens vier Sätzen, \
-                nenne konkrete Zahlen und Daten aus den Werkzeugen. Wenn die Werkzeuge nichts finden, sag das ehrlich \
-                und erfinde nichts. Fragen ohne Bezug zu den Daten beantwortest du in einem Satz und lenkst freundlich zurück. \
-                \(DaySummaryService.answerLanguageHint)
-                """
-        )
-    }
-
     func send(_ text: String) async {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isResponding else { return }
+        let token = generation
         messages.append(Message(role: .user, text: question))
         isResponding = true
-        defer { isResponding = false }
+        defer { if token == generation { isResponding = false } }
         do {
-            let range = DistanceQuestion.range(question, followUp: lastWasDistance)
-            lastWasDistance = range != nil
-            if let range {
-                let answer = try await Self.distanceAnswer(range)
-                messages.append(Message(role: .assistant, text: answer))
-                return
-            }
-            if let query = HistoryQuestion.parse(question) {
-                let answer = try await HistoryAnswer.read(query, container: DataStore.shared)
-                messages.append(Message(role: .assistant, text: answer))
-                return
-            }
-            let response = try await session.respond(to: question)
-            messages.append(Message(role: .assistant, text: response.content))
-        } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
-            // Kontext voll: neu beginnen und die Frage noch einmal stellen.
-            session = Self.makeSession()
-            if let response = try? await session.respond(to: question) {
-                messages.append(Message(role: .assistant, text: response.content))
-            } else {
-                messages.append(Message(role: .error, text: String(localized: "Das war zu viel auf einmal. Stell die Frage bitte etwas enger.")))
-            }
-        } catch LanguageModelSession.GenerationError.guardrailViolation {
-            messages.append(Message(role: .error, text: String(localized: "Dazu kann ich leider nichts sagen.")))
+            let result = try await Self.resolve(question, followUp: lastWasDistance)
+            guard token == generation, !Task.isCancelled else { return }
+            lastWasDistance = result.distance
+            messages.append(Message(role: .assistant, text: result.text))
         } catch {
+            guard token == generation, !Task.isCancelled else { return }
+            lastWasDistance = false
             messages.append(Message(role: .error, text: String(localized: "Das hat nicht geklappt. Versuche es gleich noch einmal.")))
         }
     }
 
     func reset() {
+        generation = UUID()
         messages = []
         lastWasDistance = false
-        session = Self.makeSession()
+        isResponding = false
     }
 
-    /// Einmalige Antwort ohne Chatverlauf, z. B. für Siri.
     static func answer(_ question: String) async throws -> String {
-        if let range = DistanceQuestion.range(question) {
-            return try await distanceAnswer(range)
+        let result = try await resolve(question, followUp: false)
+        return result.text
+    }
+
+    private static func resolve(_ question: String, followUp: Bool) async throws -> (text: String, distance: Bool) {
+        let clarification = String(localized: "Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.")
+        guard LocalQuery.accepts(question) else { return (clarification, false) }
+        let body: String
+        var distance = false
+        if let range = DistanceQuestion.range(question, followUp: followUp) {
+            body = try await distanceAnswer(range)
+            distance = true
+        } else if let query = HistoryQuestion.parse(question) {
+            body = try await HistoryAnswer.read(query, container: DataStore.shared)
+        } else if let query = try await LocalIntelligence.plan(question) {
+            body = try await LocalReader.read(query, container: DataStore.shared)
+            distance = query.operation == .distance
+        } else {
+            return (clarification, false)
         }
-        if let query = HistoryQuestion.parse(question) {
-            return try await HistoryAnswer.read(query, container: DataStore.shared)
-        }
-        return try await makeSession().respond(to: question).content
+        let source = String(localized: "Quelle: lokal gespeicherter Verlauf")
+        return (body + "\n\n" + source, distance)
     }
 
     private static func distanceAnswer(_ range: Range<Date>) async throws -> String {

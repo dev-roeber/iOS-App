@@ -12,6 +12,9 @@ enum DaySummaryService {
     static var status: Status {
         switch SystemLanguageModel.default.availability {
         case .available:
+            guard SystemLanguageModel.default.supportsLocale() else {
+                return .unavailable(String(localized: "Das lokale Modell unterstützt die aktuelle Sprache nicht."))
+            }
             return .available
         case .unavailable(.appleIntelligenceNotEnabled):
             return .unavailable(String(localized: "Apple Intelligence ist in den Einstellungen ausgeschaltet."))
@@ -24,44 +27,27 @@ enum DaySummaryService {
         }
     }
 
-    /// Erzeugt zwei bis drei Sätze über den Tag und speichert sie im `Day`.
     static func summarize(_ day: Day) async throws {
-        let session = LanguageModelSession(instructions: """
-            Du schreibst kurze, freundliche Tagesrückblicke auf Deutsch für ein persönliches \
-            Bewegungstagebuch. Höchstens drei Sätze. Erwähne das Wetter, wenn es den Tag geprägt hat. Erfinde keine Orte oder Zahlen, \
-            nutze nur die gegebenen Fakten. \(answerLanguageHint)
-            """)
-        let response = try await session.respond(to: facts(for: day))
-        day.summaryText = response.content
-    }
-
-    /// Antwortsprache passend zur Gerätesprache.
-    static var answerLanguageHint: String {
-        Locale.current.language.languageCode == .german ? "Antworte auf Deutsch." : "Antworte auf Englisch (write in English)."
-    }
-
-    static func facts(for day: Day) -> String {
-        var lines = ["Datum: \(day.date.formatted(date: .complete, time: .omitted))"]
-        lines.append("Gesamtstrecke: \(Formatting.distance(day.distanceMeters))")
-        for track in day.tracks ?? [] where track.isGoogleActivity || track.source != .googleTimeline {
-            var line = "Weg: \(Formatting.distance(track.distanceMeters))"
-            if let activity = track.activityType { line += ", Aktivität \(activity)" }
-            if let duration = Formatting.duration(from: track.startDate, to: track.endDate) { line += ", Dauer \(duration)" }
-            if let start = track.startDate { line += ", Start \(start.formatted(date: .omitted, time: .shortened))" }
-            lines.append(line)
+        let de = Locale.current.language.languageCode == .german
+        let date = day.date.formatted(date: .complete, time: .omitted)
+        let tracks = day.displayTracks
+        let visits = (day.visits ?? []).filter { !$0.isWaypoint }.count
+        let distance = Formatting.distance(day.distanceMeters)
+        var facts = [de ? "Erfasst wurden \(tracks.count) Wege und \(visits) Aufenthalte."
+                        : "Recorded \(tracks.count) tracks and \(visits) visits."]
+        let activities = Set((day.tracks ?? []).compactMap(\.activityType).map { ActivityName.display(for: $0) })
+        if !activities.isEmpty {
+            facts.append((de ? "Fortbewegung · " : "Travel · ") + activities.sorted().joined(separator: ", "))
         }
-        for visit in day.visits ?? [] {
-            var line = "Aufenthalt: \(visit.name ?? "unbekannter Ort")"
-            if let start = visit.startDate, let end = visit.endDate {
-                line += " von \(start.formatted(date: .omitted, time: .shortened)) bis \(end.formatted(date: .omitted, time: .shortened))"
-            }
-            lines.append(line)
+        if let longest = tracks.map(\.distanceMeters).filter({ $0.isFinite && $0 > 0 }).max() {
+            facts.append((de ? "Längster Weg · " : "Longest trip · ") + Formatting.distance(longest))
         }
-        if let weather = WeatherDetailService.cachedFacts(for: day) {
-            lines.append(weather)
-        } else if let symbol = day.weatherSymbol, let max = day.temperatureMax {
-            lines.append("Wetter: \(symbol), bis \(Formatting.temperature(max))")
+        if AppSettings.weatherEnabled, let weather = WeatherDetailService.cachedFacts(for: day) {
+            facts.append(weather)
         }
-        return lines.joined(separator: "\n")
+        let text = await LocalIntelligence.report(date + " · " + distance, facts: facts)
+        try Task.checkCancellation()
+        guard day.modelContext != nil else { return }
+        day.summaryText = text
     }
 }

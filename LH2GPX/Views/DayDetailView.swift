@@ -62,9 +62,6 @@ struct DayDetailView: View {
                 await TitleService.titleIfNeeded(day, resolveCity: true)
                 isTitling = false
             }
-            if weatherInsight == nil, weather != nil {
-                weatherInsight = await WeatherInsightService.insight(for: day)
-            }
         }
     }
 
@@ -146,8 +143,7 @@ struct DayMap: View {
     }
 }
 
-/// Tagesrückblick per Apple Intelligence. Wird nur angezeigt, wenn das Modell verfügbar ist
-/// oder schon ein Rückblick gespeichert wurde.
+/// Existing summaries remain visible until the user chooses to refresh them.
 private struct DaySummaryCard: View {
     let day: Day
     @State private var isGenerating = false
@@ -165,23 +161,24 @@ private struct DaySummaryCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .cardStyle()
-        } else if DaySummaryService.status == .available {
-            Button {
-                Task { await generate() }
-            } label: {
-                if isGenerating {
-                    ProgressView()
-                } else {
-                    Label("Tagesrückblick erstellen", systemImage: "sparkles")
-                }
+        }
+        Button {
+            Task { await generate() }
+        } label: {
+            if isGenerating {
+                ProgressView()
+            } else if day.summaryText != nil {
+                Label("Neu erstellen", systemImage: "arrow.clockwise")
+            } else {
+                Label("Tagesrückblick erstellen", systemImage: "sparkles")
             }
-            .buttonStyle(.glass)
-            .disabled(isGenerating)
-            if let errorText {
-                Text(errorText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        }
+        .buttonStyle(.glass)
+        .disabled(isGenerating)
+        if let errorText {
+            Text(errorText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

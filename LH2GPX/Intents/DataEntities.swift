@@ -183,9 +183,6 @@ struct AskAssistantIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
-        guard DaySummaryService.status == .available else {
-            return .result(value: "", dialog: "Apple Intelligence ist gerade nicht verfügbar.")
-        }
         let answer = try await AssistantModel.answer(question)
         return .result(value: answer, dialog: "\(answer)")
     }

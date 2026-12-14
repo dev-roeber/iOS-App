@@ -1,7 +1,6 @@
 import SwiftData
 import LH2GPXCore
 import Foundation
-import FoundationModels
 
 /// Wochen-, Monats- und Jahresrückblick mit Apple Intelligence (auf dem Gerät).
 enum ReviewService {
@@ -21,8 +20,8 @@ enum ReviewService {
             let calendar = Calendar.current
             let end = Date.now
             let start: Date = switch self {
-            case .week: calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: end)) ?? end
-            case .month: calendar.date(byAdding: .day, value: -30, to: calendar.startOfDay(for: end)) ?? end
+            case .week: calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: end)) ?? end
+            case .month: calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: end)) ?? end
             case .year: calendar.dateInterval(of: .year, for: end)?.start ?? end
             }
             return DateInterval(start: start, end: end)
@@ -35,43 +34,29 @@ enum ReviewService {
         guard stats.dayCount > 0 else {
             return String(localized: "In diesem Zeitraum gibt es keine Daten.")
         }
-        let session = LanguageModelSession(instructions: """
-            Du schreibst einen kurzen, motivierenden Rückblick für ein persönliches Bewegungstagebuch. \
-            Vier bis sechs Sätze, gern mit einer Auffälligkeit oder einem Vergleich. Nutze nur die gegebenen \
-            Fakten, erfinde keine Orte oder Zahlen. Keine Aufzählungszeichen. \(DaySummaryService.answerLanguageHint)
-            """)
-        return try await session.respond(to: facts(stats: stats, label: String(localized: period.title))).content
-    }
-
-    static func facts(days: [Day], label: String) -> String {
-        var builder = StatsModel.Builder()
-        for day in days { builder.add(day, year: nil) }
-        return facts(stats: builder.finish(year: nil), label: label)
-    }
-
-    private static func facts(stats: StatsModel, label: String) -> String {
-        var lines = [
-            "Zeitraum: \(label)",
-            "Tage mit Daten: \(stats.dayCount)",
-            "Gesamtstrecke: \(Formatting.distance(stats.totalMeters))",
-            "Durchschnitt pro Tag: \(Formatting.distance(stats.averageMeters))",
-            "Besuchte Orte: \(stats.visitCount)",
+        let de = Locale.current.language.languageCode == .german
+        let start = interval.start.formatted(date: .abbreviated, time: .omitted)
+        let end = interval.end.formatted(date: .abbreviated, time: .omitted)
+        let heading = start + " – " + end + " · " + Formatting.distance(stats.totalMeters)
+        let average = Formatting.distance(stats.averageMeters)
+        var facts = [
+            de ? "An \(stats.dayCount) erfassten Tagen waren es im Schnitt \(average) pro Tag."
+               : "The daily average was \(average) across \(stats.dayCount) recorded days.",
+            (de ? "Orteinträge · " : "Place entries · ") + String(stats.visitCount)
         ]
         if let best = stats.longestDay {
-            lines.append("Aktivster Tag: \(best.date.formatted(date: .complete, time: .omitted)) mit \(Formatting.distance(best.distanceMeters))")
+            let when = best.date.formatted(date: .abbreviated, time: .omitted)
+            facts.append((de ? "Längste Tagesstrecke · " : "Longest daily distance · ") + when + " · " + Formatting.distance(best.distanceMeters))
         }
-        for activity in stats.activities.prefix(5) {
-            lines.append("Fortbewegung \(activity.name): \(Formatting.distance(activity.meters))")
+        for activity in stats.activities.prefix(3) {
+            facts.append(activity.name + " · " + Formatting.distance(activity.meters))
         }
-        let places = stats.places
-        if !places.isEmpty {
-            lines.append("Häufigste Orte: " + places.map { "\($0.name) (\($0.count)×)" }.joined(separator: ", "))
+        if let high = stats.warmest, let low = stats.coldest, AppSettings.weatherEnabled {
+            facts.append(Formatting.temperature(low) + " – " + Formatting.temperature(high))
         }
-        if let warmest = stats.warmest, let coldest = stats.coldest {
-            lines.append("Temperaturen zwischen \(Formatting.temperature(coldest)) und \(Formatting.temperature(warmest))")
+        if stats.streaks.longest > 1 {
+            facts.append(de ? "Längste Serie · \(stats.streaks.longest) Tage" : "Longest streak · \(stats.streaks.longest) days")
         }
-        let streaks = stats.streaks
-        if streaks.longest > 1 { lines.append("Längste Serie: \(streaks.longest) Tage am Stück") }
-        return lines.joined(separator: "\n")
+        return await LocalIntelligence.report(heading, facts: facts)
     }
 }

@@ -34,7 +34,7 @@ struct RootView: View {
 /// Knopf für den Assistenten in Werkzeugleisten.
 struct AssistantToolbarButton: View {
     var body: some View {
-        if DaySummaryService.status == .available {
+        Group {
             Button {
                 AppNavigation.shared.ask()
             } label: {

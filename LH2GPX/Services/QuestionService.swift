@@ -1,5 +1,5 @@
 import Foundation
-import FoundationModels
+import LH2GPXCore
 
 /// Fragesuche: Apple Intelligence übersetzt eine Frage wie „Wo war ich im Mai?“
 /// in einen Zeitraum und optional einen Ort. Gesucht wird dann in den eigenen Daten.
@@ -9,40 +9,16 @@ enum QuestionService {
         var place: String?
     }
 
-    @Generable
-    nonisolated struct ParsedQuestion {
-        @Guide(description: "Erster Tag des gefragten Zeitraums als JJJJ-MM-TT, leer wenn kein Zeitraum genannt ist")
-        var startDate: String
-        @Guide(description: "Letzter Tag des gefragten Zeitraums als JJJJ-MM-TT, leer wenn kein Zeitraum genannt ist")
-        var endDate: String
-        @Guide(description: "Ortsname, nach dem gefragt wird, sonst leer")
-        var place: String
+    static func interpret(_ question: String) async throws -> Interpretation? {
+        if let range = DistanceQuestion.range(question) {
+            return Interpretation(interval: DateInterval(start: range.lowerBound, end: range.upperBound), place: nil)
+        }
+        guard let query = try await LocalIntelligence.plan(question), query.operation != .longest else { return nil }
+        return Interpretation(interval: query.interval.map { DateInterval(start: $0.lowerBound, end: $0.upperBound) },
+                              place: query.place)
     }
 
-    static func interpret(_ question: String) async throws -> Interpretation {
-        let today = Date.now.formatted(.iso8601.year().month().day())
-        let session = LanguageModelSession(instructions: """
-            Du hilfst, Fragen an ein persönliches Bewegungstagebuch zu verstehen. Heute ist der \(today). \
-            Bestimme den Zeitraum der Frage. „Im Mai“ ohne Jahr meint den letzten Mai, der schon begonnen hat. \
-            „Letzte Woche“ meint Montag bis Sonntag der Vorwoche. Erfinde keinen Ort.
-            """)
-        let parsed = try await session.respond(to: question, generating: ParsedQuestion.self).content
-        return Interpretation(
-            interval: interval(from: parsed.startDate, to: parsed.endDate),
-            place: parsed.place.trimmingCharacters(in: .whitespaces).isEmpty ? nil : parsed.place
-        )
-    }
-
-    static func interval(from start: String, to end: String) -> DateInterval? {
-        let style = Date.ISO8601FormatStyle().year().month().day()
-        guard let first = try? style.parse(start), let last = try? style.parse(end), first <= last else { return nil }
-        let calendar = Calendar.current
-        let startDay = calendar.startOfDay(for: first)
-        let endDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last)) ?? last
-        return DateInterval(start: startDay, end: endDay)
-    }
-
-    /// Tage, die zur Frage passen. Ohne Apple Intelligence wird nur nach dem Text in Orts- und Wegnamen gesucht.
+    /// Apply the same half-open interval as chat and Siri.
     static func matchingDays(_ days: [Day], interpretation: Interpretation) -> [Day] {
         days.filter { day in
             if let interval = interpretation.interval, !(interval.start..<interval.end).contains(day.date) { return false }

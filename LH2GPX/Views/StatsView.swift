@@ -333,7 +333,7 @@ private struct ReviewCard: View {
     @State private var failed = false
 
     var body: some View {
-        if DaySummaryService.status == .available {
+        Group {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 HStack {
                     Label("Rückblick", systemImage: "sparkles")

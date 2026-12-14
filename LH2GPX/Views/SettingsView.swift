@@ -151,38 +151,37 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    switch DaySummaryService.status {
-                    case .available:
-                        Button {
-                            AppNavigation.shared.ask()
-                        } label: {
-                            Label("Frag deine Wege", systemImage: "sparkles")
-                        }
-                        Toggle("Automatische Titel", isOn: $autoTitles)
-                        Toggle("Wetter-Einordnung", isOn: $weatherInsight)
-                        Button {
-                            titleTask = Task {
-                                titledCount = 0
-                                isTitling = true
-                                _ = await TitleService.titleRecentDays(in: context) { titledCount = $0 }
-                                isTitling = false
-                                await SpotlightService.reindexRecent()
-                            }
-                        } label: {
-                            if isTitling {
-                                HStack {
-                                    ProgressView()
-                                    Text("\(titledCount) Titel erstellt …")
-                                }
-                            } else {
-                                Text("Titel für die letzten 30 Tage erstellen")
-                            }
-                        }
-                        .disabled(isTitling || !autoTitles)
-                    case .unavailable(let reason):
-                        Label(reason, systemImage: "sparkles")
-                            .foregroundStyle(.secondary)
+                    if case .unavailable(let reason) = DaySummaryService.status {
+                        Label(reason, systemImage: "sparkles").foregroundStyle(.secondary)
+                    } else {
+                        LabeledContent("Lokales Systemmodell", value: LocalIntelligence.modelLabel)
                     }
+                    Button {
+                        AppNavigation.shared.ask()
+                    } label: {
+                        Label("Frag deine Wege", systemImage: "sparkles")
+                    }
+                    Toggle("Automatische Titel", isOn: $autoTitles)
+                    Toggle("Wetter-Einordnung", isOn: $weatherInsight)
+                    Button {
+                        titleTask = Task {
+                            titledCount = 0
+                            isTitling = true
+                            _ = await TitleService.titleRecentDays(in: context) { titledCount = $0 }
+                            isTitling = false
+                            await SpotlightService.reindexRecent()
+                        }
+                    } label: {
+                        if isTitling {
+                            HStack {
+                                ProgressView()
+                                Text("\(titledCount) Titel erstellt …")
+                            }
+                        } else {
+                            Text("Titel für die letzten 30 Tage erstellen")
+                        }
+                    }
+                    .disabled(isTitling || !autoTitles)
                 } header: {
                     Text("Apple Intelligence")
                 } footer: {

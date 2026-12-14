@@ -57,18 +57,19 @@ enum WeatherDetailService {
         }
     }
 
-    /// Kurzer Text für Apple Intelligence, falls schon im Cache.
+    /// WeatherKit facts from the device cache.
     static func cachedFacts(for day: Day) -> String? {
         guard let location = DayWeatherService.representativeLocation(of: day),
               let detail = read(cacheURL(for: day.date, location: location)),
               let daily = detail.day else { return nil }
+        let de = Locale.current.language.languageCode == .german
         var parts = [
-            "Wetter: \(daily.condition.description)",
-            "\(Formatting.temperature(daily.lowTemperature)) bis \(Formatting.temperature(daily.highTemperature))",
-            "Niederschlag \(Formatting.precipitation(detail.precipitationTotal))",
-            "Wind bis \(Formatting.speed(daily.wind.speed))",
+            daily.condition.description,
+            "\(Formatting.temperature(daily.lowTemperature)) – \(Formatting.temperature(daily.highTemperature))",
+            (de ? "Niederschlag " : "Precipitation ") + Formatting.precipitation(detail.precipitationTotal),
+            "Wind " + Formatting.speed(daily.wind.speed),
         ]
-        if let uv = detail.maxUV { parts.append("UV-Index bis \(uv)") }
+        if let uv = detail.maxUV { parts.append((de ? "UV-Index bis " : "UV index up to ") + String(uv)) }
         return parts.joined(separator: ", ")
     }
 

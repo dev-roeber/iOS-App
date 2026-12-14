@@ -401,16 +401,6 @@
         }
       }
     },
-    "Apple Intelligence sucht und rechnet direkt in deinen Tagen, Wegen und Orten. Alles bleibt auf deinem iPhone.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apple Intelligence searches and calculates right in your days, trips and places. Everything stays on your iPhone."
-          }
-        }
-      }
-    },
     "Apple Intelligence wird noch vorbereitet. Versuche es später erneut.": {
       "localizations": {
         "en": {
@@ -3467,6 +3457,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Try again"
+          }
+        }
+      }
+    },
+    "Lokales Systemmodell": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On-device model"
+          }
+        }
+      }
+    },
+    "Das lokale Modell unterstützt die aktuelle Sprache nicht.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The on-device model doesn’t support the current language."
+          }
+        }
+      }
+    },
+    "Die App berechnet Antworten aus deinem Verlauf. Die Beispielfragen funktionieren auch ohne Apple Intelligence.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app calculates answers from your history. The suggested questions work even without Apple Intelligence."
+          }
+        }
+      }
+    },
+    "Quelle: lokal gespeicherter Verlauf": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source: locally stored history"
+          }
+        }
+      }
+    },
+    "Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please specify a time period or place and ask one question at a time."
           }
         }
       }

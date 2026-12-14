@@ -107,7 +107,7 @@ final class LocationRecorder {
         pauseStart = nil
         pausedSeconds = 0
         if let track {
-            // Titel wie „Abendrunde am Kanal“ per Apple Intelligence, danach Spotlight aktualisieren.
+            // Ortsbasierten Titel ermitteln, danach Spotlight aktualisieren.
             Task {
                 await TitleService.titleIfNeeded(track)
                 if let day = track.day { await TitleService.titleIfNeeded(day) }

@@ -22,7 +22,7 @@ struct HistoryView: View {
                         if isAsking {
                             HStack(spacing: Theme.Spacing.s) {
                                 ProgressView()
-                                Text("Apple Intelligence denkt nach …")
+                                Text("Suche in deinen Wegen …")
                                     .foregroundStyle(Theme.ink2)
                             }
                         } else if let answer {
@@ -39,7 +39,7 @@ struct HistoryView: View {
                                         DayRow(day: day)
                                     }
                                 }
-                                if DaySummaryService.status == .available {
+                                Group {
                                     Button {
                                         navigation.ask(question)
                                     } label: {
@@ -122,17 +122,17 @@ struct HistoryView: View {
         defer { isAsking = false }
 
         var interpretation = QuestionService.Interpretation(interval: nil, place: text)
-        var usedAI = false
-        if DaySummaryService.status == .available,
-           let result = try? await QuestionService.interpret(text) {
+        var interpreted = false
+        if let result = try? await QuestionService.interpret(text) {
             interpretation = result
-            usedAI = true
+            interpreted = true
         }
+        guard text == question.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
         let found = QuestionService.matchingDays(days, interpretation: interpretation)
-        answer = QuestionAnswer(days: found, summary: Self.summary(for: found, interpretation: interpretation, usedAI: usedAI))
+        answer = QuestionAnswer(days: found, summary: Self.summary(for: found, interpretation: interpretation, interpreted: interpreted))
     }
 
-    private static func summary(for days: [Day], interpretation: QuestionService.Interpretation, usedAI: Bool) -> String {
+    private static func summary(for days: [Day], interpretation: QuestionService.Interpretation, interpreted: Bool) -> String {
         var scope = ""
         if let interval = interpretation.interval {
             let last = interval.end.addingTimeInterval(-1)
@@ -146,7 +146,7 @@ struct HistoryView: View {
         }
         guard !days.isEmpty else {
             let place = interpretation.place ?? ""
-            return usedAI ? String(localized: "Für \(scope) habe ich nichts gefunden.") : String(localized: "Keine Tage mit „\(place)“ gefunden.")
+            return interpreted ? String(localized: "Für \(scope) habe ich nichts gefunden.") : String(localized: "Keine Tage mit „\(place)“ gefunden.")
         }
         let distance = Formatting.distance(days.reduce(0) { $0 + $1.distanceMeters })
         return String(localized: "\(scope): \(days.count) Tage mit Daten, zusammen \(distance).")
