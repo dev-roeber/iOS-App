@@ -11,7 +11,7 @@ struct StatsView: View {
         NavigationStack {
             ScrollView {
                 if allDays.isEmpty {
-                    ContentUnavailableView("Noch keine Statistik", systemImage: "chart.bar", description: Text("Importiere Daten unter „Mehr“."))
+                    NoDataView(title: "Noch keine Statistik", symbol: "chart.bar")
                         .padding(.top, Theme.Spacing.xxl)
                 } else {
                     let stats = StatsModel(days: days)

@@ -77,6 +77,7 @@ struct ImportSection: View {
                     try await work(ImportService(modelContainer: container))
                 }.value
                 resultMessage = String(localized: "\(summary.days) Tage, \(summary.tracks) Wege und \(summary.visits) Orte importiert.")
+                await SpotlightService.reindexRecent()
             } catch {
                 resultMessage = String(localized: "Die Datei konnte nicht gelesen werden. Ist es ein Export der Google-Zeitachse oder eine GPX-Datei?")
             }

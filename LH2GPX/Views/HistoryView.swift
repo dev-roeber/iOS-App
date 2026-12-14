@@ -16,11 +16,7 @@ struct HistoryView: View {
         NavigationStack(path: $path) {
             Group {
                 if days.isEmpty {
-                    ContentUnavailableView(
-                        "Noch keine Daten",
-                        systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                        description: Text("Importiere deine Google-Zeitachse oder eine GPX-Datei in den Einstellungen.")
-                    )
+                    NoDataView(title: "Noch keine Tage", symbol: "point.topleft.down.to.point.bottomright.curvepath")
                 } else {
                     List {
                         if isAsking {
@@ -41,6 +37,13 @@ struct HistoryView: View {
                                 ForEach(answer.days) { day in
                                     NavigationLink(value: day) {
                                         DayRow(day: day)
+                                    }
+                                }
+                                if DaySummaryService.status == .available {
+                                    Button {
+                                        navigation.ask(question)
+                                    } label: {
+                                        Label("Im Assistenten weiterfragen", systemImage: "bubble.left.and.text.bubble.right")
                                     }
                                 }
                             } header: {
