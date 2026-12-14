@@ -40,6 +40,9 @@ struct AssistantView: View {
                 }
             }
         }
+        .sheet(item: Binding(get: { model.pending }, set: { model.pending = $0 })) { item in
+            ProviderPreview(item: item, model: model)
+        }
         .task {
             if let initialQuestion, model.messages.isEmpty {
                 await model.send(initialQuestion)
@@ -158,7 +161,7 @@ struct AssistantView: View {
     private func send() {
         let text = input
         input = ""
-        Task { await model.send(text) }
+        Task { await model.send(text, typed: true) }
     }
 }
 

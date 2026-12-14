@@ -10,6 +10,7 @@ enum DaySummaryService {
     }
 
     static var status: Status {
+        guard ProviderAccess.enabled else { return .unavailable(String(localized: "KI ist ausgeschaltet.")) }
         switch SystemLanguageModel.default.availability {
         case .available:
             guard SystemLanguageModel.default.supportsLocale() else {

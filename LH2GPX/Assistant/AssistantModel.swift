@@ -30,19 +30,39 @@ final class AssistantModel {
         "An welchen Tagen war ich am meisten unterwegs?",
     ]
 
-    func send(_ text: String) async {
+    struct Pending: Identifiable {
+        let id = UUID()
+        let spec: ProviderRequest
+        let question: String
+        let scope: String
+    }
+    private struct NeedsConsent: Error {}
+    var pending: Pending?
+    private var chatGrant: String?
+
+    func send(_ text: String, typed: Bool = false) async {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !isResponding else { return }
+        guard pending == nil, !question.isEmpty, !isResponding else { return }
         let token = generation
         messages.append(Message(role: .user, text: question))
         isResponding = true
         defer { if token == generation { isResponding = false } }
         do {
-            let result = try await Self.resolve(question, followUp: lastWasDistance, previous: lastInterval)
+            let result = try await Self.resolve(question, followUp: lastWasDistance, previous: lastInterval, typed: typed)
             guard token == generation, !Task.isCancelled else { return }
             lastWasDistance = result.distance
             lastInterval = result.interval
             messages.append(Message(role: .assistant, text: result.text, interval: result.interval, evidence: result.evidence))
+        } catch is NeedsConsent {
+            guard token == generation, !Task.isCancelled else { return }
+            guard let spec = try? ProviderAccess.request(question) else {
+                await fallback(question, token)
+                return
+            }
+            let item = Pending(spec: spec, question: question, scope: ProviderAccess.sessionScope(spec))
+            if chatGrant == item.scope || UserDefaults.standard.string(forKey: ProviderAccess.grantKey) == item.scope {
+                await perform(item, token)
+            } else { pending = item }
         } catch {
             guard token == generation, !Task.isCancelled else { return }
             lastWasDistance = false
@@ -51,7 +71,57 @@ final class AssistantModel {
         }
     }
 
+    enum Grant { case once, chat, always }
+    func approve(_ item: Pending, _ grant: Grant) {
+        guard pending?.id == item.id, current(item) else { pending = nil; return }
+        pending = nil
+        if grant == .chat { chatGrant = item.scope }
+        if grant == .always { UserDefaults.standard.set(item.scope, forKey: ProviderAccess.grantKey) }
+        isResponding = true
+        let token = generation
+        Task {
+            await perform(item, token)
+            if generation == token { isResponding = false }
+        }
+    }
+
+    private func current(_ item: Pending) -> Bool {
+        guard let spec = try? ProviderAccess.request(item.question) else { return false }
+        return ProviderAccess.sessionScope(spec) == item.scope
+    }
+
+    private func perform(_ item: Pending, _ token: UUID) async {
+        guard token == generation, current(item), !Task.isCancelled else { return }
+        do {
+            let data = try await ProviderAccess.perform(item.spec)
+            guard token == generation, current(item) else { return }
+            let (query, usage) = try item.spec.plan(data, question:item.question)
+            UserDefaults.standard.set(usage, forKey: ProviderAccess.usageKey)
+            let body = try await LocalReader.read(query, container: DataStore.shared)
+            guard token == generation, current(item), !Task.isCancelled else { return }
+            lastWasDistance = query.operation == .distance
+            lastInterval = nil
+            if query.place == nil && (lastWasDistance || query.operation == .days) {
+                lastInterval = query.interval.map { HistoryFilter(interval: $0) }
+            }
+            let origin = item.spec.provider.rawValue + " · " + item.spec.model
+            messages.append(Message(role:.assistant, text:body + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf") + "\n" + origin, interval:lastInterval))
+        } catch { await fallback(item.question, token) }
+    }
+
+    private func fallback(_ question: String, _ token: UUID) async {
+        guard generation == token, !Task.isCancelled else { return }
+        let result = try? await Self.resolve(question, followUp:lastWasDistance, previous:lastInterval)
+        guard generation == token, !Task.isCancelled else { return }
+        lastInterval = result?.interval
+        lastWasDistance = result?.distance ?? false
+        let info = String(localized:"Externe Anfrage nicht nutzbar. Prüfe Server, Schlüssel und Modell. Lokale Auswertung:")
+        messages.append(Message(role:.assistant, text:info + "\n" + (result?.text ?? "–"), interval:lastInterval))
+    }
+
     func reset() {
+        pending = nil
+        chatGrant = nil
         generation = UUID()
         lastInterval = nil
         messages = []
@@ -64,7 +134,7 @@ final class AssistantModel {
         return result.text
     }
 
-    private static func resolve(_ question: String, followUp: Bool, previous: HistoryFilter? = nil) async throws -> (text: String, distance: Bool, interval: HistoryFilter?, evidence: RecordedEvidence?) {
+    private static func resolve(_ question: String, followUp: Bool, previous: HistoryFilter? = nil, typed: Bool = false) async throws -> (text: String, distance: Bool, interval: HistoryFilter?, evidence: RecordedEvidence?) {
         let clarification = String(localized: "Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.")
         guard LocalQuery.accepts(question) else { return (clarification, false, nil, nil) }
         if let result = try await RecordedEvidence.read(question, container: DataStore.shared) {
@@ -88,6 +158,10 @@ final class AssistantModel {
             let query: LocalQuery
             if let previous, let next = LocalQuery.continuation(question, interval: previous.interval, wasDistance: followUp) {
                 query = next
+            } else if let direct = LocalQuery.direct(question) {
+                query = direct
+            } else if typed && ProviderAccess.enabled && ProviderAccess.provider != .apple {
+                throw NeedsConsent()
             } else if let planned = try await LocalIntelligence.plan(question) {
                 query = planned
             } else { return (clarification, false, nil, nil) }

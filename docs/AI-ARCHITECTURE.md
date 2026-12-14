@@ -67,3 +67,16 @@ Grenzen: Natural Earth Admin 0 Countries 1:10m, Public Domain, https://www.natur
 Quelle https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson
 SHA256 239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255
 ci_scripts/pack_borders.py wandelt ISO_A2_EH in 239 lokale Dateien um. Je Polygon Ringzahl, je Ring Punktzahl und Längen-/Breitengrad in Mikrograd, Int32 little endian. Die Grenzen sind vereinfacht, Küsten, Inseln und umstrittene Gebiete können abweichen. Ein fehlender Treffer ist kein Nachweis der Abwesenheit. Keine Zeitfilter bei Länderfragen im ersten Stand.
+
+## Paket 1 – optionale Chat-Anbieter
+
+Apple Intelligence bleibt Standard. Private Cloud Compute ist in diesem Build deaktiviert.
+Nur manuell eingegebene freie Fragen nach lokaler Prüfung können einen externen Parser nutzen.
+Vorschau und Einwilligung einmalig, im Chat oder bis zum Widerruf. Änderungen am Ziel,
+Modell, Schlüssel oder Ausgabelimit widerrufen die Freigabe. HTTPS ohne Redirects,
+Schlüssel pro Anbieter und Basis-URL im lokalen Schlüsselbund. Modellliste nur auf Anforderung.
+Externe Modelle erhalten die aktuelle Frage und ein kurzes Schema. Antworten werden als
+LocalQuery validiert und lokal ausgeführt. Fehler führen zur lokalen Auswertung.
+Keine automatischen Folgeanfragen. Das Ausgabelimit ist keine Kostenobergrenze.
+ProviderTests verwenden synthetische Antworten. Live-Kompatibilität und Datenschutzangaben
+vor öffentlicher Freigabe für die verwendeten Anbieter prüfen.

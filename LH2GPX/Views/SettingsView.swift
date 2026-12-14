@@ -151,6 +151,7 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink("KI-Anbieter und Datenschutz") { ProviderSettings() }
                     if case .unavailable(let reason) = DaySummaryService.status {
                         Label(reason, systemImage: "sparkles").foregroundStyle(.secondary)
                     } else {
@@ -212,7 +213,7 @@ struct SettingsView: View {
                     isPresented: $confirmDeleteAll,
                     titleVisibility: .visible
                 ) {
-                    Button("Alles löschen", role: .destructive) { DataStore.deleteAll(in: context) }
+                    Button("Alles löschen", role: .destructive) { ProviderAccess.clearAll(); DataStore.deleteAll(in: context) }
                 } message: {
                     Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht.")
                 }

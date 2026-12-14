@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSLocalNetworkUsageDescription</key><string>LH2GPX verbindet sich auf Wunsch mit deinem KI-Server im lokalen Netzwerk.</string>
 	<!-- Nur Schlüssel, die sich nicht über INFOPLIST_KEY_* Build-Settings setzen lassen. -->
     <key>NSFaceIDUsageDescription</key>
     <string>Entsperre LH2GPX und schütze deinen Standortverlauf.</string>
