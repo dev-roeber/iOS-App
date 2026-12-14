@@ -5,7 +5,7 @@ import SwiftData
 /// Chat „Frag deine Wege“ mit Vorschlägen, Glas-Eingabe und Apple-Intelligence-Antworten.
 struct AssistantView: View {
     @State private var model = AssistantModel()
-    @State private var selection: Range<Date>?
+    @State private var selection: HistoryFilter?
     @State private var input = ""
     @FocusState private var inputFocused: Bool
     @Environment(\.dismiss) private var dismiss
@@ -15,7 +15,7 @@ struct AssistantView: View {
         NavigationStack {
             conversation
             .navigationDestination(item: $selection) { interval in
-                HistoryMapResult(interval: interval)
+                HistoryMapResult(filter: interval)
             }
             .onChange(of: model.messages.last?.id) {
                 guard let last = model.messages.last, let range = last.interval, !model.lastDistanceAnswer else { return }
@@ -188,33 +188,38 @@ private struct MessageBubble: View {
 }
 
 /// Resolve the original bounds again so deleted days never linger in the map.
-private struct HistoryMapResult: View {
-    @Query private var days: [Day]
-    let interval: Range<Date>
+struct HistoryMapResult: View {
+    @Query private var records: [Day]
+    let filter: HistoryFilter
     @State private var selectedMonth: Date?
     private var de: Bool { Locale.current.language.languageCode == .german }
 
-    init(interval: Range<Date>) {
-        self.interval = interval
+    init(filter: HistoryFilter) {
+        self.filter = filter
+        let interval = filter.interval
         let start = interval.lowerBound
         let end = interval.upperBound
-        _days = Query(filter: #Predicate<Day> { $0.date >= start && $0.date < end }, sort: \Day.date, order: .reverse)
+        _records = Query(filter: #Predicate<Day> { $0.date >= start && $0.date < end }, sort: \Day.date, order: .reverse)
     }
 
     var body: some View {
         let calendar = Calendar.current
+        let days = records.filter { filter.accepts($0) }
         let grouped = Dictionary(grouping: days) { calendar.dateInterval(of: .month, for: $0.date)?.start ?? $0.date }
         let months = grouped.keys.sorted(by: >)
         let paged = days.count > 31
         let month = selectedMonth.flatMap { grouped[$0] == nil ? nil : $0 } ?? months.first
         let visible = paged ? (month.flatMap { grouped[$0] } ?? []) : days
-        let tracks = visible.flatMap(\.displayTracks)
-        let visits = visible.flatMap { $0.visits ?? [] }
-        let totals = days.reduce(into: StatsRollup()) { $0.addDay(date: $1.date, meters: $1.distanceMeters) }
+        let tracks = visible.flatMap { filter.tracks(for: $0) }
+        let visits: [Visit] = filter.cycling ? [] : visible.flatMap { $0.visits ?? [] }
+        let totals = days.reduce(into: StatsRollup()) { $0.addDay(date: $1.date, meters: filter.meters($1)) }
         List {
             Section {
-                Text(interval.lowerBound.formatted(date: .abbreviated, time: .omitted) + " – " +
-                     interval.upperBound.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))
+                Text(filter.caption)
+                if filter.cycling {
+                    Text(de ? "Gestrichelt zeigt Start und Ziel. Tagesdetails zeigen den gesamten Tag." : "Dashes connect start and end. Day details include all activities.")
+                        .font(.caption)
+                }
                 if days.isEmpty {
                     Text(de ? "Keine gespeicherten Tage." : "No recorded days.")
                 } else {
@@ -238,15 +243,15 @@ private struct HistoryMapResult: View {
                             .frame(height: 320)
                             .listRowInsets(EdgeInsets())
                     }
-                    LabeledContent(de ? "Aufenthalte im Kartenzeitraum" : "Visits in map period",
-                                   value: String(visits.filter { !$0.isWaypoint }.count))
+                    if !filter.cycling { LabeledContent(de ? "Aufenthalte im Kartenzeitraum" : "Visits in map period",
+                                   value: String(visits.filter { !$0.isWaypoint }.count)) }
                 }
                 ForEach(visible) { day in
                     NavigationLink {
                         DayDetailView(day: day)
                     } label: {
                         LabeledContent(day.date.formatted(date: .abbreviated, time: .omitted),
-                                       value: Formatting.distance(day.distanceMeters))
+                                       value: Formatting.distance(filter.meters(day)))
                     }
                 }
             }

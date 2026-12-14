@@ -59,3 +59,22 @@ import LH2GPXCore
     #expect(next?.interval?.upperBound == range.lowerBound)
     #expect(LocalQuery.continuation("Und mit dem Auto?", interval: range, wasDistance: false) == nil)
 }
+
+@Test func chainedWeekendRides() throws {
+    var cal = Calendar(identifier: .gregorian)
+    cal.locale = Locale(identifier: "de_DE")
+    cal.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+    let iso = DistanceQuestion.dateStyle(in: cal.timeZone)
+    let now = try iso.parse("2026-12-14")
+    let range = try #require(LocalQuery.dates("im November", now: now, calendar: cal))
+    let first = HistoryFilter.parse("Davon nur die Wochenenden.", previous: HistoryFilter(interval: range))
+    let bike = try #require(HistoryFilter.parse("Zeige ausschließlich Fahrradfahrten.", previous: first))
+    #expect(bike == HistoryFilter.parse("Zeige Fahrradfahrten an Wochenenden im November", previous: nil, now: now, calendar: cal))
+    #expect(bike.includes(range.lowerBound, calendar: cal))
+    #expect(!bike.includes(range.upperBound, calendar: cal))
+    #expect(!bike.includes(range.lowerBound.addingTimeInterval(86400), calendar: cal))
+    #expect(bike.matches(activity: "ON_BICYCLE"))
+    #expect(!bike.matches(activity: "walking"))
+    #expect(!bike.matches(activity: nil))
+    #expect(HistoryFilter.parse("Nur Fahrradfahrten", previous: nil) == nil)
+}

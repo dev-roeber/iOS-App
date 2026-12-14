@@ -11,14 +11,14 @@ final class AssistantModel {
         let id = UUID()
         let role: Role
         var text: String
-        var interval: Range<Date>? = nil
+        var interval: HistoryFilter? = nil
     }
 
     private(set) var messages: [Message] = []
     private(set) var isResponding = false
     private var lastWasDistance = false
     var lastDistanceAnswer: Bool { lastWasDistance }
-    private var lastInterval: Range<Date>?
+    private var lastInterval: HistoryFilter?
     private var generation = UUID()
 
     static let suggestions: [LocalizedStringResource] = [
@@ -63,29 +63,32 @@ final class AssistantModel {
         return result.text
     }
 
-    private static func resolve(_ question: String, followUp: Bool, previous: Range<Date>? = nil) async throws -> (text: String, distance: Bool, interval: Range<Date>?) {
+    private static func resolve(_ question: String, followUp: Bool, previous: HistoryFilter? = nil) async throws -> (text: String, distance: Bool, interval: HistoryFilter?) {
         let clarification = String(localized: "Bitte nenne einen eindeutigen Zeitraum oder Ort und stelle nur eine Frage.")
         guard LocalQuery.accepts(question) else { return (clarification, false, nil) }
         let body: String
         var distance = false
-        var interval: Range<Date>?
-        if let request = VisitIndex.Request.parse(question) {
+        var interval: HistoryFilter?
+        if let filter = HistoryFilter.parse(question, previous: previous) {
+            interval = filter
+            body = try await filter.summary(in: DataStore.shared)
+        } else if let request = VisitIndex.Request.parse(question) {
             body = try await HistoryAnswer.visits(request, container: DataStore.shared)
         } else if let range = DistanceQuestion.range(question, followUp: followUp) {
-            interval = range
+            interval = HistoryFilter(interval: range)
             body = try await distanceAnswer(range)
             distance = true
         } else if let query = HistoryQuestion.parse(question) {
             body = try await HistoryAnswer.read(query, container: DataStore.shared)
         } else {
             let query: LocalQuery
-            if let previous, let next = LocalQuery.continuation(question, interval: previous, wasDistance: followUp) {
+            if let previous, let next = LocalQuery.continuation(question, interval: previous.interval, wasDistance: followUp) {
                 query = next
             } else if let planned = try await LocalIntelligence.plan(question) {
                 query = planned
             } else { return (clarification, false, nil) }
             if query.place == nil && (query.operation == .days || query.operation == .distance) {
-                interval = query.interval
+                interval = query.interval.map { HistoryFilter(interval: $0) }
             }
             body = try await LocalReader.read(query, container: DataStore.shared)
             distance = query.operation == .distance

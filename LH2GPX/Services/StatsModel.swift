@@ -126,3 +126,43 @@ nonisolated extension StatsRollup {
         return result
     }
 }
+
+nonisolated extension HistoryFilter {
+    func tracks(for day: Day) -> [Track] {
+        cycling ? (day.tracks ?? []).filter { matches(activity: $0.activityType) } : day.displayTracks
+    }
+
+    func accepts(_ day: Day) -> Bool {
+        includes(day.date) && (!cycling || !tracks(for: day).isEmpty)
+    }
+
+    func meters(_ day: Day) -> Double {
+        guard cycling else { return day.distanceMeters }
+        let values = tracks(for: day).map(\.distanceMeters).filter { $0.isFinite && $0 >= 0 }
+        return values.isEmpty ? .nan : values.reduce(0, +)
+    }
+
+    var caption: String {
+        let de = Locale.current.language.languageCode == .german
+        var parts = [interval.lowerBound.formatted(date: .abbreviated, time: .omitted) + " – " +
+                     interval.upperBound.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted)]
+        if weekends { parts.append(de ? "Wochenenden" : "Weekends") }
+        if cycling { parts.append(de ? "Fahrrad · klassifizierte Wege" : "Cycling · classified trips") }
+        return parts.joined(separator: " · ")
+    }
+
+    @concurrent
+    func summary(in container: ModelContainer) async throws -> String {
+        let start = interval.lowerBound, end = interval.upperBound
+        let context = ModelContext(container)
+        let descriptor = FetchDescriptor<Day>(predicate: #Predicate { $0.date >= start && $0.date < end })
+        var stats = StatsRollup()
+        try context.enumerate(descriptor, batchSize: 64) { day in
+            try Task.checkCancellation()
+            if accepts(day) { stats.addDay(date: day.date, meters: meters(day)) }
+        }
+        let de = Locale.current.language.languageCode == .german
+        guard let value = stats.measuredMeters else { return caption + (de ? "\nKeine passenden Streckendaten." : "\nNo matching distance data.") }
+        return caption + "\n" + Formatting.distance(value) + (de ? " · Erfasste Tage: " : " · Recorded days: ") + String(stats.days.count)
+    }
+}
