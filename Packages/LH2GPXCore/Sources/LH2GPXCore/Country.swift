@@ -86,3 +86,25 @@ public struct Country: Sendable {
 extension Country: CustomStringConvertible {
     public var description: String { code }
 }
+
+extension Country {
+    /// Keep only one polygon index in memory during the bulk lookup.
+    public static func classify(_ points: [TrackPoint]) throws -> [String?] {
+        guard let files = Bundle.module.resourceURL?.appendingPathComponent("Borders") else { throw CocoaError(.fileNoSuchFile) }
+        let codes = try FileManager.default.contentsOfDirectory(atPath: files.path)
+            .filter { $0.hasSuffix(".bin") }.map { String($0.dropLast(4)) }.sorted()
+        guard !codes.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+        var result = [String?](repeating:nil, count:points.count)
+        var remaining = points.indices.filter { points[$0].isValid }
+        for code in codes {
+            if remaining.isEmpty { break }
+            let border = try Country(code:code, whereAsked:false).indexed()
+            remaining.removeAll { i in
+                guard border.contains(points[i]) else { return false }
+                result[i] = code
+                return true
+            }
+        }
+        return result
+    }
+}

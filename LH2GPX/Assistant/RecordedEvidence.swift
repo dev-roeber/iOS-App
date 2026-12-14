@@ -13,6 +13,9 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
     let text: String
     let rows: [Row]
     let places: Bool
+    var world: [PersistentIdentifier] = []
+    var air: [Row] = []
+    var output: TravelPlan.Output? = nil
 
     @concurrent
     static func read(_ question: String, container: ModelContainer) async throws -> Self? {
@@ -104,7 +107,22 @@ struct EvidenceView: View {
     var body: some View {
         let chunk = Array(result.rows.dropFirst(page * 40).prefix(40))
         List {
+            if !result.world.isEmpty {
+                Section(de ? "Weltkarte · ein Beleg je Land" : "World map · one source per country") {
+                    EvidenceMap(ids:result.world, places:true).frame(height:330).listRowInsets(EdgeInsets())
+                }
+                TravelShare(result:result)
+            }
             Text(result.text)
+            if !result.air.isEmpty {
+                Section(de ? "Zugeordnete Flugsegmente" : "Matched flight segments") {
+                    ForEach(result.air) { row in
+                        NavigationLink {
+                            EvidenceMap(ids:[row.id],places:false)
+                        } label: { Text(row.text + " · " + row.date.formatted()) }
+                    }
+                }
+            }
             if !result.rows.isEmpty {
             if result.rows.count > 40 {
                 Stepper((de ? "Seite " : "Page ") + String(page+1) + " / " + String((result.rows.count+39)/40),
@@ -162,6 +180,53 @@ struct QualityInspector: View {
             do {
                 report = try await RecordedEvidence.read("data quality", container: context.container)
             } catch { failed = !Task.isCancelled }
+        }
+    }
+}
+
+import UniformTypeIdentifiers
+import UIKit
+import CoreText
+
+private nonisolated struct TravelDocument: Transferable {
+    let text: String
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType:.pdf) { item in
+            await item.render()
+        }.suggestedFileName("LH2GPX.pdf")
+    }
+
+    @MainActor private func render() -> Data {
+        let page = CGRect(x:0,y:0,width:595,height:842)
+        let area = page.insetBy(dx:40,dy:45)
+        let body = NSAttributedString(string:text,attributes:[.font:UIFont.systemFont(ofSize:13),.foregroundColor:UIColor.black])
+        let framesetter = CTFramesetterCreateWithAttributedString(body)
+        return UIGraphicsPDFRenderer(bounds:page).pdfData { pdf in
+            var start = 0
+            while start < body.length {
+                pdf.beginPage()
+                let context = pdf.cgContext
+                context.textMatrix = .identity
+                context.translateBy(x:0,y:page.height)
+                context.scaleBy(x:1,y:-1)
+                let frame = CTFramesetterCreateFrame(framesetter,CFRangeMake(start,0),CGPath(rect:area,transform:nil),nil)
+                CTFrameDraw(frame,context)
+                let count = CTFrameGetVisibleStringRange(frame).length
+                guard count > 0 else { break }
+                start += count
+            }
+        }
+    }
+}
+
+struct TravelShare: View {
+    let result: RecordedEvidence
+    var body: some View {
+        let de = Locale.current.language.languageCode == .german
+        let title = de ? "Reisebericht" : "Travel report"
+        let report = TravelDocument(text:title + "\n\n" + result.text)
+        ShareLink(item:report,preview:SharePreview(title)) {
+            Label(de ? "Reisebericht als PDF teilen" : "Share PDF report",systemImage:"square.and.arrow.up")
         }
     }
 }

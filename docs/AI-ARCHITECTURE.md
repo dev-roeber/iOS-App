@@ -80,3 +80,12 @@ LocalQuery validiert und lokal ausgeführt. Fehler führen zur lokalen Auswertun
 Keine automatischen Folgeanfragen. Das Ausgabelimit ist keine Kostenobergrenze.
 ProviderTests verwenden synthetische Antworten. Live-Kompatibilität und Datenschutzangaben
 vor öffentlicher Freigabe für die verwendeten Anbieter prüfen.
+
+## Paket 2 · Reiseabfragen
+„Welche Länder habe ich seit 2015 besucht?“ → „Davon nur Flugreisen“ → „Wie lange war ich jeweils dort?“ → „Zeige mir die Reisen auf einer Weltkarte“ → „Erstelle daraus einen Reisebericht als PDF“.
+TravelKnowledge hält je Gespräch einen lokalen Stand aus datierten Besuchen und Google-Flugsegmenten.
+Neue Hauptfrage lädt neu. Folgefragen filtern denselben Stand. Karten lesen die Originale über IDs erneut.
+„Suche nach Bahnhof“ nutzt Besuchsnamen und bei verfügbarem Systemwortmodell ähnliche Einzelwörter.
+Jahresgrenzen im Gerätekalender. Flugzuordnung ist eine Näherung nach Zielstaat und zeitlicher Nähe.
+Dauer aus vereinigten Besuchsintervallen, ohne Hochrechnung. PDF enthält nur die sichtbare Zusammenfassung.
+TravelPlanTests prüfen Abfragefolge und synthetische Modellantworten. Keine Live-Modellvergleiche.

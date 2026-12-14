@@ -5,6 +5,8 @@ import SwiftData
 /// Chat „Frag deine Wege“ mit Vorschlägen, Glas-Eingabe und Apple-Intelligence-Antworten.
 struct AssistantView: View {
     @State private var model = AssistantModel()
+    @State private var showWorld = false
+    @State private var worldResult: RecordedEvidence?
     @State private var selection: HistoryFilter?
     @State private var input = ""
     @FocusState private var inputFocused: Bool
@@ -17,7 +19,16 @@ struct AssistantView: View {
             .navigationDestination(item: $selection) { interval in
                 HistoryMapResult(filter: interval)
             }
+            .navigationDestination(isPresented:$showWorld) {
+                if let worldResult { EvidenceView(result:worldResult) }
+            }
             .onChange(of: model.messages.last?.id) {
+                if let evidence = model.messages.last?.evidence, evidence.output == .map, !evidence.world.isEmpty {
+                    inputFocused = false
+                    worldResult = evidence
+                    showWorld = true
+                    return
+                }
                 guard let last = model.messages.last, let range = last.interval, !model.lastDistanceAnswer else { return }
                 inputFocused = false
                 selection = range
@@ -61,10 +72,13 @@ struct AssistantView: View {
                         VStack(alignment: .leading) {
                             MessageBubble(message: message)
                             if let evidence = message.evidence, !evidence.rows.isEmpty {
+                                if evidence.output == .pdf { TravelShare(result:evidence) }
                                 NavigationLink {
                                     EvidenceView(result: evidence)
                                 } label: {
-                                    Label(Locale.current.language.languageCode == .german ? "Karte und Treffer" : "Map and results", systemImage: "map")
+                                    Label(evidence.world.isEmpty
+                                          ? (Locale.current.language.languageCode == .german ? "Karte und Treffer" : "Map and results")
+                                          : (Locale.current.language.languageCode == .german ? "Weltkarte und Quellen" : "World map and sources"), systemImage: "map")
                                 }
                                 .buttonStyle(.bordered)
                             }

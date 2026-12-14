@@ -20,9 +20,12 @@ final class AssistantModel {
     private var lastWasDistance = false
     var lastDistanceAnswer: Bool { lastWasDistance }
     private var lastInterval: HistoryFilter?
+    private var travel: TravelPlan?
+    private var knowledge: TravelKnowledge?
     private var generation = UUID()
 
     static let suggestions: [LocalizedStringResource] = [
+        "Welche Länder habe ich seit 2015 besucht?",
         "Wie weit war ich diesen Monat unterwegs?",
         "Wann war ich zuletzt am See?",
         "Was war meine längste Radtour?",
@@ -48,6 +51,30 @@ final class AssistantModel {
         isResponding = true
         defer { if token == generation { isResponding = false } }
         do {
+            if LocalQuery.accepts(question), let plan = TravelPlan.parse(question, previous:travel) {
+                let de = Locale.current.language.languageCode == .german
+                if plan.output == .clarify {
+                    let prompt = travel == nil
+                        ? (de ? "Welche Länder und welchen Zeitraum meinst du? Zum Beispiel „Welche Länder habe ich seit 2015 besucht?“" : "Which countries and dates? Try “Which countries have I visited since 2015?”")
+                        : (de ? "Welchen Filter meinst du? Zum Beispiel „Davon nur Flugreisen“, „Nur Dänemark“ oder „Seit 2018“." : "Which filter? Try “Only flights”, “Only Denmark” or “Since 2018”.")
+                    messages.append(Message(role:.assistant,text:prompt))
+                    return
+                }
+                let index: TravelKnowledge
+                if !plan.fresh, let knowledge { index = knowledge }
+                else { index = try await TravelKnowledge.load(DataStore.shared) }
+                guard token == generation else { return }
+                let result = try await index.evaluate(plan)
+                guard token == generation, !Task.isCancelled else { return }
+                travel = plan
+                knowledge = index
+                lastInterval = nil
+                lastWasDistance = false
+                messages.append(Message(role:.assistant,text:result.text,evidence:result))
+                return
+            }
+            travel = nil
+            knowledge = nil
             let result = try await Self.resolve(question, followUp: lastWasDistance, previous: lastInterval, typed: typed)
             guard token == generation, !Task.isCancelled else { return }
             lastWasDistance = result.distance
@@ -122,6 +149,8 @@ final class AssistantModel {
     func reset() {
         pending = nil
         chatGrant = nil
+        travel = nil
+        knowledge = nil
         generation = UUID()
         lastInterval = nil
         messages = []
