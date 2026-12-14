@@ -3,6 +3,12 @@
 Bereinigt gemaess AGENTS.md-Governance ("NEXT_STEPS darf nur offene, priorisierte naechste Arbeit enthalten") -- nur offene Punkte, extrahiert aus dem Stand vom 2026-05-28. Vollstaendiger historischer Verlauf inkl. erledigter Punkte: [docs/archive/NEXT_STEPS_FULL_2026-05-28.md](docs/archive/NEXT_STEPS_FULL_2026-05-28.md)
 
 
+### Prioritäten vom 14.12.2026 · [Analyse und KI-Übergabe](docs/REVIEW_2026-12-14.md)
+
+- [ ] P0 Original-ZIP und JSON getrennt auf Hardware messen. ZIP-Fallback mit Auswahl- und Speichergrenztests absichern.
+- [ ] P1 Linienbudget im Tempomodus nach Abgleich mit parallelen Swift-Änderungen messen und umsetzen.
+- [ ] Release-Status anhand README vom 12.12. und aktueller Cloud-/ASC-Daten abgleichen. Die folgenden Mai-Buildnummern sind historisch.
+
 ### Verbleibend offen — Xcode Cloud Archive-Fail Build 155/156 Retest (2026-05-08)
 
 - [ ] **Xcode Cloud Retest „Release – Archive & TestFlight" auslösen** auf dem post-Fix-HEAD nach Commit. Status: **PENDING** — keine Aussage über echte Apple-Builds, bis Xcode Cloud erneut grün läuft.
@@ -18,7 +24,7 @@ Bereinigt gemaess AGENTS.md-Governance ("NEXT_STEPS darf nur offene, priorisiert
 ### Audit-Batch 2026-05-07 (Bündel B+C+D+A) — 22 Achsen erledigt
 
 - [ ] **P2-8** (bewusst nicht angefasst): Live `mapCard` (Landscape) und `liveHeroMap` (Portrait) Duplikat-Refactor. `mapControlRow` hat realen Caller in `landscapeMapColumn` — Audit-Beschreibung war ungenau.
-- [~] **P2-17 (SKIP)**: `wrapper/CI.xctestplan` unverändert. Test-Plan referenziert `LH2GPXWrapper.xcodeproj`-containerPath; SwiftPM-Test-Target `LocationHistoryConsumerPackageTests` ohne pbxproj-Integration nicht aufnehmbar. `.github/workflows/swift-test.yml` deckt SwiftPM-Suite weiterhin separat ab.
+- [~] **P2-17 (SKIP)**: `wrapper/CI.xctestplan` unverändert. Test-Plan referenziert `LH2GPXWrapper.xcodeproj`-containerPath; SwiftPM-Test-Target `LocationHistoryConsumerPackageTests` ohne pbxproj-Integration nicht aufnehmbar. SwiftPM separat unter Linux prüfen (GitHub-Workflow seit 12.12. deaktiviert).
 - [ ] **P2-16** (bewusst nicht angefasst): API-Naming-Vereinheitlichung `parse`/`convert`/`decode`/`load` — public-API-Rename mit Folgerisiken.
 - [ ] **P2-18** (bewusst nicht angefasst): `HeatmapGridBuilder` MapKit-Entkopplung — public-API-Rename mit Folgerisiken.
 
