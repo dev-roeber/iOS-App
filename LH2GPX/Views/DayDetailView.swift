@@ -57,9 +57,9 @@ struct DayDetailView: View {
             weather = await WeatherDetailService.detail(for: day)
             await PlaceNameService.fillNames(for: day, in: context)
             weatherInsight = WeatherInsightService.cached(for: day)
-            if day.aiTitle == nil, TitleService.isEnabled {
+            if TitleService.isEnabled {
                 isTitling = true
-                await TitleService.titleIfNeeded(day)
+                await TitleService.titleIfNeeded(day, resolveCity: true)
                 isTitling = false
             }
             if weatherInsight == nil, weather != nil {
@@ -68,7 +68,7 @@ struct DayDetailView: View {
         }
     }
 
-    /// KI-Titel des Tages, z. B. „Radtour zum Ammersee“.
+    /// Tagestitel mit optionaler Ortsangabe.
     @ViewBuilder
     private var titleRow: some View {
         if let title = day.aiTitle {
@@ -82,7 +82,7 @@ struct DayDetailView: View {
                         Task {
                             day.aiTitle = nil
                             isTitling = true
-                            await TitleService.titleIfNeeded(day)
+                            await TitleService.titleIfNeeded(day, resolveCity: true)
                             isTitling = false
                         }
                     } label: {

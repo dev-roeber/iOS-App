@@ -27,6 +27,16 @@ enum PlaceNameService {
         try? context.save()
     }
 
+    /// Titles must never substitute a street, POI or business name for a city.
+    static func city(latitude: Double, longitude: Double) async -> String? {
+        guard CLLocationCoordinate2DIsValid(.init(latitude: latitude, longitude: longitude)),
+              latitude != 0 || longitude != 0,
+              let request = MKReverseGeocodingRequest(location: CLLocation(latitude: latitude, longitude: longitude)),
+              let items = try? await request.mapItems else { return nil }
+        let cities = Set(items.compactMap { $0.addressRepresentations?.cityName })
+        return cities.count == 1 ? cities.first : nil
+    }
+
     /// Name eines Punktes (Ort oder Straße), für Titel und Assistent.
     static func name(latitude: Double, longitude: Double) async -> String? {
         guard let request = MKReverseGeocodingRequest(location: CLLocation(latitude: latitude, longitude: longitude)),

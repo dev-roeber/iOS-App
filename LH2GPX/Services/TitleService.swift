@@ -1,5 +1,5 @@
 import Foundation
-import FoundationModels
+import LH2GPXCore
 import SwiftData
 
 /// Titel und Rückblick eines Tages teilen sich das CloudKit-Feld `aiSummary`
@@ -7,12 +7,16 @@ import SwiftData
 extension Day {
     nonisolated static let titleSeparator: Character = "\u{1E}"
 
-    /// Von Apple Intelligence erzeugter Titel, z. B. „Radtour zum Ammersee“.
+    private var storedHeading: String? {
+        guard let raw = aiSummary, let index = raw.firstIndex(of: Self.titleSeparator) else { return nil }
+        return String(raw[..<index])
+    }
+
+    /// Suppress unverified legacy titles in history, Spotlight and assistant facts.
     var aiTitle: String? {
         get {
-            guard let raw = aiSummary, let index = raw.firstIndex(of: Self.titleSeparator) else { return nil }
-            let title = raw[..<index].trimmingCharacters(in: .whitespacesAndNewlines)
-            return title.isEmpty ? nil : title
+            guard let title = storedHeading, DayHeading.current(title) else { return nil }
+            return title
         }
         set { aiSummary = Self.combine(title: newValue, summary: summaryText) }
     }
@@ -25,7 +29,7 @@ extension Day {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed
         }
-        set { aiSummary = Self.combine(title: aiTitle, summary: newValue) }
+        set { aiSummary = Self.combine(title: storedHeading, summary: newValue) }
     }
 
     nonisolated static func combine(title: String?, summary: String?) -> String? {
@@ -44,14 +48,8 @@ extension Track {
     }
 }
 
-/// Automatische Titel für Tage und Aufnahmen mit Apple Intelligence (auf dem Gerät).
+/// Automatic headings use structured metadata, never model-generated locations.
 enum TitleService {
-    @Generable
-    nonisolated struct GeneratedTitle {
-        @Guide(description: "Kurzer, konkreter Titel mit zwei bis fünf Wörtern, ohne Datum, ohne Anführungszeichen, ohne Emoji")
-        var title: String
-    }
-
     static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: AppSettings.autoTitlesKey) as? Bool ?? true
     }
@@ -68,62 +66,55 @@ enum TitleService {
         return prefixes.contains { name.hasPrefix($0 + " ") && name.dropFirst($0.count + 1).first?.isNumber == true }
     }
 
-    private static let instructions = """
-        Du gibst Tagen und Wegen in einem persönlichen Bewegungstagebuch kurze, treffende Titel \
-        wie „Radtour zum Ammersee“, „Arbeitstag in München“ oder „Regenspaziergang am Hafen“. \
-        Nutze nur Orte und Aktivitäten aus den Fakten, erfinde nichts. Zwei bis fünf Wörter. \
-        \(DaySummaryService.answerLanguageHint)
-        """
-
-    /// Erzeugt einen Titel für den Tag, wenn er noch keinen hat.
+    /// Enrich only the open day. Batch actions and recording never geocode a history.
     @discardableResult
-    static func titleIfNeeded(_ day: Day) async -> Bool {
-        guard isEnabled, day.aiTitle == nil, DaySummaryService.status == .available,
-              !(day.tracks ?? []).isEmpty || !(day.visits ?? []).isEmpty else { return false }
-        do {
-            let session = LanguageModelSession(instructions: instructions)
-            let result = try await session.respond(
-                to: "Titel für diesen Tag:\n" + DaySummaryService.facts(for: day),
-                generating: GeneratedTitle.self
-            ).content
-            day.aiTitle = clean(result.title)
-            try? day.modelContext?.save()
-            return day.aiTitle != nil
-        } catch {
-            return false
+    static func titleIfNeeded(_ day: Day, resolveCity: Bool = false) async -> Bool {
+        guard isEnabled, day.modelContext != nil else { return false }
+        let moving = !(day.tracks ?? []).isEmpty
+        guard moving || !(day.visits ?? []).isEmpty else { return false }
+        let german = Locale.current.language.languageCode == .german
+        let fallback = day.date.formatted(.dateTime.weekday(.wide))
+        let neutral = DayHeading.make(city: nil, moving: moving, german: german, fallback: fallback)
+        let old = day.aiTitle
+        guard old == nil || (resolveCity && old == neutral) else { return false }
+        var city: String?
+        if resolveCity {
+            let home = [String(localized: "Zuhause"), "Zuhause", "Home"]
+            let visits = (day.visits ?? []).filter { !$0.isWaypoint && !home.contains($0.name ?? "") }
+            func duration(_ visit: Visit) -> TimeInterval {
+                guard let start = visit.startDate, let end = visit.endDate else { return 0 }
+                return max(0, min(end, Calendar.current.date(byAdding: .day, value: 1, to: day.date) ?? end)
+                    .timeIntervalSince(max(start, day.date)))
+            }
+            if let visit = visits.max(by: { duration($0) < duration($1) }) {
+                city = await PlaceNameService.city(latitude: visit.latitude, longitude: visit.longitude)
+            } else if let track = day.displayTracks.max(by: { $0.distanceMeters < $1.distanceMeters }),
+                      let point = track.points.last(where: { $0.isValid }) {
+                city = await PlaceNameService.city(latitude: point.latitude, longitude: point.longitude)
+            }
         }
+        guard !Task.isCancelled, day.modelContext != nil, day.aiTitle == old else { return false }
+        let title = DayHeading.make(city: city, moving: moving, german: german, fallback: fallback)
+        guard title != old else { return false }
+        day.aiTitle = title
+        try? day.modelContext?.save()
+        return true
     }
 
-    /// Erzeugt einen Titel für einen Weg mit Platzhalternamen.
+    /// Do not feed generated place names back into later summaries.
     static func titleIfNeeded(_ track: Track) async {
-        guard isEnabled, isPlaceholder(track.name), track.source != .googleTimeline,
-              DaySummaryService.status == .available else { return }
-        var facts = ["Strecke: \(Formatting.distance(track.distanceMeters))"]
-        if let duration = Formatting.duration(from: track.startDate, to: track.endDate) { facts.append("Dauer: \(duration)") }
-        if let start = track.startDate { facts.append("Start: \(start.formatted(date: .complete, time: .shortened))") }
+        guard isEnabled, isPlaceholder(track.name), track.source != .googleTimeline else { return }
         let points = track.points
-        if let first = points.first, let last = points.last {
-            if let from = await PlaceNameService.name(latitude: first.latitude, longitude: first.longitude) {
-                facts.append("Startort: \(from)")
-            }
-            if let to = await PlaceNameService.name(latitude: last.latitude, longitude: last.longitude) {
-                facts.append("Zielort: \(to)")
-            }
-        }
-        if let start = track.startDate, let end = track.endDate, end > start {
-            facts.append("Durchschnittstempo: \(Formatting.speed(track.distanceMeters / end.timeIntervalSince(start)))")
-        }
-        do {
-            let session = LanguageModelSession(instructions: instructions)
-            let result = try await session.respond(
-                to: "Titel für diesen Weg (schätze die Aktivität aus dem Tempo):\n" + facts.joined(separator: "\n"),
-                generating: GeneratedTitle.self
-            ).content
-            if let title = clean(result.title) {
-                track.name = title
-                try? track.modelContext?.save()
-            }
-        } catch {}
+        guard let first = points.first, let last = points.last else { return }
+        let from = DayHeading.locality(await PlaceNameService.city(latitude: first.latitude, longitude: first.longitude))
+        let to = DayHeading.locality(await PlaceNameService.city(latitude: last.latitude, longitude: last.longitude))
+        guard !Task.isCancelled, track.modelContext != nil, isPlaceholder(track.name) else { return }
+        if let from, let to, from != to {
+            track.name = from + " → " + to
+        } else if let city = to ?? from {
+            track.name = city + " · " + Formatting.distance(track.distanceMeters)
+        } else { return }
+        try? track.modelContext?.save()
     }
 
     /// Titel für die neuesten Tage ohne Titel, z. B. nach einem Import.
@@ -137,13 +128,5 @@ enum TitleService {
             if Task.isCancelled { break }
         }
         return count
-    }
-
-    private static func clean(_ raw: String) -> String? {
-        let trimmed = raw
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "\"„“”'.«»"))
-        guard !trimmed.isEmpty, trimmed.count <= 60 else { return nil }
-        return trimmed
     }
 }

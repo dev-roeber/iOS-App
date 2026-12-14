@@ -186,7 +186,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Apple Intelligence")
                 } footer: {
-                    Text("Alles läuft auf deinem Gerät. Titel wie „Radtour zum Ammersee“ entstehen beim Öffnen eines Tages und nach jeder Aufnahme und werden mit iCloud synchronisiert.")
+                    Text("Für automatische Titel fragt LH2GPX bei Apple Karten den Ort zu ausgewählten Koordinaten ab. Bei aktivem iCloud-Sync werden Titel synchronisiert.")
                 }
 
                 Section {

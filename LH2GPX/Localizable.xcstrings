@@ -261,12 +261,12 @@
         }
       }
     },
-    "Alles läuft auf deinem Gerät. Titel wie „Radtour zum Ammersee“ entstehen beim Öffnen eines Tages und nach jeder Aufnahme und werden mit iCloud synchronisiert.": {
+    "Für automatische Titel fragt LH2GPX bei Apple Karten den Ort zu ausgewählten Koordinaten ab. Bei aktivem iCloud-Sync werden Titel synchronisiert.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Everything runs on your device. Titles like “Bike ride to the lake” are created when you open a day and after each recording, and sync with iCloud."
+            "value": "For automatic titles, LH2GPX asks Apple Maps for the locality of selected coordinates. Titles sync when iCloud sync is enabled."
           }
         }
       }
