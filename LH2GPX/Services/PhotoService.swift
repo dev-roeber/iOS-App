@@ -58,7 +58,7 @@ enum PhotoService {
         options.deliveryMode = .highQualityFormat
         options.isNetworkAccessAllowed = true
         options.resizeMode = .fast
-        let scale = UIScreen.main.scale
+        let scale = UITraitCollection.current.displayScale > 0 ? UITraitCollection.current.displayScale : 3
         let target = CGSize(width: size.width * scale, height: size.height * scale)
         return await withCheckedContinuation { continuation in
             manager.requestImage(for: asset, targetSize: target, contentMode: contentMode, options: options) { image, _ in
