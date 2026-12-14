@@ -70,7 +70,6 @@ struct TerrainMapView: UIViewRepresentable {
         private var liveCount = 0
         private var style: MapStyle?
         var bottomPadding: CGFloat = 220
-        var heatRevision: UUID? = nil
     var attributionInset: CGFloat = 0
         private var heatOverlay: HeatTileOverlay?
         var onRegionChange: ((MKMapRect) -> Void)?
