@@ -33,7 +33,7 @@ import LH2GPXCore
 @Test func motionPowerAndThermalRules() {
     #expect(MotionPolicy(lowPower: true).level == .minimal)
     #expect(MotionPolicy(lowPower: true, respectLowPower: false).level == .balanced)
-    #expect(MotionPolicy(lowPower: true, respectLowPower: false, reduceMotion: true).level == .minimal)
+    #expect(MotionPolicy(reduceMotion: true, lowPower: true, respectLowPower: false).level == .minimal)
     #expect(MotionPolicy(thermal: .fair).level == .minimal)
     #expect(MotionPolicy(preference: .expanded, thermal: .fair).level == .expanded)
     #expect(MotionPolicy(preference: .minimal).duration(for: .content) == 0.12)
