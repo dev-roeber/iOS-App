@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 import LH2GPXCore
 
@@ -105,6 +106,9 @@ nonisolated struct StatsModel: Sendable {
 
     @concurrent
     static func prepare(container: ModelContainer, year: Int?, interval: DateInterval? = nil) async throws -> Prepared {
+        let signposter = OSSignposter(subsystem: "de.roeber.LH2GPX", category: "Statistics")
+        let measurement = signposter.beginInterval("Prepare")
+        defer { signposter.endInterval("Prepare", measurement) }
         try Task.checkCancellation()
         let context = ModelContext(container)
         context.autosaveEnabled = false
@@ -125,6 +129,9 @@ nonisolated struct StatsModel: Sendable {
 
     @concurrent
     static func complete(container: ModelContainer, prepared: Prepared) async throws -> StatsModel {
+        let signposter = OSSignposter(subsystem: "de.roeber.LH2GPX", category: "Statistics")
+        let measurement = signposter.beginInterval("Complete")
+        defer { signposter.endInterval("Complete", measurement) }
         try Task.checkCancellation()
         let context = ModelContext(container)
         context.autosaveEnabled = false

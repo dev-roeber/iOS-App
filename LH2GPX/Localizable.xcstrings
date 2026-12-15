@@ -1,6 +1,476 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "GPS ±%lld m": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS ±%lld m"
+          }
+        }
+      }
+    },
+    "Karte %lld von 4": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Card %lld of 4"
+          }
+        }
+      }
+    },
+    "Diagramm- und Zahlenübergänge beachten diese Einstellung. Haptik ist unabhängig von der Animationsintensität.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chart and number transitions respect this setting. Haptics are independent of motion intensity."
+          }
+        }
+      }
+    },
+    "Motion-Diagnose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motion diagnostics"
+          }
+        }
+      }
+    },
+    "Misst Laufzeit des Wiedergabe-Kerns mit 50.000 synthetischen Punkten und 20.000 Abfragen. Kein FPS-, RAM- oder Energiebenchmark; keine persönlichen Daten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measures replay core time with 50,000 synthetic points and 20,000 lookups. Not an FPS, RAM or energy benchmark; no personal data."
+          }
+        }
+      }
+    },
+    "Während Import, Aufnahme, Hintergrund oder hoher Temperatur nicht verfügbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable during import, recording, background or high temperature."
+          }
+        }
+      }
+    },
+    "Benchmark fehlgeschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benchmark failed"
+          }
+        }
+      }
+    },
+    "Positionssuche": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position lookup"
+          }
+        }
+      }
+    },
+    "Vorbereitung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparation"
+          }
+        }
+      }
+    },
+    "Positionsabfragen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position lookups"
+          }
+        }
+      }
+    },
+    "Synthetische Punkte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synthetic points"
+          }
+        }
+      }
+    },
+    "Benchmark läuft …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running benchmark …"
+          }
+        }
+      }
+    },
+    "Wiedergabe-Benchmark starten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start replay benchmark"
+          }
+        }
+      }
+    },
+    "Nur gespeicherte Ortsnamen und erfasste Aufenthalte. Kein vollständiger Reiseverlauf.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only saved place names and recorded visits. Not a complete trip history."
+          }
+        }
+      }
+    },
+    "Keine benannten Orte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No named places"
+          }
+        }
+      }
+    },
+    "Deine Strecke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your distance"
+          }
+        }
+      }
+    },
+    "Lokale Auswertung der gespeicherten Daten. Keine KI-Anfrage und kein automatisches Teilen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local analysis of stored data. No AI request or automatic sharing."
+          }
+        }
+      }
+    },
+    "Reisezeitraum selbst wählen · bis zu 366 Tage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose trip dates · up to 366 days"
+          }
+        }
+      }
+    },
+    "Ende": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End"
+          }
+        }
+      }
+    },
+    "Datum im Zeitraum": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date in period"
+          }
+        }
+      }
+    },
+    "Beginn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        }
+      }
+    },
+    "Deine Wege im Rückblick": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your journeys in review"
+          }
+        }
+      }
+    },
+    "Rückblick wird vorbereitet …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing recap …"
+          }
+        }
+      }
+    },
+    "Rückblick konnte nicht geladen werden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load recap"
+          }
+        }
+      }
+    },
+    "Keine Daten im Zeitraum": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No data in period"
+          }
+        }
+      }
+    },
+    "Reiserückblick": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trip recap"
+          }
+        }
+      }
+    },
+    "Monatsrückblick": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Month recap"
+          }
+        }
+      }
+    },
+    "Jahresrückblick": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Year recap"
+          }
+        }
+      }
+    },
+    "Zur neuesten Antwort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to latest answer"
+          }
+        }
+      }
+    },
+    "Antwort wird vorbereitet …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing response …"
+          }
+        }
+      }
+    },
+    "Lücken über 5 Minuten werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaps over 5 minutes are not connected. Distance counts only connected GPS sections."
+          }
+        }
+      }
+    },
+    "Geschwindigkeit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed"
+          }
+        }
+      }
+    },
+    "Abspielen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play"
+          }
+        }
+      }
+    },
+    "Aufgezeichneter GPS-Punkt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded GPS point"
+          }
+        }
+      }
+    },
+    "Zwischenposition und Tempo geschätzt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intermediate position and speed estimated"
+          }
+        }
+      }
+    },
+    "Aufzeichnungslücke · keine Position": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording gap · no position"
+          }
+        }
+      }
+    },
+    "Wiedergabezeit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replay time"
+          }
+        }
+      }
+    },
+    "Position auf der Karte zeigen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show position on map"
+          }
+        }
+      }
+    },
+    "Strecke wird vorbereitet …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing route …"
+          }
+        }
+      }
+    },
+    "Benötigt 2–50.000 gültige GPS-Punkte mit streng aufsteigenden Zeitstempeln.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires 2–50,000 valid GPS points with strictly increasing timestamps."
+          }
+        }
+      }
+    },
+    "Wiedergabe nicht verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replay unavailable"
+          }
+        }
+      }
+    },
+    "Streckenwiedergabe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route replay"
+          }
+        }
+      }
+    },
+    "Karteninhalt einpassen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit map content"
+          }
+        }
+      }
+    },
+    "Alle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
+          }
+        }
+      }
+    },
+    "Verkehrsmittel auswählen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select transport mode"
+          }
+        }
+      }
+    },
+    "Aktualisierung fehlgeschlagen · erneut versuchen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh failed · retry"
+          }
+        }
+      }
+    },
+    "Statistik wird aktualisiert …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshing statistics …"
+          }
+        }
+      }
+    },
     "Foto wird geladen …": {
       "localizations": {
         "en": {

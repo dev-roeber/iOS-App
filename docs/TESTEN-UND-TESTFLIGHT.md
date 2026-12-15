@@ -164,3 +164,17 @@ Modus-, Ressourcen-, Haptik- und Geräteabnahme: [Motion-Architektur](MOTION-ARC
 - Karte, Heatmap, Aufnahme, Wetter und Fotos: gedrückt/losgelassen, deaktiviert, schneller Wechsel. Keine Karten-/Listen-Neuberechnung pro Animationsframe.
 - Statistik/Heatmap/Tagessuche und Foto-Laden: echte Ladezustände; bei Minimal/Aus statische Anzeige, Foto-Fehler ohne Endlos-Spinner.
 - Native Navigation, Sheets, VoiceOver, Dynamic Type, DE/EN, Dark Mode und Reduce Motion auf dem iPhone prüfen.
+
+
+### Pakete 03–09 – Abnahme
+| Bereich | Erwartung |
+|---|---|
+| Statistik | Gleiches Jahr bei Save/Remote/Import als aktualisierend markiert, andere Jahre nicht mit altem Filter verwechseln, Fehler + Retry; Zahlen-/Chart-Schalter, Auswahl per Picker und Touch |
+| Karte | Einpassen bei GPS, Heatmap und leeren Daten; Marker/Cluster; Nutzerpan während async Load; Reduce Motion und Import |
+| Replay | Echte zeitgestempelte GPS-Wege, 1/10/100×, Slider, Pause/Stop am Ende; Lücke >5 min ohne Marker; keine Google-Endpunkt-Wiedergabe; Hintergrund/Import/Minimal pausiert |
+| Import/Aufnahme | Messwerte nur bei vorhandener Messung; max. 60 Punkte; GPS-Genauigkeit/Auto-Pause; keine Änderung an gespeicherter Strecke |
+| KI | Deltas/Snapshots vollständig, Stop/Fehler/Reset; keine alte Generation; Scrollen nach oben verhindert Auto-Follow, Zurück-zum-Ende; Consent unverändert |
+| Wrapped | Jahr/Monat/manuelle Reise, leere Zeiträume, Abbruch, keine externe Übertragung, Kartenbelege |
+| Diagnose | 50k synthetische Punkte/20k Lookups, Abbruch, keine echten Standortdaten; Instruments-Signposts, FPS/RAM/Energie separat messen |
+
+Keine physische Geräteabnahme durch Linux-Core-Tests oder Simulator-Kompilierung ersetzen.

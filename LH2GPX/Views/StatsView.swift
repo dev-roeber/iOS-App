@@ -174,11 +174,9 @@ struct StatsView: View {
             guard requested == Request(year: year, revision: revision) else { return }
             years = preview.years
             if let year, !preview.years.contains(year) { self.year = nil; return }
-            if snapshot == nil || !preview.years.isEmpty {
-                // Do not temporarily erase relationship totals from a completed snapshot.
-                if snapshot?.detailsReady != true { snapshot = preview }
-            } else { snapshot = preview }
-            guard !preview.years.isEmpty else { snapshot = preview; return }
+            // Do not temporarily erase relationship totals from a completed snapshot.
+            if snapshot?.detailsReady != true || preview.years.isEmpty { snapshot = preview }
+            guard !preview.years.isEmpty else { return }
             let result = try await StatsModel.complete(container: context.container, prepared: prepared)
             try Task.checkCancellation()
             guard requested == Request(year: year, revision: revision) else { return }

@@ -32,3 +32,13 @@ private func replayPoint(_ seconds: Double, _ lon: Double, elevation: Double? = 
     let path = try RouteReplay(points: [replayPoint(0, 179), replayPoint(10, -179)])
     #expect(abs(path.sample(at: 5).point?.longitude ?? 0) == 180)
 }
+
+@Test func replaySyntheticBenchmark() throws {
+    let result = try RouteReplayBenchmark.run()
+    #expect(result.points == 50_000)
+    #expect(result.lookups == 20_000)
+    #expect(result.checksum.isFinite && result.checksum > 0)
+    #expect(result.preparationSeconds >= 0)
+    #expect(result.lookupSeconds >= 0)
+    print("Replay benchmark: \(result.points) points, \(result.lookups) lookups, prepare \(result.preparationSeconds)s, lookups \(result.lookupSeconds)s")
+}

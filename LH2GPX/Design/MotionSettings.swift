@@ -39,7 +39,10 @@ struct MotionSettings: View {
                 Toggle("Karten-Kamerafahrten", isOn: $camera)
                 Toggle("Stromsparmodus berücksichtigen", isOn: $respectLowPower)
             } footer: {
-                Text("Diagramme verwenden diese Einstellung bei künftigen Animationen. Haptik ist unabhängig von der Animationsintensität.")
+                Text("Diagramm- und Zahlenübergänge beachten diese Einstellung. Haptik ist unabhängig von der Animationsintensität.")
+            }
+            Section {
+                NavigationLink("Motion-Diagnose") { MotionBenchmarkView() }
             }
             Section("Vorschau") {
                 Button {

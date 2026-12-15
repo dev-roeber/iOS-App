@@ -1,5 +1,6 @@
 import LH2GPXCore
 import MapKit
+import os
 import SwiftUI
 
 struct RouteReplayList: View {
@@ -46,9 +47,15 @@ private struct RouteReplayView: View {
         .navigationTitle("Streckenwiedergabe")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            guard replay == nil, !track.isGoogleActivity, let data = track.pointData else { failed = replay == nil; return }
+            guard replay == nil, !track.isGoogleActivity, (2...50_000).contains(track.pointCount),
+                  let data = track.pointData, data.count <= 5 + 50_000 * 32 else { failed = replay == nil; return }
             do {
-                let worker = Task.detached(priority: .userInitiated) { try RouteReplay(points: PointCodec.decode(data)) }
+                let worker = Task.detached(priority: .userInitiated) {
+                    let signposter = OSSignposter(subsystem: "de.roeber.LH2GPX", category: "Replay")
+                    let measurement = signposter.beginInterval("Prepare")
+                    defer { signposter.endInterval("Prepare", measurement) }
+                    return try RouteReplay(points: PointCodec.decode(data))
+                }
                 let result = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
                 try Task.checkCancellation()
                 replay = result
@@ -70,7 +77,7 @@ private struct RouteReplayView: View {
         .onChange(of: scenePhase) { _, phase in if phase != .active { playing = false } }
         .onChange(of: ImportCoordinator.shared.busy) { _, busy in if busy { playing = false } }
         .onChange(of: ImportCoordinator.shared.benchmarkRunning) { _, busy in if busy { playing = false } }
-        .onChange(of: motion.level) { _, level in if level == .off { playing = false } }
+        .onChange(of: motion.level) { _, level in if level < .balanced { playing = false } }
         .onDisappear { playing = false }
     }
 
@@ -115,7 +122,7 @@ private struct RouteReplayView: View {
                         Label(playing ? "Pause" : "Abspielen", systemImage: playing ? "pause.fill" : "play.fill")
                     }
                     .buttonStyle(.glassProminent)
-                    .disabled(motion.level == .off || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
+                    .disabled(motion.level < .balanced || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
                     Picker("Geschwindigkeit", selection: $speed) {
                         Text("1×").tag(1.0); Text("10×").tag(10.0); Text("100×").tag(100.0)
                     }
