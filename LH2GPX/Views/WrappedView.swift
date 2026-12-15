@@ -22,6 +22,7 @@ struct WrappedView: View {
     }
     @Environment(\.modelContext) private var context
     @Environment(\.motionPolicy) private var motion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var period = Period.year
     @State private var anchor = Date.now
     @State private var end = Date.now
@@ -29,6 +30,7 @@ struct WrappedView: View {
     @State private var result: StatsModel?
     @State private var failed = false
     @State private var page = 0
+    @State private var autoplay = false
 
     private var interval: DateInterval? {
         let calendar = Calendar.current
@@ -76,6 +78,18 @@ struct WrappedView: View {
                 if !Task.isCancelled, self.request == request { failed = true }
             }
         }
+        .task(id: autoplay) {
+            guard autoplay else { return }
+            while autoplay && page < 3 {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                guard autoplay, !Task.isCancelled else { return }
+                withAnimation(motion.animation(.content)) { page += 1 }
+            }
+            autoplay = false
+        }
+        .onChange(of: scenePhase) { _, value in if value != .active { autoplay = false } }
+        .onChange(of: motion.level) { _, value in if value < .balanced { autoplay = false } }
+        .onDisappear { autoplay = false }
         .onChange(of: period) { clear() }
         .onChange(of: anchor) { clear() }
         .onChange(of: end) { clear() }
@@ -84,7 +98,7 @@ struct WrappedView: View {
     }
 
     private func clear() {
-        request = nil; result = nil; failed = false; page = 0
+        request = nil; result = nil; failed = false; page = 0; autoplay = false
     }
 
     private var selection: some View {
@@ -126,15 +140,26 @@ struct WrappedView: View {
                 .cardStyle()
             HStack {
                 Button {
+                    autoplay = false
                     withAnimation(motion.animation(.content)) { page = max(0, page - 1) }
                 } label: { Label("Zurück", systemImage: "chevron.left") }
                     .buttonStyle(.glass).disabled(page == 0)
                 Spacer()
                 Button {
+                    autoplay = false
                     withAnimation(motion.animation(.content)) { page = min(3, page + 1) }
                 } label: { Label("Weiter", systemImage: "chevron.right") }
                     .buttonStyle(.glassProminent).disabled(page == 3)
             }
+            Button {
+                if page == 3 && !autoplay { page = 0 }
+                autoplay.toggle()
+            } label: {
+                Label(autoplay ? "Pause" : "Automatisch abspielen", systemImage: autoplay ? "pause.fill" : "play.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .disabled(motion.level < .balanced)
             NavigationLink {
                 HistoryMapResult(filter: HistoryFilter(interval: request.interval.start..<request.interval.end))
             } label: {

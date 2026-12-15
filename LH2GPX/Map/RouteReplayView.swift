@@ -1,3 +1,4 @@
+import Charts
 import LH2GPXCore
 import MapKit
 import os
@@ -26,7 +27,20 @@ private struct RouteReplayView: View {
     let track: Track
     @Environment(\.motionPolicy) private var motion
     @Environment(\.scenePhase) private var scenePhase
+    private struct ElevationDot: Identifiable {
+        let seconds: Double
+        let height: Double
+        var id: Double { seconds }
+    }
+    private struct TimedVisit: Identifiable {
+        let id: Int
+        let name: String
+        let start: Date
+        let end: Date
+    }
     @State private var replay: RouteReplay?
+    @State private var elevations: [ElevationDot] = []
+    @State private var timedVisits: [TimedVisit] = []
     @State private var failed = false
     @State private var elapsed = 0.0
     @State private var speed = 10.0
@@ -58,6 +72,18 @@ private struct RouteReplayView: View {
                 }
                 let result = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
                 try Task.checkCancellation()
+                let start = result.points[0].timestamp!
+                let step = max(1, (result.points.count + 127) / 128)
+                elevations = stride(from: 0, to: result.points.count, by: step).compactMap { index in
+                    let point = result.points[index]
+                    guard let height = point.elevation, height.isFinite, let date = point.timestamp else { return nil }
+                    return ElevationDot(seconds: date.timeIntervalSince(start), height: height)
+                }
+                timedVisits = (track.day?.visits ?? []).prefix(256).enumerated().compactMap { index, visit in
+                    guard !visit.isWaypoint, let from = visit.startDate, let to = visit.endDate, to >= from,
+                          from <= start.addingTimeInterval(result.duration), to >= start else { return nil }
+                    return TimedVisit(id: index, name: visit.name ?? String(localized: "Unbenannter Aufenthalt"), start: from, end: to)
+                }
                 replay = result
             } catch { if !Task.isCancelled { failed = true } }
         }
@@ -81,6 +107,21 @@ private struct RouteReplayView: View {
         .onDisappear { playing = false }
     }
 
+    private var elevationChart: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Höhenprofil · gemessene Stichproben").font(.caption).foregroundStyle(.secondary)
+            Chart {
+                ForEach(elevations) { dot in
+                    PointMark(x: .value("s", dot.seconds), y: .value("m", dot.height))
+                        .foregroundStyle(Theme.accent)
+                }
+                RuleMark(x: .value("s", elapsed)).foregroundStyle(Theme.ink2)
+            }
+            .frame(height: 76)
+            .accessibilityLabel("Höhenprofil mit aktueller Wiedergabezeit")
+        }
+    }
+
     private func replayContent(_ replay: RouteReplay) -> some View {
         let sample = replay.sample(at: elapsed)
         return VStack(spacing: Theme.Spacing.m) {
@@ -94,6 +135,7 @@ private struct RouteReplayView: View {
                         .disabled(sample.point == nil)
                         .accessibilityLabel("Position auf der Karte zeigen")
                 }
+            ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 Text(sample.date.formatted(date: .abbreviated, time: .standard)).font(.headline).monospacedDigit()
                 Slider(value: Binding(get: { elapsed }, set: { playing = false; elapsed = $0 }), in: 0...replay.duration)
@@ -105,6 +147,14 @@ private struct RouteReplayView: View {
                     StatValue(title: "Tempo", value: sample.speed.map { Formatting.speed($0) } ?? "—")
                     Spacer()
                     StatValue(title: "Höhe", value: sample.point?.elevation.map { String(format: "%.0f m", $0) } ?? "—")
+                }
+                if !elevations.isEmpty {
+                    elevationChart
+                }
+                if let visit = timedVisits.first(where: { $0.start <= sample.date && sample.date <= $0.end }) {
+                    Label("Zeitgleicher Aufenthalt: " + visit.name, systemImage: "mappin.circle")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Separate Besuchsdaten, keine Zuordnung zur GPS-Strecke.").font(.caption2).foregroundStyle(.secondary)
                 }
                 if sample.point == nil {
                     Label("Aufzeichnungslücke · keine Position", systemImage: "exclamationmark.triangle")
@@ -132,6 +182,8 @@ private struct RouteReplayView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             .cardStyle()
+            }
+            .frame(maxHeight: 420)
         }
         .padding(Theme.Spacing.m)
         .background(Theme.background)

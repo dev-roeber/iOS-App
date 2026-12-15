@@ -42,7 +42,7 @@ struct TerrainMapView: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.bottomPadding = bottomPadding
-        coordinator.animateCamera = motion.camera
+        coordinator.updateMotion(camera: motion.camera, layers: motion.level >= .balanced, on: map)
         if context.coordinator.attributionInset != attributionInset {
             context.coordinator.attributionInset = attributionInset
             var margins = map.directionalLayoutMargins
@@ -109,7 +109,52 @@ struct TerrainMapView: UIViewRepresentable {
         private var livePolyline: TrackPolyline?
         private var liveCount = 0
         private var style: MapStyle?
-        var animateCamera = false
+        private(set) var animateCamera = false
+        private var animateLayers = false
+        private var fadeTask: Task<Void, Never>?
+        private var fadingRenderers: [MKOverlayRenderer] = []
+
+        func updateMotion(camera: Bool, layers: Bool, on map: MKMapView) {
+            animateCamera = camera
+            if animateLayers && !layers {
+                finishFade()
+                for annotation in map.selectedAnnotations {
+                    if let view = map.view(for: annotation) {
+                        view.layer.removeAllAnimations()
+                        view.transform = .identity
+                    }
+                }
+            }
+            animateLayers = layers
+        }
+
+        private func finishFade() {
+            fadeTask?.cancel()
+            fadeTask = nil
+            for renderer in fadingRenderers { renderer.alpha = 1 }
+            fadingRenderers.removeAll()
+        }
+
+        // A short, bounded transition only for newly added visible renderers.
+        // MapKit retains the geometry and tile caches; no reloadData or path rebuild.
+        func mapView(_ mapView: MKMapView, didAdd renderers: [MKOverlayRenderer]) {
+            guard animateLayers, hasFittedContent || heatRevision != nil else { return }
+            let candidates = renderers.filter { $0.overlay is HeatTileOverlay || $0.overlay is AdaptiveTrackOverlay }
+            guard !candidates.isEmpty else { return }
+            finishFade()
+            fadingRenderers = Array(candidates.prefix(3))
+            for renderer in fadingRenderers { renderer.alpha = 0.45 }
+            fadeTask = Task { [weak self] in
+                for step in 1...5 {
+                    do { try await Task.sleep(for: .milliseconds(45)) } catch { return }
+                    guard let self, !Task.isCancelled, self.animateLayers else { return }
+                    let alpha = CGFloat(0.45 + 0.55 * Double(step) / 5)
+                    for renderer in self.fadingRenderers { renderer.alpha = alpha }
+                }
+                self?.fadingRenderers.removeAll()
+                self?.fadeTask = nil
+            }
+        }
         var bottomPadding: CGFloat = 220
         var attributionInset: CGFloat = 0
         private var heatOverlay: HeatTileOverlay?
@@ -355,6 +400,7 @@ struct TerrainMapView: UIViewRepresentable {
         }
 
         func cancelPreparation() {
+            finishFade()
             prepareTask?.cancel()
             prepareRevision = UUID()
         }
@@ -452,7 +498,7 @@ struct TerrainMapView: UIViewRepresentable {
 
         func mapView(_ mapView:MKMapView,didSelect view:MKAnnotationView) {
             guard let cluster = view.annotation as? MKClusterAnnotation else {
-                if animateCamera {
+                if animateLayers {
                     UIView.animate(withDuration: 0.18, animations: { view.transform = CGAffineTransform(scaleX: 1.12, y: 1.12) })
                 }
                 return

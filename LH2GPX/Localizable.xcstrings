@@ -1,6 +1,76 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Automatisch abspielen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoplay"
+          }
+        }
+      }
+    },
+    "Anzahl der Belege, keine Distanz.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Count of source records, not distance."
+          }
+        }
+      }
+    },
+    "Quellenbelege je Tag · diese Seite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sources per day · this page"
+          }
+        }
+      }
+    },
+    "Separate Besuchsdaten, keine Zuordnung zur GPS-Strecke.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separate visit data, no association with this GPS path."
+          }
+        }
+      }
+    },
+    "Höhenprofil mit aktueller Wiedergabezeit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elevation profile with current replay time"
+          }
+        }
+      }
+    },
+    "Höhenprofil · gemessene Stichproben": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elevation profile · observed samples"
+          }
+        }
+      }
+    },
+    "Unbenannter Aufenthalt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unnamed visit"
+          }
+        }
+      }
+    },
     "GPS ±%lld m": {
       "localizations": {
         "en": {

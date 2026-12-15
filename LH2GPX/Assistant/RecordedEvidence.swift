@@ -1,3 +1,4 @@
+import Charts
 import Foundation
 import LH2GPXCore
 import SwiftData
@@ -307,6 +308,7 @@ struct EvidenceView: View {
                 Stepper((de ? "Seite " : "Page ") + String(page+1) + " / " + String((result.rows.count+39)/40),
                         value: $page, in: 0...((result.rows.count-1)/40))
             }
+            EvidenceTimelineCard(rows: chunk)
             EvidenceMap(ids: chunk.map(\.id), places: result.places)
                 .id(page)
                 .frame(height: 310)
@@ -361,6 +363,37 @@ struct EvidenceView: View {
                 if let name,!name.isEmpty { resolvedNames[id] = name; found += 1 }
             }
             nameStatus = de ? "\(found) von \(visits.count) Ortsnamen gefunden. Nur in dieser Ansicht." : "\(found) of \(visits.count) names found. This view only."
+        }
+    }
+}
+
+private struct EvidenceTimelineCard: View {
+    private struct DayCount: Identifiable {
+        let date: Date
+        let count: Int
+        var id: Date { date }
+    }
+    let rows: [RecordedEvidence.Row]
+    @State private var selection: Date?
+
+    var body: some View {
+        let grouped = Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.date) }
+        let days = grouped.map { DayCount(date: $0.key, count: $0.value.count) }.sorted { $0.date < $1.date }
+        if !days.isEmpty {
+            VStack(alignment: .leading) {
+                Text("Quellenbelege je Tag · diese Seite").font(.subheadline.weight(.semibold))
+                Chart(days) { day in
+                    BarMark(x: .value("Tag", day.date, unit: .day), y: .value("Belege", day.count))
+                        .foregroundStyle(Theme.accent.opacity((selection.map { Calendar.current.isDate(day.date, inSameDayAs: $0) } ?? true) ? 1 : 0.4))
+                }
+                .chartXSelection(value: $selection)
+                .frame(height: 120)
+                if let selection, let count = grouped[Calendar.current.startOfDay(for: selection)]?.count {
+                    Text(selection.formatted(date: .abbreviated, time: .omitted) + " · " + count.formatted())
+                        .font(.caption)
+                }
+                Text("Anzahl der Belege, keine Distanz.").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
