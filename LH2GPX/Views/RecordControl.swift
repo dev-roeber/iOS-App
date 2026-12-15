@@ -57,7 +57,7 @@ struct RecordControl: View {
                             }
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MotionPressStyle())
                 .accessibilityLabel(Text("Wegpunkt setzen"))
                 .motionFeedback(.impact, trigger: recorder.waypoints.count, enabled: motion.haptics) { old, new in new > old }
             }
@@ -70,12 +70,13 @@ struct RecordControl: View {
                 }
             } label: {
                 Image(systemName: recorder.isRecording ? "stop.fill" : "record.circle")
+                    .motionSymbol(recorder.isRecording, policy: motion)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(recorder.isRecording ? Color.red : MapChrome.ink(scheme))
                     .frame(width:56,height:56)
                     .mapChrome(in:.circle)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MotionPressStyle())
             .disabled((ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning) && !recorder.isRecording)
             .accessibilityLabel(recorder.isRecording ? Text("Aufnahme beenden") : Text("Aufnahme starten"))
             .motionFeedback(.start, trigger: recorder.isRecording, enabled: motion.haptics) { _, new in new }

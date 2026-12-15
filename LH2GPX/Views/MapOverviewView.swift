@@ -121,7 +121,7 @@ struct MapOverviewView: View {
                 .disabled(importing)
                 .accessibilityLabel(de ? "Zeitraum und Ebenen" : "Period and layers")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MotionPressStyle())
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.top, Theme.Spacing.s)
         }
@@ -165,7 +165,7 @@ struct MapOverviewView: View {
                     .padding(12)
                     .mapChrome(in:.rect(cornerRadius:20))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MotionPressStyle())
                 .disabled(importing)
                 .accessibilityHint(de ? "Zeitraum und Kartenebenen ändern" : "Change period and map layers")
             }
@@ -254,15 +254,18 @@ struct MapOverviewView: View {
                 .frame(minHeight:48)
                 .background(MapChrome.action(colorScheme),in:.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MotionPressStyle())
         .accessibilityLabel("Frag deine Wege")
     }
 
     private var mapHeatButton: some View {
         Button { heatEnabled.toggle() } label: {
             HStack(spacing:5) {
-                if heatEnabled && heat == nil && heatMessage == nil { ProgressView() }
-                else { Image(systemName:heatEnabled ? "flame.fill" : "flame") }
+                if heatEnabled && heat == nil && heatMessage == nil {
+                    if motion.level >= .balanced { ProgressView().accessibilityHidden(true) }
+                    else { Image(systemName: "hourglass").accessibilityHidden(true) }
+                }
+                else { Image(systemName:heatEnabled ? "flame.fill" : "flame").motionSymbol(heatEnabled, policy: motion) }
                 Text("Heatmap")
             }
             .font(.subheadline.weight(.semibold))
@@ -272,11 +275,12 @@ struct MapOverviewView: View {
             .mapChrome(in:.capsule)
             .overlay { Capsule().strokeBorder(heatEnabled ? MapChrome.heat(colorScheme).opacity(0.75) : .clear,lineWidth:1.5) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MotionPressStyle())
         .motionFeedback(.selection, trigger: heatEnabled, enabled: motion.haptics)
         .disabled(ImportCoordinator.shared.busy)
         .accessibilityLabel("Heatmap")
         .accessibilityAddTraits(heatEnabled ? .isSelected : [])
+        .accessibilityValue(heatEnabled && heat == nil && heatMessage == nil ? Text("Heatmap lädt …") : Text(heatEnabled ? "Aktiv" : "Inaktiv"))
     }
 
     /// Ohne Standortfreigabe: letzter bekannter Punkt aus den Daten.

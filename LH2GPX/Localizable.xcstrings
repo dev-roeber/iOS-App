@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Heatmap lädt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading heatmap …"
+          }
+        }
+      }
+    },
+    "Statistik wird geladen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading statistics …"
+          }
+        }
+      }
+    },
     "Animationen & Effekte": {
       "localizations": {
         "en": {

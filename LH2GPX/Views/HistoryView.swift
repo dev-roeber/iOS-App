@@ -20,11 +20,7 @@ struct HistoryView: View {
                 } else {
                     List {
                         if isAsking {
-                            HStack(spacing: Theme.Spacing.s) {
-                                ProgressView()
-                                Text("Suche in deinen Wegen …")
-                                    .foregroundStyle(Theme.ink2)
-                            }
+                            MotionLoadingLabel(title: "Suche in deinen Wegen …")
                         } else if let answer {
                             Section {
                                 Label {

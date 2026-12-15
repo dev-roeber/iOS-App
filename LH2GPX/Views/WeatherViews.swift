@@ -242,7 +242,7 @@ struct MapWeatherChip: View {
             .foregroundStyle(MapChrome.ink(scheme))
             .mapChrome(in:.capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MotionPressStyle())
         .accessibilityLabel(Text("Wetter"))
     }
 }

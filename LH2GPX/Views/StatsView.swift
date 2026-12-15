@@ -66,11 +66,7 @@ struct StatsView: View {
                             activitiesCard(stats)
                             placesCard(stats)
                         } else {
-                            HStack {
-                                ProgressView()
-                                Text("Orte und Wege werden ausgewertet …")
-                                    .foregroundStyle(Theme.ink2)
-                            }
+                            MotionLoadingLabel(title: "Orte und Wege werden ausgewertet …")
                             .frame(maxWidth: .infinity)
                             .cardStyle()
                         }
@@ -83,7 +79,7 @@ struct StatsView: View {
             .overlay {
                 if snapshot == nil && !failed {
                     if ImportCoordinator.shared.busy { Text("Statistik wird nach dem Import aktualisiert.").padding() }
-                    else { DeferredMapStatsProgress() }
+                    else { DeferredMapStatsProgress(title: "Statistik wird geladen …") }
                 }
             }
             .navigationTitle("Statistik")
@@ -247,7 +243,7 @@ struct StatsView: View {
             }
             .cardStyle()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MotionPressStyle())
     }
 
     private func overview(_ stats: StatsModel) -> some View {
@@ -547,16 +543,26 @@ private struct StatsDayDestination: View {
 
 /// Keep the screen full width even when a short load has no visible content.
 struct DeferredMapStatsProgress: View {
+    @Environment(\.motionPolicy) private var motion
+    let title: LocalizedStringKey
     @State private var visible = false
 
     var body: some View {
         Color.clear
-            .overlay { if visible { ProgressView() } }
+            .overlay {
+                if visible {
+                    MotionLoadingLabel(title: title)
+                        .padding(Theme.Spacing.l)
+                        .cardStyle()
+                        .transition(.opacity)
+                }
+            }
             .allowsHitTesting(false)
             .task {
                 do { try await Task.sleep(for: .milliseconds(200)) }
                 catch { return }
-                visible = true
+                guard !Task.isCancelled else { return }
+                withAnimation(motion.animation(.content)) { visible = true }
             }
     }
 }

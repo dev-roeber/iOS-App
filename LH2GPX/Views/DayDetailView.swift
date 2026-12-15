@@ -25,6 +25,7 @@ struct DayDetailView: View {
                             withAnimation(motion.animation(.navigation)) { mapExpanded.toggle() }
                         } label: {
                             Image(systemName: mapExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                .motionSymbol(mapExpanded, policy: motion)
                                 .padding(Theme.Spacing.s)
                         }
                         .buttonStyle(.glass)

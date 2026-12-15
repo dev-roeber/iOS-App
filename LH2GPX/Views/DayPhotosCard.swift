@@ -54,7 +54,7 @@ struct DayPhotosCard: View {
                                     }
                                 }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(MotionPressStyle())
                         .accessibilityLabel(Text(photo.date.map { "Foto \($0.formatted(date: .omitted, time: .shortened))" } ?? "Foto"))
                     }
                 }
@@ -70,6 +70,7 @@ struct DayPhotosCard: View {
 }
 
 private struct PhotoThumbnail: View {
+    @Environment(\.motionPolicy) private var motion
     let id: String
     let size: CGSize
     @Environment(\.displayScale) private var displayScale
@@ -85,12 +86,16 @@ private struct PhotoThumbnail: View {
             }
         }
         .task(id: "\(id)-\(displayScale)") {
-            image = await PhotoService.image(for: id, size: size, scale: displayScale)
+            image = nil
+            let loaded = await PhotoService.image(for: id, size: size, scale: displayScale)
+            guard !Task.isCancelled else { return }
+            withAnimation(motion.animation(.content)) { image = loaded }
         }
     }
 }
 
 private struct PhotoViewer: View {
+    @Environment(\.motionPolicy) private var motion
     let photo: PhotoService.Photo
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
@@ -121,7 +126,9 @@ private struct PhotoViewer: View {
             }
         }
         .task(id: displayScale) {
-            image = await PhotoService.image(for: photo.id, size: CGSize(width: 1200, height: 1200), scale: displayScale, contentMode: .aspectFit)
+            let loaded = await PhotoService.image(for: photo.id, size: CGSize(width: 1200, height: 1200), scale: displayScale, contentMode: .aspectFit)
+            guard !Task.isCancelled else { return }
+            withAnimation(motion.animation(.content)) { image = loaded }
         }
     }
 }

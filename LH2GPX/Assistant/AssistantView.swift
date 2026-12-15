@@ -202,9 +202,10 @@ struct AssistantView: View {
                 .onSubmit(send)
                 .padding(.horizontal, Theme.Spacing.m)
                 .padding(.vertical, Theme.Spacing.s)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(motion.level >= .balanced ? .regular.interactive() : .regular, in: .capsule)
             Button(action: { if model.isResponding { model.stop() } else { send() } }) {
                 Image(systemName: model.isResponding ? "stop.fill" : "arrow.up")
+                    .motionSymbol(model.isResponding, policy: motion)
                     .font(.headline)
                     .frame(width: 28, height: 28)
             }

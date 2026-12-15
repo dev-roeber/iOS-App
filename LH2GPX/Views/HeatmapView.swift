@@ -30,7 +30,7 @@ struct HeatmapView: View {
                             .padding(.bottom, Theme.Spacing.l)
                     }
             } else if data == nil {
-                DeferredMapStatsProgress()
+                DeferredMapStatsProgress(title: "Heatmap lädt …")
             } else {
                 ContentUnavailableView(
                     "Keine Wege", systemImage: "flame",

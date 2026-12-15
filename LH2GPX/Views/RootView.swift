@@ -42,11 +42,11 @@ struct RootView: View {
                         .padding(.horizontal,12).padding(.vertical,8)
                         .mapChrome(in:.capsule)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MotionPressStyle())
                 .padding(.top,64)
             }
         }
-        .sheet(isPresented:$showImport) { ImportDashboard().presentationDetents([.large]) }
+        .sheet(isPresented:$showImport) { ImportDashboard().presentationDetents([.large]).presentationDragIndicator(.visible) }
         .tabBarMinimizeBehavior(.onScrollDown)
         .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { onboardingDone = !$0 })) {
             OnboardingView()
@@ -54,6 +54,7 @@ struct RootView: View {
         .sheet(isPresented: $navigation.showAssistant, onDismiss: { navigation.assistantQuestion = nil }) {
             AssistantView(initialQuestion: navigation.assistantQuestion)
                 .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
     }
 }
