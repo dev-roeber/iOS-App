@@ -7,6 +7,10 @@ import SwiftUI
 
 /// Statistik: Kennzahlen, Monatsverlauf, Fortbewegung, Wochentage, Rekorde und KI-Rückblick.
 struct StatsView: View {
+    @Environment(\.motionPolicy) private var motion
+    @State private var refreshing = false
+    @State private var refreshFailed = false
+    @State private var selectedActivity: String?
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var phase
     @State private var year: Int?
@@ -49,6 +53,13 @@ struct StatsView: View {
                         .padding(.top, Theme.Spacing.xxl)
                 } else if let stats = snapshot {
                     LazyVStack(spacing: Theme.Spacing.m) {
+                        if refreshing || ImportCoordinator.shared.busy {
+                            MotionLoadingLabel(title: "Statistik wird aktualisiert …")
+                                .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
+                        } else if refreshFailed {
+                            Button("Aktualisierung fehlgeschlagen · erneut versuchen") { invalidate() }
+                                .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
+                        }
                         overview(stats)
                         ReviewCard()
                         monthsCard(stats)
@@ -88,6 +99,8 @@ struct StatsView: View {
                 snapshot = cache[year ?? 0]
                 selectedMonth = nil
                 selectedWeekday = nil
+                selectedActivity = nil
+                refreshFailed = false
                 failed = false
             }
             .onChange(of: phase) { if phase == .active { invalidate() } }
@@ -127,7 +140,9 @@ struct StatsView: View {
     private func invalidate() {
         cache.removeAll()
         cacheOrder.removeAll()
-        snapshot = nil
+        // Keep the last snapshot for this filter visible during same-filter refresh.
+        refreshing = snapshot != nil
+        refreshFailed = false
         revision += 1
     }
 
@@ -136,6 +151,9 @@ struct StatsView: View {
         let requested = Request(year: year, revision: revision)
         let key = year ?? 0
         failed = false
+        refreshFailed = false
+        refreshing = snapshot != nil
+        defer { if requested == Request(year: year, revision: revision) { refreshing = false } }
         if let cached = cache[key] {
             snapshot = cached
             return
@@ -149,8 +167,11 @@ struct StatsView: View {
             guard requested == Request(year: year, revision: revision) else { return }
             years = preview.years
             if let year, !preview.years.contains(year) { self.year = nil; return }
-            snapshot = preview
-            guard !preview.years.isEmpty else { return }
+            if snapshot == nil || !preview.years.isEmpty {
+                // Do not temporarily erase relationship totals from a completed snapshot.
+                if snapshot?.detailsReady != true { snapshot = preview }
+            } else { snapshot = preview }
+            guard !preview.years.isEmpty else { snapshot = preview; return }
             let result = try await StatsModel.complete(container: context.container, prepared: prepared)
             try Task.checkCancellation()
             guard requested == Request(year: year, revision: revision) else { return }
@@ -160,7 +181,9 @@ struct StatsView: View {
             cacheOrder.append(key)
             if cacheOrder.count > 3 { cache.removeValue(forKey: cacheOrder.removeFirst()) }
         } catch {
-            if !Task.isCancelled, requested == Request(year: year, revision: revision) { failed = true }
+            if !Task.isCancelled, requested == Request(year: year, revision: revision) {
+                if snapshot == nil { failed = true } else { refreshFailed = true }
+            }
         }
     }
 
@@ -292,6 +315,7 @@ struct StatsView: View {
                 }
             }
             .chartXSelection(value: $selectedMonth)
+            .animation(motion.charts ? motion.animation(.content) : nil, value: monthMetric)
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
             .chartYAxisLabel(monthMetric.isDistance ? Formatting.distanceUnitSymbol : "Tage")
             .frame(height: 200)
@@ -324,7 +348,7 @@ struct StatsView: View {
                         x: .value("Strecke", Formatting.distanceValue(activity.meters)),
                         y: .value("Art", activity.name)
                     )
-                    .foregroundStyle(Theme.accent.gradient)
+                    .foregroundStyle(Theme.accent.opacity(selectedActivity == nil || selectedActivity == activity.name ? 1 : 0.35).gradient)
                     .cornerRadius(4)
                     .annotation(position: .trailing) {
                         Text(Formatting.distance(activity.meters))
@@ -333,7 +357,18 @@ struct StatsView: View {
                     }
                 }
                 .chartXAxis(.hidden)
+                .chartYSelection(value: $selectedActivity)
                 .frame(height: CGFloat(activities.count) * 34 + 10)
+                Picker("Verkehrsmittel auswählen", selection: $selectedActivity) {
+                    Text("Alle").tag(String?.none)
+                    ForEach(activities) { activity in
+                        Text(activity.name).tag(String?.some(activity.name))
+                    }
+                }
+                .pickerStyle(.menu)
+                if let activity = activities.first(where: { $0.name == selectedActivity }) {
+                    record("Strecke", Formatting.distance(activity.meters), detail: activity.name)
+                }
             }
         }
     }
@@ -345,7 +380,7 @@ struct StatsView: View {
                     x: .value("Tag", day.label),
                     y: .value("Strecke", Formatting.distanceValue(day.averageMeters))
                 )
-                .foregroundStyle(Theme.contour.gradient)
+                .foregroundStyle(Theme.contour.opacity(selectedWeekday == nil || selectedWeekday == day.label ? 1 : 0.35).gradient)
                 .cornerRadius(4)
             }
             .chartXSelection(value: $selectedWeekday)
@@ -416,6 +451,8 @@ struct StatsView: View {
     private func tile(_ title: LocalizedStringKey, _ value: String, symbol: String) -> some View {
         HStack(alignment: .top) {
             StatValue(title: title, value: value)
+                .contentTransition(motion.charts ? .numericText() : .identity)
+                .animation(motion.charts ? motion.animation(.numeric) : nil, value: value)
             Spacer(minLength: 0)
             Image(systemName: symbol)
                 .foregroundStyle(Theme.accent)
