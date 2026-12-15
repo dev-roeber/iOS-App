@@ -7,6 +7,7 @@ struct RootView: View {
     @AppStorage(AppSettings.onboardingDoneKey) private var onboardingDone = false
     @State private var showImport = false
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $navigation.tab) {
@@ -26,6 +27,9 @@ struct RootView: View {
         .tint(Theme.accent)
         .task(id:onboardingDone) {
             if onboardingDone { await ImportCoordinator.shared.inspectOnLaunch(container:modelContext.container) }
+        }
+        .onChange(of:scenePhase) { _,phase in
+            if phase == .background { ImportCoordinator.shared.cancelBenchmark() }
         }
         .onReceive(NotificationCenter.default.publisher(for:NSPersistentCloudKitContainer.eventChangedNotification).receive(on:RunLoop.main)) { event in
             ImportCoordinator.shared.cloudEvent(event)

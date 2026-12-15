@@ -23,7 +23,7 @@ struct ImportSection: View {
             Button { showingGoogleImporter = true } label: {
                 Label(de ? "Google-Zeitachse · JSON / ZIP" : "Google Timeline · JSON / ZIP",systemImage:"square.and.arrow.down")
             }
-            .disabled(importer.busy || importer.recoveryAvailable || importer.recoveryError)
+            .disabled(importer.busy || importer.benchmarkRunning || importer.recoveryAvailable || importer.recoveryError)
             .fileImporter(isPresented:$showingGoogleImporter,allowedContentTypes:[.json,.zip],allowsMultipleSelection:true) { result in
                 switch result {
                 case .success(let urls):
@@ -36,7 +36,7 @@ struct ImportSection: View {
             Button { showingGPXImporter = true } label: {
                 Label(de ? "GPX · Tracks und Wegpunkte" : "GPX · tracks and waypoints",systemImage:"doc.badge.plus")
             }
-            .disabled(importer.busy || importer.recoveryAvailable || importer.recoveryError)
+            .disabled(importer.busy || importer.benchmarkRunning || importer.recoveryAvailable || importer.recoveryError)
             .fileImporter(isPresented:$showingGPXImporter,allowedContentTypes:[.gpx],allowsMultipleSelection:true) { result in
                 switch result {
                 case .success(let urls):
@@ -56,7 +56,7 @@ struct ImportSection: View {
                 if importer.recoveryAvailable {
                     Button(de ? "Import fortsetzen" : "Resume import") {
                         importer.resume(container:context.container); showDetails = true
-                    }.disabled(importer.busy)
+                    }.disabled(importer.busy || importer.benchmarkRunning)
                 }
                 Button(de ? "Zwischenablage verwerfen" : "Discard staging",role:.destructive) {
                     confirmDiscard = true
@@ -86,6 +86,9 @@ struct ImportSection: View {
                         Image(systemName:"chevron.right").font(.caption)
                     }
                 }
+            }
+            Button { showDetails = true } label: {
+                Label(de ? "Import-Diagnose und Benchmark" : "Import diagnostics and benchmark",systemImage:"gauge.with.dots.needle.67percent")
             }
             Button { showingHelp = true } label: {
                 Label(de ? "Import-Hilfe" : "Import help",systemImage:"questionmark.circle")
@@ -118,6 +121,7 @@ struct ImportSection: View {
 struct ImportDashboard: View {
     private let importer = ImportCoordinator.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var benchmarkPoints = 2_000_000
     private var de:Bool { Locale.current.language.languageCode == .german }
     private var progress:ImportSnapshot { importer.snapshot }
     private var phase:String {
@@ -263,6 +267,35 @@ struct ImportDashboard: View {
                             Button(de ? "Importhistorie löschen" : "Clear import history",role:.destructive) { importer.clearHistory() }.disabled(importer.busy)
                         }.cardStyle()
                     }
+                    VStack(alignment:.leading,spacing:8) {
+                        Label(de ? "Geräte-Benchmark" : "Device benchmark",systemImage:"gauge.with.dots.needle.67percent").font(.headline)
+                        Text(de ? "Synthetische Daten, keine Änderung am Standortverlauf. Misst Core-Zwischenablage und Prüfung auf diesem Gerät, nicht SwiftData, iCloud oder Bildrate." : "Synthetic data, no location-history changes. Measures Core staging and validation on this device, not SwiftData, iCloud or frame rate.").font(.caption).foregroundStyle(.secondary)
+                        Picker(de ? "Punktzahl" : "Points",selection:$benchmarkPoints) {
+                            Text("100.000").tag(100_000)
+                            Text("1 Mio.").tag(1_000_000)
+                            Text("2 Mio.").tag(2_000_000)
+                            Text("5 Mio.").tag(5_000_000)
+                        }.disabled(importer.benchmarkRunning)
+                        if importer.benchmarkRunning {
+                            if let sample = importer.benchmarkSample {
+                                ProgressView(value:Double(sample.points),total:Double(sample.total))
+                                Text((sample.validating ? (de ? "Prüfen" : "Validating") : (de ? "Vorbereiten" : "Staging")) + " · " + sample.points.formatted() + " / " + sample.total.formatted()).font(.caption)
+                            } else { ProgressView() }
+                            Button(de ? "Benchmark abbrechen" : "Cancel benchmark",role:.destructive) { importer.cancelBenchmark() }
+                        } else {
+                            Button(de ? "Benchmark starten" : "Run benchmark") { importer.runBenchmark(points:benchmarkPoints) }
+                                .buttonStyle(.bordered)
+                                .disabled(importer.busy || LocationRecorder.shared.isRecording)
+                        }
+                        if let result = importer.benchmarkResult {
+                            LabeledContent(de ? "Punkte" : "Points",value:result.points.formatted())
+                            LabeledContent(de ? "Zwischenablage" : "Staging",value:bytes(result.bytes))
+                            LabeledContent(de ? "Vorbereitungszeit" : "Staging time",value:result.stagingSeconds.formatted(.number.precision(.fractionLength(2)))+" s")
+                            LabeledContent(de ? "Gesamtzeit" : "Total time",value:result.totalSeconds.formatted(.number.precision(.fractionLength(2)))+" s")
+                            LabeledContent(de ? "Durchsatz · Core" : "Throughput · Core",value:result.pointsPerSecond.formatted(.number.precision(.fractionLength(0)))+(de ? " Punkte/s" : " points/s"))
+                        }
+                        if let message = importer.benchmarkMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+                    }.cardStyle()
                     if let message = importer.message { Text(message).font(.subheadline).cardStyle() }
                     if importer.busy && progress.phase != .indexing {
                         Button(role:.destructive) { importer.cancel() } label: {

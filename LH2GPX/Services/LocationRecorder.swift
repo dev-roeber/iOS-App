@@ -46,7 +46,7 @@ final class LocationRecorder {
 
     func start() {
         guard !isRecording else { return }
-        guard !ImportCoordinator.shared.busy else {
+        guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning else {
             message = String(localized:"Während des Imports kann keine neue Aufnahme gestartet werden.")
             return
         }

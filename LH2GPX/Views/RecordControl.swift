@@ -74,7 +74,7 @@ struct RecordControl: View {
                     .mapChrome(in:.circle)
             }
             .buttonStyle(.plain)
-            .disabled(ImportCoordinator.shared.busy && !recorder.isRecording)
+            .disabled((ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning) && !recorder.isRecording)
             .accessibilityLabel(recorder.isRecording ? Text("Aufnahme beenden") : Text("Aufnahme starten"))
             .sensoryFeedback(.start, trigger: recorder.isRecording) { _, new in new }
             .sensoryFeedback(.stop, trigger: recorder.isRecording) { _, new in !new }

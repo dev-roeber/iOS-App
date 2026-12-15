@@ -101,3 +101,52 @@ public enum ImportResourcePolicy {
         availableBytes.map { $0<128*1024*1024 } ?? false
     }
 }
+
+/// Reproducible, bounded synthetic workload. Does not read or write the user's
+/// database. The result is a Core staging/validation measurement, not UI FPS.
+public enum ImportBenchmark {
+    public struct Sample:Sendable {
+        public let points:Int
+        public let total:Int
+        public let validating:Bool
+    }
+    public struct Result:Sendable {
+        public let points:Int
+        public let bytes:Int64
+        public let stagingSeconds:Double
+        public let totalSeconds:Double
+        public var pointsPerSecond:Double { totalSeconds>0 ? Double(points)/totalSeconds : 0 }
+    }
+    private static func seconds(_ duration:Duration)->Double {
+        Double(duration.components.seconds)+Double(duration.components.attoseconds)/1e18
+    }
+    public static func run(points count:Int,check:()throws->Void = {},report:(Sample)->Void = {_ in}) throws -> Result {
+        guard (20_000...5_000_000).contains(count) else { throw ImportStaging.Failure.limits }
+        let stage = try ImportStaging()
+        defer { stage.cleanup() }
+        let began = ContinuousClock.now
+        let date = Date(timeIntervalSince1970:1_700_000_000)
+        for offset in stride(from:0,to:count,by:20_000) {
+            try Task.checkCancellation()
+            try check()
+            let end = min(count,offset+20_000)
+            let points = (offset..<end).map { i in
+                TrackPoint(latitude:53+Double(i%10000)*0.000001,longitude:8+Double(i%500)*0.000001,timestamp:date.addingTimeInterval(Double(i)))
+            }
+            try stage.append(StagedImportRecord(kind:.gpxTrack,date:date.addingTimeInterval(Double(offset)),name:"benchmark",points:points))
+            report(Sample(points:end,total:count,validating:false))
+        }
+        let staging = seconds(began.duration(to:.now))
+        let batches = try stage.finish()
+        var decoded = 0
+        for batch in batches {
+            try Task.checkCancellation()
+            try check()
+            try ImportStaging.validate(batch)
+            try ImportStaging.read(batch) { decoded += $0.pointCount }
+            report(Sample(points:decoded,total:count,validating:true))
+        }
+        guard decoded==count else { throw ImportStaging.Failure.corrupt }
+        return Result(points:decoded,bytes:stage.totalBytes,stagingSeconds:staging,totalSeconds:seconds(began.duration(to:.now)))
+    }
+}

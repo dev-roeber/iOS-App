@@ -206,7 +206,7 @@ struct SettingsView: View {
 
                 Section {
                     Button("Alle Daten löschen", role: .destructive) { confirmDeleteAll = true }
-                        .disabled(ImportCoordinator.shared.busy)
+                        .disabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
                 } footer: {
                     Text("Einzelne Tage löschst du in „Tage“ durch Wischen nach links.")
                 }
@@ -216,7 +216,7 @@ struct SettingsView: View {
                     titleVisibility: .visible
                 ) {
                     Button("Alles löschen", role: .destructive) {
-                        guard !ImportCoordinator.shared.busy else { return }
+                        guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning else { return }
                         do { try ImportService.discardRecovery(); try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
                         ImportCoordinator.shared.refreshRecovery()
                         ImportCoordinator.shared.clearHistory()

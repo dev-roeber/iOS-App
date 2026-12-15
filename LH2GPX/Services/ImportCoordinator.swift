@@ -20,6 +20,11 @@ final class ImportCoordinator {
     private(set) var cloudStatus = ""
     private(set) var cloudUpdated:Date?
     private(set) var history:[ImportHistoryEntry] = []
+    private(set) var benchmarkRunning = false
+    private(set) var benchmarkSample:ImportBenchmark.Sample?
+    private(set) var benchmarkResult:ImportBenchmark.Result?
+    private(set) var benchmarkMessage:String?
+    @ObservationIgnored private var benchmarkWorker:Task<ImportBenchmark.Result,Error>?
     @ObservationIgnored private var inspected = false
     @ObservationIgnored private var historyLoaded = false
     @ObservationIgnored private var resumeJob = false
@@ -30,7 +35,7 @@ final class ImportCoordinator {
     private var de:Bool { Locale.current.language.languageCode == .german }
 
     func start(urls:[URL],google:Bool,replace:Bool,container:ModelContainer) {
-        guard !busy,!urls.isEmpty else { return }
+        guard !busy,!benchmarkRunning,!urls.isEmpty else { return }
         refreshRecovery()
         guard !recoveryAvailable,!recoveryError else {
             message = de ? "Bitte setze den vorbereiteten Import fort oder verwirf ihn zuerst." : "Resume or discard the prepared import first."
@@ -60,7 +65,7 @@ final class ImportCoordinator {
         } catch { recoveryAvailable = false; recoveryError = true }
     }
     func resume(container:ModelContainer) {
-        guard !busy else { return }
+        guard !busy,!benchmarkRunning else { return }
         refreshRecovery()
         guard recoveryAvailable else { return }
         launch(urls:[],google:false,replace:false,container:container,resume:true)
@@ -87,7 +92,7 @@ final class ImportCoordinator {
     }
 
     private func launch(urls:[URL],google:Bool,replace:Bool,container:ModelContainer,resume:Bool) {
-        guard !busy else { return }
+        guard !busy,!benchmarkRunning else { return }
         loadHistory()
         guard !LocationRecorder.shared.isRecording else {
             message = de ? "Bitte beende zuerst die laufende Aufnahme. Der Import wurde nicht gestartet." : "Finish the active recording first. The import did not start."
@@ -167,6 +172,32 @@ final class ImportCoordinator {
             refreshRecovery()
         }
     }
+
+    func runBenchmark(points:Int) {
+        guard !busy,!benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
+        benchmarkRunning = true; benchmarkResult = nil; benchmarkSample = nil; benchmarkMessage = nil
+        let (stream,continuation) = AsyncStream<ImportBenchmark.Sample>.makeStream(bufferingPolicy:.bufferingNewest(1))
+        let worker = Task.detached(priority:.utility) {
+            defer { continuation.finish() }
+            var last = ContinuousClock.now
+            return try ImportBenchmark.run(points:points,check:{
+                if ImportResourcePolicy.shouldSuspend(availableBytes:ImportService.memoryHeadroom()) { throw ImportService.Failure.memoryPressure }
+            }) { sample in
+                let now = ContinuousClock.now
+                if last.duration(to:now) >= .milliseconds(250) || sample.points==sample.total {
+                    continuation.yield(sample); last = now
+                }
+            }
+        }
+        benchmarkWorker = worker
+        Task {
+            for await sample in stream { benchmarkSample = sample }
+            do { benchmarkResult = try await worker.value }
+            catch { benchmarkMessage = error is CancellationError ? (de ? "Benchmark abgebrochen." : "Benchmark cancelled.") : explain(error) }
+            benchmarkWorker = nil; benchmarkRunning = false
+        }
+    }
+    func cancelBenchmark() { benchmarkWorker?.cancel() }
 
     private func loadHistory() {
         guard !historyLoaded else { return }

@@ -340,25 +340,10 @@ struct GPXParserTests {
 }
 
 @Test func importSyntheticMillionPointBenchmark() throws {
-    guard ProcessInfo.processInfo.environment["LH2GPX_IMPORT_BENCHMARK"] == "1" else { return }
-    let stage = try ImportStaging()
-    defer { stage.cleanup() }
-    let start = ContinuousClock.now
-    let date = Date(timeIntervalSince1970:1_700_000_000)
-    let count = 2_000_000
-    for offset in stride(from:0,to:count,by:20_000) {
-        let points = (offset..<min(count,offset+20_000)).map { i in
-            TrackPoint(latitude:53+Double(i%10000)*0.000001,longitude:8+Double(i%500)*0.000001,timestamp:date.addingTimeInterval(Double(i)))
-        }
-        try stage.append(StagedImportRecord(kind:.gpxTrack,date:date.addingTimeInterval(Double(offset)),name:"benchmark",points:points))
-    }
-    let staged = start.duration(to:.now)
-    let batches = try stage.finish()
-    var decoded = 0
-    for batch in batches {
-        try ImportStaging.validate(batch)
-        try ImportStaging.read(batch) { decoded += $0.pointCount }
-    }
-    #expect(decoded==count)
-    print("IMPORT_BENCHMARK points=\(decoded) staging_bytes=\(stage.totalBytes) stage_seconds=\(staged) total_seconds=\(start.duration(to:.now))")
+    let count = ProcessInfo.processInfo.environment["LH2GPX_IMPORT_BENCHMARK"] == "1" ? 2_000_000 : 40_000
+    let result = try ImportBenchmark.run(points:count)
+    #expect(result.points == count)
+    #expect(result.bytes > 0)
+    #expect(result.totalSeconds >= result.stagingSeconds)
+    print("IMPORT_BENCHMARK points=\(result.points) staging_bytes=\(result.bytes) stage_seconds=\(result.stagingSeconds) total_seconds=\(result.totalSeconds)")
 }
