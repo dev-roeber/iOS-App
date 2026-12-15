@@ -51,7 +51,7 @@ enum InsightsPeriodComparisonPresentation {
         rangeFilter: HistoryDateRangeFilter
     ) -> InsightsPeriodComparisonStat? {
         guard rangeFilter.isActive,
-              let effectiveRange = rangeFilter.effectiveRange,
+              let effectiveRange = normalizedRange(for: rangeFilter),
               let priorRange = priorDateRange(for: effectiveRange) else { return nil }
 
         guard let priorFromDate = isoFormatter.date(from: priorRange.fromDate),
@@ -107,6 +107,18 @@ enum InsightsPeriodComparisonPresentation {
 
     // MARK: - Private
 
+    private static func normalizedRange(for filter: HistoryDateRangeFilter) -> ClosedRange<Date>? {
+        guard filter.isActive, let from = filter.fromDateString, let to = filter.toDateString,
+              let start = isoFormatter.date(from: from), let end = isoFormatter.date(from: to),
+              start <= end else { return nil }
+        return start...end
+    }
+
+    static func priorDateRange(for filter: HistoryDateRangeFilter) -> (fromDate: String, toDate: String)? {
+        guard let range = normalizedRange(for: filter) else { return nil }
+        return priorDateRange(for: range)
+    }
+
     private static func priorDateRange(for effectiveRange: ClosedRange<Date>) -> (fromDate: String, toDate: String)? {
         let rangeStart = calendar.startOfDay(for: effectiveRange.lowerBound)
         let rangeEnd = calendar.startOfDay(for: effectiveRange.upperBound)
@@ -133,6 +145,7 @@ enum InsightsPeriodComparisonPresentation {
         let f = DateFormatter()
         f.dateFormat = "MMM d"
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
         return "\(f.string(from: start)) – \(f.string(from: end))"
     }
 }

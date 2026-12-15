@@ -1392,18 +1392,11 @@ public struct AppContentSplitView: View {
 
     @ViewBuilder
     private var insightsPaneContent: some View {
-        if let insights = projectedInsights {
-            AppInsightsContentView(
-                insights: insights,
-                daySummaries: projectedDaySummaries,
-                allDaySummaries: session.daySummaries,
-                rangeFilter: $session.historyDateRangeFilter,
-                activeFilterDescriptions: localizedProjectedFilterDescriptions,
-                onDrilldown: applyInsightsDrilldown,
-                heroContent: session.content,
-                heroQueryFilter: projectedQueryFilter,
-                heroEnabled: horizontalSizeClass == .compact
-            )
+        if let content = session.content {
+            AppInsightsQueryHost(content: content,
+                                 rangeFilter: $session.historyDateRangeFilter,
+                                 onDrilldown: applyInsightsDrilldown,
+                                 heroEnabled: horizontalSizeClass == .compact)
         } else {
             VStack(spacing: 12) {
                 Image(systemName: "chart.xyaxis.line")

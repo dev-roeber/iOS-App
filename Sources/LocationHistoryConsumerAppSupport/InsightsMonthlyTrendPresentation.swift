@@ -33,7 +33,7 @@ enum InsightsMonthlyTrendPresentation {
             let existing = grouped[monthKey]
             grouped[monthKey] = InsightsMonthlyTrendItem(
                 monthKey: monthKey,
-                label: monthLabel(for: summary.date, locale: locale),
+                label: existing?.label ?? monthLabel(for: summary.date, locale: locale),
                 days: (existing?.days ?? 0) + 1,
                 visits: (existing?.visits ?? 0) + summary.visitCount,
                 activities: (existing?.activities ?? 0) + summary.activityCount,

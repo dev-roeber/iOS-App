@@ -13,22 +13,19 @@ import Charts
 #endif
 
 public struct AppInsightsContentView: View {
-    private struct InsightsDerivedModel {
-        let trendItems: [InsightsMonthlyTrendItem]
-        let availableWeekdayMetrics: [InsightsWeekdayMetric]
-        let availablePeriodMetrics: [InsightsPeriodMetric]
-        let availableTopDayMetrics: [InsightsTopDayMetric]
-        let summaryCards: [InsightsSummaryCard]
-        let highlightItems: [InsightsHighlightItem]
-        let streakStat: InsightsStreakStat
-        let periodComparisonStat: InsightsPeriodComparisonStat?
-        /// Pre-computed weekday stats per metric. The Insights body referenced
-        /// `InsightsChartSupport.weekdayStats(...)` from three call sites (live
-        /// chart, fallback message, share strip) — without caching that ran a
-        /// fresh scan over every DaySummary on every body tick. Computing all
-        /// (≤5) metric variants once at refresh time is ~free compared to the
-        /// recompute it replaces.
-        let weekdayStatsByMetric: [InsightsWeekdayMetric: [InsightsWeekdayMetricStat]]
+    private struct RefreshInput: Equatable {
+        let insights: ExportInsights
+        let summaries: [DaySummary]
+        let allSummaries: [DaySummary]
+        let range: HistoryDateRangeFilter
+        let locale: Locale
+    }
+
+    private enum HistoryMetric: String, CaseIterable {
+        case cumulative = "Cumulative distance"
+        case coverage = "Active days per month"
+        case points = "Recorded route points"
+        case monthlyDistance = "Monthly distance"
     }
 
     @EnvironmentObject private var preferences: AppPreferences
@@ -36,8 +33,8 @@ public struct AppInsightsContentView: View {
 
     let insights: ExportInsights
     let daySummaries: [DaySummary]
-    /// Full (unfiltered) day summaries used to populate the prior period in Period Comparison.
-    /// Pass `session.daySummaries` (not the range-projected list) here.
+    /// Summaries from the original import covering the preceding comparison period.
+    /// May contain the full unfiltered history or only the prior period.
     let allDaySummaries: [DaySummary]
     let activeFilterDescriptions: [String]
     let onDrilldown: ((InsightsDrilldownAction) -> Void)?
@@ -65,7 +62,13 @@ public struct AppInsightsContentView: View {
     @State private var pendingDrilldownTargets: [InsightsDrilldownTarget] = []
     @State private var shareSheetPayload: InsightsRenderedSharePayload?
     @State private var shareError: String?
-    @State private var derivedModel: InsightsDerivedModel?
+    @State private var derivedModel: InsightsStatisticsSnapshot?
+    @State private var completedInput: RefreshInput?
+    @State private var historyMetric: HistoryMetric = .cumulative
+    @State private var selectedHistoryMonth: String?
+    @State private var selectedDistanceMonth: String?
+    @State private var selectedDistanceDay: String?
+    @State private var showAllMonthlyRows = false
     // Phase 3b: Insights-Hero-Map multi-layer overlay state.
     // These flags drive the LiveLayerPanel shown as a top-leading overlay on
     // the hero map. They are display-only today (mirroring the Live tab's
@@ -116,100 +119,21 @@ public struct AppInsightsContentView: View {
         case breakdowns = "Breakdowns"
     }
 
-    private var resolvedDerivedModel: InsightsDerivedModel {
-        if let derivedModel {
-            return derivedModel
-        }
-
-        let builtTrendItems = InsightsMonthlyTrendPresentation.items(from: daySummaries, locale: preferences.appLocale)
-        let builtWeekdayMetrics = InsightsChartSupport.availableWeekdayMetrics(for: daySummaries)
-        return InsightsDerivedModel(
-            trendItems: builtTrendItems,
-            availableWeekdayMetrics: builtWeekdayMetrics,
-            availablePeriodMetrics: InsightsChartSupport.availablePeriodMetrics(for: insights.periodBreakdown),
-            availableTopDayMetrics: InsightsTopDaysPresentation.availableMetrics(for: daySummaries),
-            summaryCards: buildSummaryCards(trendItemCount: builtTrendItems.count),
-            highlightItems: buildHighlightItems(),
-            streakStat: InsightsStreakPresentation.streak(from: daySummaries),
-            periodComparisonStat: InsightsPeriodComparisonPresentation.comparison(
-                currentSummaries: daySummaries,
-                allSummaries: allDaySummaries,
-                rangeFilter: rangeFilter
-            ),
-            weekdayStatsByMetric: Self.buildWeekdayStatsByMetric(
-                summaries: daySummaries,
-                metrics: builtWeekdayMetrics,
-                locale: preferences.appLocale
-            )
-        )
+    private var refreshInput: RefreshInput {
+        RefreshInput(insights: insights, summaries: daySummaries, allSummaries: allDaySummaries,
+                     range: rangeFilter, locale: preferences.appLocale)
     }
 
-    private static func buildWeekdayStatsByMetric(
-        summaries: [DaySummary],
-        metrics: [InsightsWeekdayMetric],
-        locale: Locale
-    ) -> [InsightsWeekdayMetric: [InsightsWeekdayMetricStat]] {
-        var result: [InsightsWeekdayMetric: [InsightsWeekdayMetricStat]] = [:]
-        for metric in metrics {
-            result[metric] = InsightsChartSupport.weekdayStats(
-                from: summaries,
-                metric: metric,
-                locale: locale
-            )
-        }
-        return result
-    }
-
-    private var trendItems: [InsightsMonthlyTrendItem] {
-        resolvedDerivedModel.trendItems
-    }
-
-    private var availableWeekdayMetrics: [InsightsWeekdayMetric] {
-        resolvedDerivedModel.availableWeekdayMetrics
-    }
-
-    private var weekdayStats: [InsightsWeekdayMetricStat] {
-        // Cached lookup — see `InsightsDerivedModel.weekdayStatsByMetric`.
-        // Falls back to an on-the-fly compute if the metric was added to the
-        // selection set after refreshDerivedModel last ran (defensive — the
-        // refresh handlers cover every state change in practice).
-        if let cached = resolvedDerivedModel.weekdayStatsByMetric[weekdayMetric] {
-            return cached
-        }
-        return InsightsChartSupport.weekdayStats(
-            from: daySummaries,
-            metric: weekdayMetric,
-            locale: preferences.appLocale
-        )
-    }
-
-    private var availablePeriodMetrics: [InsightsPeriodMetric] {
-        resolvedDerivedModel.availablePeriodMetrics
-    }
-
-    private var availableTopDayMetrics: [InsightsTopDayMetric] {
-        resolvedDerivedModel.availableTopDayMetrics
-    }
-
-    private var topDays: [DaySummary] {
-        InsightsTopDaysPresentation.topDays(from: daySummaries, by: topDayMetric, limit: 20)
-    }
-
-    private var summaryCards: [InsightsSummaryCard] {
-        resolvedDerivedModel.summaryCards
-    }
-
-    private var highlightItems: [InsightsHighlightItem] {
-        resolvedDerivedModel.highlightItems
-    }
-
-    private var streakStat: InsightsStreakStat {
-        resolvedDerivedModel.streakStat
-    }
-
-    private var periodComparisonStat: InsightsPeriodComparisonStat? {
-        resolvedDerivedModel.periodComparisonStat
-    }
+    private var modelReady: Bool { derivedModel != nil && completedInput == refreshInput }
+    private var trendItems: [InsightsMonthlyTrendItem] { derivedModel?.trendItems ?? [] }
+    private var availableWeekdayMetrics: [InsightsWeekdayMetric] { derivedModel?.availableWeekdayMetrics ?? [] }
+    private var weekdayStats: [InsightsWeekdayMetricStat] { derivedModel?.weekdayStatsByMetric[weekdayMetric] ?? [] }
+    private var availablePeriodMetrics: [InsightsPeriodMetric] { derivedModel?.availablePeriodMetrics ?? [] }
+    private var availableTopDayMetrics: [InsightsTopDayMetric] { derivedModel?.availableTopDayMetrics ?? [] }
+    private var topDays: [DaySummary] { derivedModel?.topDaysByMetric[topDayMetric] ?? [] }
+    private var highlightItems: [InsightsHighlightItem] { buildHighlightItems() }
+    private var streakStat: InsightsStreakStat { derivedModel?.streakStat ?? InsightsStreakPresentation.streak(from: []) }
+    private var periodComparisonStat: InsightsPeriodComparisonStat? { derivedModel?.periodComparisonStat }
 
     private var hasAnyMeaningfulInsightSection: Bool {
         !daySummaries.isEmpty &&
@@ -223,19 +147,26 @@ public struct AppInsightsContentView: View {
     }
 
     public var body: some View {
-        if daySummaries.isEmpty {
-            insightsFullEmptyState
-        } else if heroEnabled {
-            // Phase B-3 (Train F.7): scaffolded layout on iOS 26+.
-            // The legacy `heroLoadedBody` stays as the iOS-17/25 fallback
-            // and as a one-line revert path.
-            if #available(iOS 26.0, *) {
-                scaffoldedInsightsLayout
+        let requested = refreshInput
+        Group {
+            if daySummaries.isEmpty {
+                insightsFullEmptyState
+            } else if heroEnabled {
+                // Phase B-3 (Train F.7): scaffolded layout on iOS 26+.
+                // The legacy `heroLoadedBody` stays as the iOS-17/25 fallback
+                // and as a one-line revert path.
+                if #available(iOS 26.0, *) {
+                    scaffoldedInsightsLayout
+                } else {
+                    heroLoadedBody
+                }
             } else {
-                heroLoadedBody
+                loadedBody
             }
-        } else {
-            loadedBody
+        }
+        .task(id: requested) {
+            guard !requested.summaries.isEmpty, completedInput != requested else { return }
+            await refreshDerivedModel(for: requested)
         }
     }
 
@@ -289,12 +220,6 @@ public struct AppInsightsContentView: View {
                 scaffoldedInsightsSheetBody
             }
         }
-        .onAppear { refreshDerivedModel() }
-        .onChange(of: insights) { _, _ in refreshDerivedModel() }
-        .onChange(of: daySummaries) { _, _ in refreshDerivedModel() }
-        .onChange(of: rangeFilter) { _, _ in refreshDerivedModel() }
-        .onChange(of: preferences.distanceUnit) { _, _ in refreshDerivedModel() }
-        .onChange(of: preferences.appLanguage) { _, _ in refreshDerivedModel() }
         .confirmationDialog(
             pendingDrilldownTitle,
             isPresented: Binding(
@@ -361,7 +286,9 @@ public struct AppInsightsContentView: View {
     @available(iOS 26.0, *)
     @ViewBuilder
     private var scaffoldedInsightsMapContent: some View {
-        if #available(iOS 17.0, macOS 14.0, *) {
+        if !modelReady {
+            insightsMapLoading
+        } else if #available(macOS 14.0, *) {
             AppOverviewTracksMapView(
                 daySummaries: daySummaries,
                 content: heroContent,
@@ -449,12 +376,6 @@ public struct AppInsightsContentView: View {
             .background(Color(.systemBackground))
         }
         .ignoresSafeArea(edges: .top)
-        .onAppear { refreshDerivedModel() }
-        .onChange(of: insights) { _, _ in refreshDerivedModel() }
-        .onChange(of: daySummaries) { _, _ in refreshDerivedModel() }
-        .onChange(of: rangeFilter) { _, _ in refreshDerivedModel() }
-        .onChange(of: preferences.distanceUnit) { _, _ in refreshDerivedModel() }
-        .onChange(of: preferences.appLanguage) { _, _ in refreshDerivedModel() }
         .confirmationDialog(
             pendingDrilldownTitle,
             isPresented: Binding(
@@ -518,6 +439,12 @@ public struct AppInsightsContentView: View {
         }
     }
 
+    private var insightsMapLoading: some View {
+        ProgressView(t("Preparing map"))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LH2GPXTheme.card)
+    }
+
     /// Edge-to-edge tracks Hero-Map. Reuses `AppOverviewTracksMapView` so the
     /// route rendering and viewport-aware overlay simplification stay identical
     /// to Overview / Days. Map controls go vertical and land BELOW the
@@ -537,7 +464,9 @@ public struct AppInsightsContentView: View {
             persistenceKey: LHMapHeightPersistenceKey.insights,
             safeAreaTopInset: lhDeviceTopSafeInset()
         ) {
-            if #available(iOS 17.0, macOS 14.0, *) {
+            if !modelReady {
+                insightsMapLoading
+            } else if #available(iOS 17.0, macOS 14.0, *) {
                 AppOverviewTracksMapView(
                     daySummaries: daySummaries,
                     content: heroContent,
@@ -631,7 +560,7 @@ public struct AppInsightsContentView: View {
                     insightsHeroRangeChip(.thisYear, identifier: "insights.hero.range.thisYear")
                     if rangeFilter.isActive {
                         Button(t("Reset")) {
-                            rangeFilter = HistoryDateRangeFilter.default
+                            rangeFilter.reset()
                         }
                         .buttonStyle(.plain)
                         .font(.caption.weight(.semibold))
@@ -700,7 +629,7 @@ public struct AppInsightsContentView: View {
             systemImage: "calendar",
             isActive: rangeFilter.preset == preset
         ) {
-            rangeFilter = HistoryDateRangeFilter(preset: preset)
+            rangeFilter.preset = preset
         }
         .accessibilityIdentifier(identifier)
     }
@@ -712,12 +641,17 @@ public struct AppInsightsContentView: View {
     private func insightsBodyContent(isLandscape: Bool) -> some View {
         let twoColumnGrid: [GridItem] = [GridItem(.flexible()), GridItem(.flexible())]
         let oneColumnGrid: [GridItem] = [GridItem(.flexible())]
-        VStack(alignment: .leading, spacing: 22) {
-            headerSection
+        LazyVStack(alignment: .leading, spacing: 22) {
+            if modelReady { headerSection }
             if !heroEnabled {
                 AppHistoryDateRangeControl(filter: $rangeFilter)
                     .accessibilityIdentifier("insights.range")
             }
+            if !modelReady {
+                ProgressView(t("Preparing charts"))
+                    .frame(maxWidth: .infinity, minHeight: 140)
+                    .accessibilityIdentifier("insights.derived.loading")
+            } else {
             if !hasAnyMeaningfulInsightSection {
                 insightsEmptyCard(
                     title: t("Limited Insight Data"),
@@ -742,6 +676,7 @@ public struct AppInsightsContentView: View {
                     insightsModeContent
                 }
             }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 20)
@@ -758,7 +693,7 @@ public struct AppInsightsContentView: View {
             message: message,
             primaryActionTitle: rangeFilter.isActive ? t("Reset Filter") : nil,
             primaryAction: rangeFilter.isActive
-                ? { rangeFilter = HistoryDateRangeFilter.default }
+                ? { rangeFilter.reset() }
                 : nil,
             primaryActionAccessibilityIdentifier: rangeFilter.isActive ? "insights.empty.resetFilter" : nil,
             accessibilityIdentifier: "insights.emptyState"
@@ -772,14 +707,6 @@ public struct AppInsightsContentView: View {
             let isLandscape: Bool = geometry.size.width > geometry.size.height && geometry.size.width > 600
             insightsScrollContent(isLandscape: isLandscape)
         }
-            .onAppear {
-                refreshDerivedModel()
-            }
-            .onChange(of: insights) { _, _ in refreshDerivedModel() }
-            .onChange(of: daySummaries) { _, _ in refreshDerivedModel() }
-            .onChange(of: rangeFilter) { _, _ in refreshDerivedModel() }
-            .onChange(of: preferences.distanceUnit) { _, _ in refreshDerivedModel() }
-            .onChange(of: preferences.appLanguage) { _, _ in refreshDerivedModel() }
             .confirmationDialog(
                 pendingDrilldownTitle,
                 isPresented: Binding(
@@ -861,102 +788,35 @@ public struct AppInsightsContentView: View {
         }
     }
 
-    private func refreshDerivedModel() {
-        let builtTrendItems = InsightsMonthlyTrendPresentation.items(from: daySummaries, locale: preferences.appLocale)
-        let builtTopDayMetrics = InsightsTopDaysPresentation.availableMetrics(for: daySummaries)
-        let builtWeekdayMetrics = InsightsChartSupport.availableWeekdayMetrics(for: daySummaries)
-        let builtPeriodMetrics = InsightsChartSupport.availablePeriodMetrics(for: insights.periodBreakdown)
-        let availableTrendMetrics = InsightsMonthlyTrendPresentation.availableMetrics(for: builtTrendItems)
-
-        derivedModel = InsightsDerivedModel(
-            trendItems: builtTrendItems,
-            availableWeekdayMetrics: builtWeekdayMetrics,
-            availablePeriodMetrics: builtPeriodMetrics,
-            availableTopDayMetrics: builtTopDayMetrics,
-            summaryCards: buildSummaryCards(trendItemCount: builtTrendItems.count),
-            highlightItems: buildHighlightItems(),
-            streakStat: InsightsStreakPresentation.streak(from: daySummaries),
-            periodComparisonStat: InsightsPeriodComparisonPresentation.comparison(
-                currentSummaries: daySummaries,
-                allSummaries: allDaySummaries,
-                rangeFilter: rangeFilter
-            ),
-            weekdayStatsByMetric: Self.buildWeekdayStatsByMetric(
-                summaries: daySummaries,
-                metrics: builtWeekdayMetrics,
-                locale: preferences.appLocale
-            )
-        )
-
-        // Reset picker selections without animation to prevent layout shifts (task-7 fix).
-        var newTopMetric = topDayMetric
-        var newTrendMetric = trendMetric
-        var newWeekdayMetric = weekdayMetric
-        var newPeriodMetric = periodMetric
-
-        if let firstTopMetric = builtTopDayMetrics.first, !builtTopDayMetrics.contains(topDayMetric) {
-            newTopMetric = firstTopMetric
+    private func refreshDerivedModel(for input: RefreshInput) async {
+        let worker = Task.detached(priority: .userInitiated) {
+            InsightsStatisticsSnapshot.build(summaries: input.summaries, allSummaries: input.allSummaries,
+                                             insights: input.insights, range: input.range, locale: input.locale)
         }
-        if let firstTrendMetric = availableTrendMetrics.first,
-           !availableTrendMetrics.contains(trendMetric) {
-            newTrendMetric = firstTrendMetric
-        }
-        if let firstWeekdayMetric = builtWeekdayMetrics.first, !builtWeekdayMetrics.contains(weekdayMetric) {
-            newWeekdayMetric = firstWeekdayMetric
-        }
-        if let firstPeriodMetric = builtPeriodMetrics.first, !builtPeriodMetrics.contains(periodMetric) {
-            newPeriodMetric = firstPeriodMetric
-        }
+        let result = await withTaskCancellationHandler(operation: {
+            await worker.value
+        }, onCancel: { worker.cancel() })
+        guard !Task.isCancelled, let result else { return }
 
-        // Apply all picker state changes atomically without animation to avoid button/state jitter.
+        let trendMetrics = InsightsMonthlyTrendPresentation.availableMetrics(for: result.trendItems)
         withTransaction(Transaction(animation: nil)) {
-            topDayMetric = newTopMetric
-            trendMetric = newTrendMetric
-            weekdayMetric = newWeekdayMetric
-            periodMetric = newPeriodMetric
+            if let first = result.availableTopDayMetrics.first, !result.availableTopDayMetrics.contains(topDayMetric) {
+                topDayMetric = first
+            }
+            if let first = trendMetrics.first, !trendMetrics.contains(trendMetric) { trendMetric = first }
+            if let first = result.availableWeekdayMetrics.first, !result.availableWeekdayMetrics.contains(weekdayMetric) {
+                weekdayMetric = first
+            }
+            if let first = result.availablePeriodMetrics.first, !result.availablePeriodMetrics.contains(periodMetric) {
+                periodMetric = first
+            }
+            selectedHistoryMonth = nil
+            selectedDistanceMonth = nil
+            selectedDistanceDay = nil
+            showAllMonthlyRows = false
+            derivedModel = result
+            completedInput = input
         }
-    }
-
-    private func buildSummaryCards(trendItemCount: Int) -> [InsightsSummaryCard] {
-        let activeDays = daySummaries.filter(\.hasContent).count
-        // Most important metrics first: active engagement before metadata.
-        return [
-            InsightsSummaryCard(
-                title: t("Active Days"),
-                value: daySummaries.isEmpty ? "0" : "\(activeDays) / \(daySummaries.count)",
-                subtitle: t("Days with tracked activity"),
-                icon: "checkmark.circle",
-                color: .teal
-            ),
-            InsightsSummaryCard(
-                title: t("Total Distance"),
-                value: formatDistance(insights.totalDistanceM, unit: preferences.distanceUnit),
-                subtitle: t("Total route distance"),
-                icon: "road.lanes",
-                color: .purple
-            ),
-            InsightsSummaryCard(
-                title: t("Average Distance / Day"),
-                value: formatDistance(insights.averagesPerDay.avgDistancePerDayM, unit: preferences.distanceUnit),
-                subtitle: t("Daily average"),
-                icon: "chart.line.uptrend.xyaxis",
-                color: .indigo
-            ),
-            InsightsSummaryCard(
-                title: t("Days Loaded"),
-                value: "\(daySummaries.count)",
-                subtitle: insights.dateRange.map { "\(AppDateDisplay.mediumDate($0.firstDate)) – \(AppDateDisplay.mediumDate($0.lastDate))" },
-                icon: "calendar",
-                color: .blue
-            ),
-            InsightsSummaryCard(
-                title: t("Active Months"),
-                value: "\(trendItemCount)",
-                subtitle: t("Months with activity"),
-                icon: "calendar.badge.clock",
-                color: .orange
-            ),
-        ]
     }
 
     private func buildHighlightItems() -> [InsightsHighlightItem] {
@@ -1041,7 +901,7 @@ public struct AppInsightsContentView: View {
     }
 
     private var insightsDashboardHero: some View {
-        let activeDays = daySummaries.filter(\.hasContent).count
+        let activeDays = derivedModel?.activeDays ?? 0
         let dayLabel = t(activeDays == 1 ? "active day" : "active days")
         let rangeLabel: String
         if let range = insights.dateRange {
@@ -1075,7 +935,7 @@ public struct AppInsightsContentView: View {
             LHMetricCard(
                 icon: "checkmark.circle",
                 label: t("Active Days"),
-                value: "\(daySummaries.filter(\.hasContent).count)",
+                value: "\((derivedModel?.activeDays ?? 0))",
                 color: LH2GPXTheme.successGreen
             )
             .accessibilityIdentifier("insights.kpi.activeDays")
@@ -1083,7 +943,7 @@ public struct AppInsightsContentView: View {
             LHMetricCard(
                 icon: "location.north.line",
                 label: t("Routes"),
-                value: "\(daySummaries.reduce(0) { $0 + $1.pathCount })",
+                value: "\((derivedModel?.routeCount ?? 0))",
                 color: LH2GPXTheme.routeOrange
             )
             .accessibilityIdentifier("insights.kpi.routes")
@@ -1091,7 +951,7 @@ public struct AppInsightsContentView: View {
             LHMetricCard(
                 icon: "mappin.and.ellipse",
                 label: t("Places"),
-                value: "\(daySummaries.reduce(0) { $0 + $1.visitCount })",
+                value: "\((derivedModel?.visitCount ?? 0))",
                 color: LH2GPXTheme.liveMint
             )
             .accessibilityIdentifier("insights.kpi.places")
@@ -1124,6 +984,8 @@ public struct AppInsightsContentView: View {
             }
         }
 
+        historyStatisticsSection
+
         streakSection
 
         topDaysSection
@@ -1147,13 +1009,118 @@ public struct AppInsightsContentView: View {
         }
     }
 
+    private var historyStatisticsSection: some View {
+        insightSection(t("History statistics"), icon: "chart.xyaxis.line") {
+            if let model = derivedModel {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 12)], spacing: 12) {
+                    avgCard(model.points.formatted(), label: t("Recorded route points"), icon: "location.fill", color: .blue)
+                    avgCard(model.routeDays.formatted(), label: t("Days with routes"), icon: "point.topleft.down.curvedto.point.bottomright.up", color: .orange)
+                    avgCard((Double(model.activeDays) / Double(max(1, daySummaries.count))).formatted(.percent.precision(.fractionLength(0))), label: t("Active share of loaded days"), icon: "calendar.badge.checkmark", color: .teal)
+                }
+                #if canImport(Charts)
+                Picker(t("Metric"), selection: $historyMetric) {
+                    ForEach([HistoryMetric.cumulative, .coverage, .points], id: \.self) { metric in
+                        Text(t(metric.rawValue)).tag(metric)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("insights.history.metric")
+                historyChart(metric: historyMetric, selection: $selectedHistoryMonth)
+                sectionHint(t("Tap a month to inspect its values. Missing days are not counted as recorded."))
+                sectionHint(t("Imported history only"))
+                #endif
+            }
+        }
+    }
+
+    #if canImport(Charts)
+    private func historyValue(_ month: InsightsHistoryMonth, metric: HistoryMetric) -> Double {
+        switch metric {
+        case .cumulative: return distanceValue(month.cumulativeDistanceM, unit: preferences.distanceUnit)
+        case .coverage: return Double(month.activeDays)
+        case .points: return Double(month.points)
+        case .monthlyDistance: return distanceValue(month.distanceM, unit: preferences.distanceUnit)
+        }
+    }
+
+    private func historyChart(metric: HistoryMetric, selection: Binding<String?>) -> some View {
+        let months = derivedModel?.historyMonths ?? []
+        let selected = months.first { $0.id == selection.wrappedValue }
+        return VStack(alignment: .leading, spacing: 10) {
+            Chart {
+                ForEach(months) { month in
+                    if metric == .cumulative {
+                        LineMark(x: .value(t("Month"), month.id), y: .value(t(metric.rawValue), historyValue(month, metric: metric)))
+                            .foregroundStyle(Color.accentColor)
+                        PointMark(x: .value(t("Month"), month.id), y: .value(t(metric.rawValue), historyValue(month, metric: metric)))
+                            .foregroundStyle(Color.accentColor)
+                            .symbolSize(12)
+                    } else {
+                        BarMark(x: .value(t("Month"), month.id), y: .value(t(metric.rawValue), historyValue(month, metric: metric)))
+                            .foregroundStyle(Color.accentColor.opacity(selected == nil || selected?.id == month.id ? 1 : 0.35))
+                    }
+                }
+                if let selected {
+                    RuleMark(x: .value(t("Month"), selected.id))
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+            .chartXSelection(value: selection)
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
+            .chartYAxis { AxisMarks(position: .leading) }
+            .chartYAxisLabel(metric == .cumulative || metric == .monthlyDistance
+                             ? distanceAxisLabel(unit: preferences.distanceUnit) : t(metric.rawValue))
+            .frame(height: 180)
+            .accessibilityIdentifier("insights.history.chart." + metric.rawValue)
+
+            // Also provide a VoiceOver/keyboard accessible selection control.
+            Picker(t("Month"), selection: selection) {
+                Text(t("Select a month")).tag(nil as String?)
+                ForEach(months) { month in
+                    Text(month.id).tag(Optional(month.id))
+                }
+            }
+            .pickerStyle(.menu)
+            if let selected {
+                Text(selected.id).font(.headline)
+                Text("\(t("Distance")): \(formatDistance(selected.distanceM, unit: preferences.distanceUnit))")
+                Text("\(t("Cumulative distance")): \(formatDistance(selected.cumulativeDistanceM, unit: preferences.distanceUnit))")
+                Text("\(t("Active Days")): \(selected.activeDays) / \(selected.loadedDays) · \(t("Recorded route points")): \(selected.points.formatted())")
+                Text("\(t("Days with routes")): \(selected.routeDays)")
+                if let range = InsightsDrilldownBridge.monthDateRange(for: selected.id) {
+                    Button(t("Show this month")) {
+                        let formatter = DateFormatter()
+                        formatter.locale = Locale(identifier: "en_US_POSIX")
+                        formatter.calendar = Calendar(identifier: .gregorian)
+                        formatter.timeZone = .autoupdatingCurrent
+                        formatter.dateFormat = "yyyy-MM-dd"
+                        if let start = formatter.date(from: range.fromDate), let end = formatter.date(from: range.toDate) {
+                            var updated = rangeFilter
+                            updated.preset = .custom
+                            updated.customStart = start
+                            updated.customEnd = end
+                            rangeFilter = updated
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+    #endif
+
     @ViewBuilder
     private var patternSections: some View {
         insightSection(t("Distance Over Time"), icon: "chart.bar.fill") {
             #if canImport(Charts)
             if InsightsChartSupport.hasDistanceData(in: daySummaries) {
-                distanceChart
-                sectionHint(t(InsightsChartSupport.distanceSectionMessage(hasDays: true, canNavigateToDay: onDrilldown != nil)))
+                if daySummaries.count > 120 {
+                    historyChart(metric: .monthlyDistance, selection: $selectedDistanceMonth)
+                    sectionHint(t("Long ranges are grouped by month. Select a month or narrow the date range."))
+                } else {
+                    distanceChart
+                    sectionHint(t(InsightsChartSupport.distanceSectionMessage(hasDays: true, canNavigateToDay: onDrilldown != nil)))
+                }
             } else {
                 insightsEmptyCard(
                     title: t("No Route Distances"),
@@ -1716,8 +1683,8 @@ public struct AppInsightsContentView: View {
 
     @ViewBuilder
     private var monthlyTrendRows: some View {
-        VStack(spacing: 10) {
-            ForEach(Array(trendItems.reversed())) { item in
+        LazyVStack(spacing: 10) {
+            ForEach(Array(trendItems.reversed().prefix(showAllMonthlyRows ? trendItems.count : 12))) { item in
                 if let targets = monthlyTrendDrilldownTargets(for: item), onDrilldown != nil {
                     Button {
                         presentDrilldown(title: "\(t("Monthly Trends")) · \(item.label)", targets: targets)
@@ -1728,6 +1695,12 @@ public struct AppInsightsContentView: View {
                 } else {
                     monthlyTrendRow(item, isInteractive: false)
                 }
+            }
+            if trendItems.count > 12 {
+                Button(t(showAllMonthlyRows ? "Show fewer months" : "Show all months")) {
+                    showAllMonthlyRows.toggle()
+                }
+                .buttonStyle(.bordered)
             }
         }
     }
@@ -1785,49 +1758,47 @@ public struct AppInsightsContentView: View {
 
     #if canImport(Charts)
     private var distanceChart: some View {
-        Chart {
-            ForEach(daySummaries, id: \.date) { summary in
-                if let date = insightsChartDateFormatter.date(from: summary.date) {
+        let ordered = daySummaries.sorted { $0.date < $1.date }
+        let selected = ordered.first { $0.date == selectedDistanceDay }
+        return VStack(alignment: .leading, spacing: 10) {
+            Chart {
+                ForEach(ordered, id: \.date) { summary in
                     BarMark(
-                        x: .value("Date", date, unit: .day),
-                        y: .value(distanceAxisLabel(unit: preferences.distanceUnit), distanceValue(summary.totalPathDistanceM, unit: preferences.distanceUnit))
+                        x: .value(t("Date"), summary.date),
+                        y: .value(distanceAxisLabel(unit: preferences.distanceUnit),
+                                  distanceValue(summary.totalPathDistanceM, unit: preferences.distanceUnit))
                     )
-                    .foregroundStyle(Color.accentColor.gradient)
+                    .foregroundStyle(Color.accentColor.opacity(selected == nil || selected?.date == summary.date ? 1 : 0.35))
                     .cornerRadius(4)
+                }
+                if let selected {
+                    RuleMark(x: .value(t("Date"), selected.date)).foregroundStyle(Color.secondary)
+                }
+            }
+            .chartXSelection(value: $selectedDistanceDay)
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
+            .chartYAxis { AxisMarks(position: .leading) }
+            .chartYAxisLabel(distanceAxisLabel(unit: preferences.distanceUnit), alignment: .trailing)
+            .frame(height: 180)
+            Picker(t("Date"), selection: $selectedDistanceDay) {
+                Text(t("Select a day")).tag(nil as String?)
+                ForEach(ordered, id: \.date) { summary in
+                    Text(AppDateDisplay.mediumDate(summary.date)).tag(Optional(summary.date))
+                }
+            }
+            .pickerStyle(.menu)
+            if let selected {
+                Text(AppDateDisplay.mediumDate(selected.date)).font(.headline)
+                Text(formatDistance(selected.totalPathDistanceM, unit: preferences.distanceUnit))
+                if onDrilldown != nil {
+                    Button(t("Show this day")) {
+                        presentDrilldown(title: AppDateDisplay.mediumDate(selected.date),
+                                         targets: dayDrilldownTargets(for: selected.date))
+                    }
+                    .buttonStyle(.bordered)
                 }
             }
         }
-        .chartYAxis {
-            AxisMarks(position: .leading)
-        }
-        .chartYAxisLabel(distanceAxisLabel(unit: preferences.distanceUnit), alignment: .trailing)
-        .chartPlotStyle { plotArea in
-            // Keep Y-axis labels from overlapping the leading bars.
-            plotArea
-                .padding(.leading, 12)
-                .padding(.trailing, 8)
-                .padding(.top, 6)
-        }
-        .chartOverlay { proxy in
-            GeometryReader { geometry in
-                Rectangle()
-                    .fill(.clear)
-                    .contentShape(Rectangle())
-                    .onTapGesture { location in
-                        guard onDrilldown != nil else { return }
-                        let x = location.x - geometry.frame(in: .local).minX
-                        guard let tappedDate: Date = proxy.value(atX: x),
-                              let nearestDate = InsightsChartSupport.nearestDayISODate(to: tappedDate, in: daySummaries.map(\.date)) else {
-                            return
-                        }
-                        presentDrilldown(
-                            title: "\(t("Distance Over Time")) · \(AppDateDisplay.mediumDate(nearestDate))",
-                            targets: dayDrilldownTargets(for: nearestDate)
-                        )
-                    }
-            }
-        }
-        .frame(height: 180)
     }
 
     private var monthlyTrendChart: some View {
@@ -2326,16 +2297,6 @@ private enum InsightsLayerISO {
     static func date(from string: String) -> Date? {
         fractional.date(from: string) ?? plain.date(from: string)
     }
-}
-
-private struct InsightsSummaryCard: Identifiable {
-    let title: String
-    let value: String
-    let subtitle: String?
-    let icon: String
-    let color: Color
-
-    var id: String { title }
 }
 
 private extension AppInsightsContentView {
