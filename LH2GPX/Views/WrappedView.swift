@@ -1,0 +1,196 @@
+import Charts
+import LH2GPXCore
+import SwiftData
+import SwiftUI
+
+/// A user-selected local recap. A trip is a manually chosen date range, not an
+/// inferred trip or a generated story. Nothing is sent to an AI service.
+struct WrappedView: View {
+    private enum Period: String, CaseIterable {
+        case year, month, trip
+        var title: LocalizedStringKey {
+            switch self {
+            case .year: "Jahresrückblick"
+            case .month: "Monatsrückblick"
+            case .trip: "Reiserückblick"
+            }
+        }
+    }
+    private struct Request: Equatable {
+        let interval: DateInterval
+        let id = UUID()
+    }
+    @Environment(\.modelContext) private var context
+    @Environment(\.motionPolicy) private var motion
+    @State private var period = Period.year
+    @State private var anchor = Date.now
+    @State private var end = Date.now
+    @State private var request: Request?
+    @State private var result: StatsModel?
+    @State private var failed = false
+    @State private var page = 0
+
+    private var interval: DateInterval? {
+        let calendar = Calendar.current
+        switch period {
+        case .year: return calendar.dateInterval(of: .year, for: anchor)
+        case .month: return calendar.dateInterval(of: .month, for: anchor)
+        case .trip:
+            let start = calendar.startOfDay(for: anchor)
+            guard end >= start,
+                  let upper = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end)),
+                  upper > start, upper.timeIntervalSince(start) <= 366 * 86400 else { return nil }
+            return DateInterval(start: start, end: upper)
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                selection
+                if let result, let request {
+                    if result.dayCount == 0 {
+                        ContentUnavailableView("Keine Daten im Zeitraum", systemImage: "calendar.badge.exclamationmark")
+                    } else {
+                        recap(result, request: request)
+                    }
+                } else if failed {
+                    Label("Rückblick konnte nicht geladen werden", systemImage: "exclamationmark.triangle")
+                } else if request != nil {
+                    MotionLoadingLabel(title: "Rückblick wird vorbereitet …")
+                        .frame(maxWidth: .infinity).cardStyle()
+                }
+            }
+            .padding(Theme.Spacing.l)
+        }
+        .background(Theme.background)
+        .navigationTitle("LH2GPX Wrapped")
+        .task(id: request) {
+            guard let request, !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
+            do {
+                let value = try await StatsModel.load(container: context.container, year: nil, interval: request.interval)
+                try Task.checkCancellation()
+                guard self.request == request else { return }
+                result = value
+            } catch {
+                if !Task.isCancelled, self.request == request { failed = true }
+            }
+        }
+        .onChange(of: period) { clear() }
+        .onChange(of: anchor) { clear() }
+        .onChange(of: end) { clear() }
+        .onChange(of: ImportCoordinator.shared.busy) { _, busy in if busy { clear() } }
+        .onChange(of: ImportCoordinator.shared.benchmarkRunning) { _, busy in if busy { clear() } }
+    }
+
+    private func clear() {
+        request = nil; result = nil; failed = false; page = 0
+    }
+
+    private var selection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Label("Deine Wege im Rückblick", systemImage: "sparkles")
+                .font(.display(.title2))
+            Picker("Zeitraum", selection: $period) {
+                ForEach(Period.allCases, id: \.self) { value in Text(value.title).tag(value) }
+            }
+            DatePicker(period == .trip ? "Beginn" : "Datum im Zeitraum", selection: $anchor, displayedComponents: .date)
+            if period == .trip {
+                DatePicker("Ende", selection: $end, displayedComponents: .date)
+                Text("Reisezeitraum selbst wählen · bis zu 366 Tage").font(.caption).foregroundStyle(.secondary)
+            }
+            Button {
+                guard let interval else { return }
+                clear(); request = Request(interval: interval)
+            } label: {
+                Label("Rückblick erstellen", systemImage: "play.rectangle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .disabled(interval == nil || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
+            Text("Lokale Auswertung der gespeicherten Daten. Keine KI-Anfrage und kein automatisches Teilen.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.cardStyle()
+    }
+
+    private func recap(_ stats: StatsModel, request: Request) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Text(request.interval.start.formatted(date: .abbreviated, time: .omitted) + " – " +
+                 request.interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))
+                .font(.subheadline).foregroundStyle(.secondary)
+            Text("Karte \(page + 1) von 4").font(.caption).foregroundStyle(.secondary)
+            pageContent(stats)
+                .id(page)
+                .transition(.opacity)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardStyle()
+            HStack {
+                Button {
+                    withAnimation(motion.animation(.content)) { page = max(0, page - 1) }
+                } label: { Label("Zurück", systemImage: "chevron.left") }
+                    .buttonStyle(.glass).disabled(page == 0)
+                Spacer()
+                Button {
+                    withAnimation(motion.animation(.content)) { page = min(3, page + 1) }
+                } label: { Label("Weiter", systemImage: "chevron.right") }
+                    .buttonStyle(.glassProminent).disabled(page == 3)
+            }
+            NavigationLink {
+                HistoryMapResult(filter: HistoryFilter(interval: request.interval.start..<request.interval.end))
+            } label: {
+                Label("Karte und Statistik", systemImage: "map").frame(maxWidth: .infinity)
+            }.buttonStyle(.glass)
+        }
+    }
+
+    @ViewBuilder private func pageContent(_ stats: StatsModel) -> some View {
+        switch page {
+        case 0:
+            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                Label("Deine Strecke", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    .font(.display(.headline))
+                Text(Formatting.distance(stats.totalMeters)).font(.display(.largeTitle)).foregroundStyle(Theme.accent)
+                    .monospacedDigit().minimumScaleFactor(0.6)
+                StatValue(title: "Erfasste Tage", value: stats.dayCount.formatted())
+                StatValue(title: "Wege", value: stats.trackCount.formatted())
+                StatValue(title: "Routenpunkte", value: stats.pointCount.formatted())
+            }
+        case 1:
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                Label("Monatsverlauf", systemImage: "chart.bar.fill").font(.display(.headline))
+                Chart(stats.historyMonths) { month in
+                    BarMark(x: .value("Monat", month.month, unit: .month),
+                            y: .value("Strecke", Formatting.distanceValue(month.meters)))
+                        .foregroundStyle(Theme.accent)
+                }
+                .chartYAxisLabel(Formatting.distanceUnitSymbol)
+                .frame(height: 200)
+                StatValue(title: "Ø pro Tag", value: Formatting.distance(stats.averageMeters))
+            }
+        case 2:
+            VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                Label("Rekorde", systemImage: "trophy.fill").font(.display(.headline))
+                if let day = stats.longestDay {
+                    StatValue(title: "Längster Tag", value: Formatting.distance(day.distanceMeters))
+                    Text(day.date.formatted(date: .long, time: .omitted)).foregroundStyle(.secondary)
+                }
+                if let track = stats.longestTrack {
+                    StatValue(title: "Längster Weg", value: Formatting.distance(track.distanceMeters))
+                    Text(track.name).foregroundStyle(.secondary)
+                }
+                StatValue(title: "Längste Serie", value: stats.streaks.longest.formatted())
+            }
+        default:
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                Label("Häufigste Orte", systemImage: "mappin.and.ellipse").font(.display(.headline))
+                StatValue(title: "Orteinträge", value: stats.visitCount.formatted())
+                ForEach(stats.places) { place in
+                    HStack { Text(place.name); Spacer(); Text(place.count.formatted()).monospacedDigit() }
+                }
+                if stats.places.isEmpty { Text("Keine benannten Orte").foregroundStyle(.secondary) }
+                Text("Nur gespeicherte Ortsnamen und erfasste Aufenthalte. Kein vollständiger Reiseverlauf.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}

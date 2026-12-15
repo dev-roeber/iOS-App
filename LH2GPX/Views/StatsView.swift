@@ -61,6 +61,13 @@ struct StatsView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                         }
                         overview(stats)
+                        NavigationLink {
+                            WrappedView()
+                        } label: {
+                            Label("LH2GPX Wrapped", systemImage: "sparkles.rectangle.stack")
+                                .font(.display(.headline))
+                                .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
+                        }.buttonStyle(MotionPressStyle())
                         ReviewCard()
                         monthsCard(stats)
                         yearComparisonCard(stats)

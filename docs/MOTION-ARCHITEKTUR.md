@@ -50,3 +50,6 @@ Import-Cockpit zeigt echte Leserate und Prozess-Speicherreserve als getrennte, a
 
 ## Paket 07 – AI Motion
 SSE-Deltas und lokale Volltext-Snapshots werden für die Präsentation maximal ca. 10-mal/s veröffentlicht (ereignisgesteuert, kein zusätzlicher Timer); finaler Text bei Abschluss/Fehler/Stop wird vollständig geflusht. Während Streaming kein wiederholtes Markdown-Parsing; nach Abschluss wieder sichere Formatierung ohne aktive Links. Auto-Follow nur wenn nicht manuell weggescrollt; explizite Rückkehr zum Ende. Statuslabel unterscheidet echtes Streaming von Vorbereitung, vorhandene Quellenkarten zeigen Beleganzahl; kein erfundener Tool-Fortschritt. Keine Änderung an Consent, Provider-Freigaben, Datenschutz oder Modellwahl. Keine generative Zusatzvisualisierung.
+
+## Paket 08 – LH2GPX Wrapped
+Statistik → LH2GPX Wrapped. Jahres-/Monatsauswahl über Datum, Reise als ausdrücklich manuell gewählter Zeitraum (max. 366 Tage). Lokale StatsModel-Auswertung mit Cancellation, keine externe KI/Geocodierung. Vier manuell navigierbare Karten: Strecke/Tage/Punkte, Monatsdiagramm, Rekorde und häufigste gespeicherte Orte. Motion-gesteuerte Überblendung, Karte/Statistik als vorhandener Zeitraum-Drilldown. Keine automatische Reiseerkennung, Länderstatistik, automatische Wiedergabe oder Bild-/Videoexport; keine Standortfreigabe durch den Rückblick.
