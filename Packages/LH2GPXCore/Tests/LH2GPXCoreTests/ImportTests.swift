@@ -302,7 +302,8 @@ struct GPXParserTests {
             points:[TrackPoint(latitude:53,longitude:8),TrackPoint(latitude:53.001,longitude:8)]))
     }
     let folder = try #require(stage?.folder)
-    let batches = try #require(stage?.finish())
+    let finished = try stage?.finish()
+    let batches = try #require(finished)
     var job = ImportCheckpoint(files:1,tracks:3,visits:0,points:6,skipped:0,batches:batches)
     job.approved = true
     try job.write(in:folder)
