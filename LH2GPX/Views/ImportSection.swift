@@ -1,3 +1,4 @@
+import Charts
 import LH2GPXCore
 import SwiftData
 import SwiftUI
@@ -127,6 +128,14 @@ struct ImportSection: View {
 }
 
 struct ImportDashboard: View {
+    @Environment(\.motionPolicy) private var motion
+    private struct Telemetry: Identifiable {
+        let elapsed: Double
+        let rate: Double?
+        let memory: Double?
+        var id: Double { elapsed }
+    }
+    @State private var telemetry: [Telemetry] = []
     private let importer = ImportCoordinator.shared
     @Environment(\.dismiss) private var dismiss
     @State private var benchmarkPoints = 2_000_000
@@ -160,6 +169,7 @@ struct ImportDashboard: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
                     progressCard
+                    telemetryCard
                     preparedCard
                     previewCard
                     savedCard
@@ -176,6 +186,8 @@ struct ImportDashboard: View {
                 }.padding(16)
             }
             .background(Theme.background)
+            .onChange(of: progress.elapsed, initial: true) { _, elapsed in captureTelemetry(elapsed) }
+            .onChange(of: importer.busy) { _, busy in if busy { telemetry.removeAll(keepingCapacity: true) } }
             .navigationTitle(de ? "Import-Cockpit" : "Import dashboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button(de ? "Schließen" : "Close") { dismiss() } } }
@@ -203,6 +215,7 @@ struct ImportDashboard: View {
                     Text(progress.overallFraction.formatted(.percent.precision(.fractionLength(0)))).font(.headline).monospacedDigit()
                 }
                 ProgressView(value:progress.overallFraction).tint(Theme.accent)
+                    .animation(motion.animation(.numeric), value: progress.overallFraction)
                 Text(de ? "Arbeitsphasen, keine Zeitprognose" : "Work stages, not a time prediction").font(.caption2).foregroundStyle(.secondary)
             }
             if let fraction = progress.fraction {
@@ -211,7 +224,7 @@ struct ImportDashboard: View {
                 ProgressView(value:fraction).tint(Theme.accent)
                 Text(de ? "Fortschritt der aktuellen Phase" : "Progress of current phase").font(.caption).foregroundStyle(.secondary)
             } else if importer.busy {
-                ProgressView()
+                if motion.level >= .balanced { ProgressView() } else { Image(systemName: "hourglass") }
                 Text(de ? "Laufende Verarbeitung · genaue Gesamtgröße noch unbekannt" : "Processing · exact total not yet known").font(.caption)
             }
             if progress.phase == .validating || progress.failedPhase == .validating {
@@ -253,6 +266,48 @@ struct ImportDashboard: View {
             }
         }.cardStyle()
     }
+
+    private func captureTelemetry(_ elapsed: Double) {
+        guard importer.busy, elapsed.isFinite, elapsed >= 0 else { return }
+        if let last = telemetry.last, elapsed < last.elapsed { telemetry.removeAll(keepingCapacity: true) }
+        guard telemetry.last.map({ elapsed - $0.elapsed >= 1 }) ?? true else { return }
+        let reading = progress.phase == .scanning || progress.phase == .extracting || progress.phase == .preparing
+        telemetry.append(Telemetry(elapsed: elapsed,
+            rate: reading && progress.rate.isFinite && progress.rate >= 0 ? progress.rate / 1_048_576 : nil,
+            memory: progress.availableMemory.map { Double($0) / 1_048_576 }))
+        if telemetry.count > 60 { telemetry.removeFirst(telemetry.count - 60) }
+    }
+
+    @ViewBuilder private var telemetryCard: some View {
+        if telemetry.count >= 2 {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(de ? "Live-Messwerte" : "Live measurements", systemImage: "waveform.path.ecg").font(.headline)
+                if telemetry.contains(where: { $0.rate != nil }) {
+                    Text(de ? "Leserate · MiB/s" : "Read rate · MiB/s").font(.caption)
+                    Chart {
+                        ForEach(telemetry) { sample in
+                            if let rate = sample.rate {
+                                PointMark(x: .value("s", sample.elapsed), y: .value("MiB/s", rate)).foregroundStyle(Theme.accent)
+                            }
+                        }
+                    }.frame(height: 110)
+                }
+                if telemetry.contains(where: { $0.memory != nil }) {
+                    Text(de ? "Speicherreserve · MiB" : "Memory headroom · MiB").font(.caption)
+                    Chart {
+                        ForEach(telemetry) { sample in
+                            if let memory = sample.memory {
+                                PointMark(x: .value("s", sample.elapsed), y: .value("MiB", memory)).foregroundStyle(Theme.weather)
+                            }
+                        }
+                    }.frame(height: 110)
+                }
+                Text(de ? "Bis zu 60 Messpunkte dieser Ansicht · Zeit in Sekunden" : "Up to 60 samples in this view · time in seconds")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }.cardStyle()
+        }
+    }
+
     @ViewBuilder private var preparedCard:some View {
         Text(de ? "Vorbereitet" : "Prepared").font(.headline)
         if progress.isolatedPoints > 0 {
@@ -371,6 +426,8 @@ struct ImportDashboard: View {
         VStack(alignment:.leading,spacing:5) {
             Label(label,systemImage:symbol).font(.caption).foregroundStyle(Theme.ink2)
             Text(count.formatted()).font(.title2.weight(.semibold)).monospacedDigit()
+                .contentTransition(motion.level >= .balanced ? .numericText() : .identity)
+                .animation(motion.animation(.numeric), value: count)
         }
         .frame(maxWidth:.infinity,alignment:.leading)
         .padding(12)

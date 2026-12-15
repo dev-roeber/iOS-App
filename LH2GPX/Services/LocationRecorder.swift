@@ -17,6 +17,7 @@ final class LocationRecorder {
     private(set) var startDate: Date?
     /// Aktuelle Geschwindigkeit in m/s, falls Core Location sie liefert.
     private(set) var currentSpeed: Double?
+    private(set) var horizontalAccuracy: Double?
     /// Auto-Pause: steht man länger still, läuft die Bewegungszeit nicht weiter.
     private(set) var isPaused = false
     private(set) var pauseStart: Date?
@@ -59,6 +60,7 @@ final class LocationRecorder {
         pauseStart = nil
         pausedSeconds = 0
         waypoints = []
+        horizontalAccuracy = nil
         lastLocation = nil
         lastMovement = .now
         UserDefaults.standard.set(startDate, forKey: Self.draftStartKey)
@@ -107,6 +109,7 @@ final class LocationRecorder {
         distanceMeters = 0
         startDate = nil
         currentSpeed = nil
+        horizontalAccuracy = nil
         isPaused = false
         pauseStart = nil
         pausedSeconds = 0
@@ -151,6 +154,7 @@ final class LocationRecorder {
     }
 
     private func add(_ location: CLLocation) {
+        horizontalAccuracy = location.horizontalAccuracy.isFinite && location.horizontalAccuracy >= 0 ? location.horizontalAccuracy : nil
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= Self.maxAccuracy else { return }
         currentSpeed = location.speed >= 0 ? location.speed : nil
         lastLocation = location

@@ -15,11 +15,14 @@ struct RecordControl: View {
             if recorder.isRecording, let start = recorder.startDate {
                 HStack(spacing: Theme.Spacing.l) {
                     StatValue(title: "Strecke", value: Formatting.distance(recorder.distanceMeters))
+                        .contentTransition(motion.level >= .balanced ? .numericText() : .identity)
+                        .animation(motion.animation(.numeric), value: Formatting.distance(recorder.distanceMeters))
                     if let speed = recorder.currentSpeed {
                         StatValue(title: "Tempo", value: Formatting.speed(speed))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(recorder.isPaused ? "Pause" : "Bewegt")
+                        Label(recorder.isPaused ? "Pause" : "Bewegt", systemImage: recorder.isPaused ? "pause.circle.fill" : "record.circle.fill")
+                            .motionSymbol(recorder.isPaused, policy: motion)
                             .font(.caption)
                             .foregroundStyle(recorder.isPaused ? Theme.weather : Theme.ink2)
                         Text(timerInterval: (recorder.movingTimerStart ?? start)...Date.distantFuture,
@@ -28,6 +31,10 @@ struct RecordControl: View {
                             .font(.display(.headline))
                             .monospacedDigit()
                             .foregroundStyle(recorder.isPaused ? Theme.ink2 : Theme.ink)
+                        if let accuracy = recorder.horizontalAccuracy {
+                            Text("GPS ±\(Int(min(accuracy, 99999).rounded())) m")
+                                .font(.caption2).monospacedDigit().foregroundStyle(accuracy > 50 ? Theme.weather : Theme.ink2)
+                        }
                     }
                 }
                 .contentTransition(.numericText())
