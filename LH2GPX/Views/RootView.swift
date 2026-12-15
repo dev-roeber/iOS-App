@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Bindable private var navigation = AppNavigation.shared
     @AppStorage(AppSettings.onboardingDoneKey) private var onboardingDone = false
+    @State private var showImport = false
 
     var body: some View {
         TabView(selection: $navigation.tab) {
@@ -20,6 +21,19 @@ struct RootView: View {
             }
         }
         .tint(Theme.accent)
+        .overlay(alignment:.top) {
+            if onboardingDone && ImportCoordinator.shared.busy && navigation.tab != .more {
+                Button { showImport = true } label: {
+                    Label("Import läuft · Details",systemImage:"arrow.down.circle")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal,12).padding(.vertical,8)
+                        .mapChrome(in:.capsule)
+                }
+                .buttonStyle(.plain)
+                .padding(.top,64)
+            }
+        }
+        .sheet(isPresented:$showImport) { ImportDashboard().presentationDetents([.large]) }
         .tabBarMinimizeBehavior(.onScrollDown)
         .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { onboardingDone = !$0 })) {
             OnboardingView()

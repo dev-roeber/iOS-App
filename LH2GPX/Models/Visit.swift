@@ -17,7 +17,8 @@ final class Visit {
 
     /// Kennzeichen für Wegpunkte, die während einer Aufnahme gesetzt wurden.
     static let waypointMarker = "lh2gpx.waypoint"
-    var isWaypoint: Bool { placeID == Visit.waypointMarker }
+    static let importedWaypointMarker = "lh2gpx.gpx.waypoint"
+    var isWaypoint: Bool { placeID == Visit.waypointMarker || placeID == Visit.importedWaypointMarker }
 
     init(name: String?, latitude: Double, longitude: Double, startDate: Date?, endDate: Date?, placeID: String? = nil) {
         self.name = name

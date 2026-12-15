@@ -1,163 +1,330 @@
 import Foundation
+import CryptoKit
 import LH2GPXCore
 import SwiftData
 
-/// Ergebnis eines Imports für die Anzeige.
 nonisolated struct ImportSummary: Sendable {
     var days = 0
     var tracks = 0
     var visits = 0
+    var points = 0
+    var duplicates = 0
+    var replaced = 0
 }
 
-/// Importiert Dateien im Hintergrund direkt in SwiftData.
-/// Große Google-Exporte werden Eintrag für Eintrag gelesen und in Blöcken gespeichert.
-@ModelActor
-actor ImportService {
-    private var dayCache: [Date: Day] = [:]
-    private var clearedDays: Set<Date> = []
-    private var touchedDays: Set<Date> = []
-    private var pending = 0
+nonisolated struct ImportSnapshot: Sendable {
+    enum Phase: Sendable { case preparing, extracting, scanning, saving, indexing, done, failed, cancelled }
+    var phase:Phase = .preparing
+    var files = 0
+    var file = 0
+    var filename = ""
+    var bytes:Int64 = 0
+    var totalBytes:Int64 = 0
+    var entries = 0
+    var skipped = 0
+    var preparedTracks = 0
+    var preparedVisits = 0
+    var preparedPoints = 0
+    var stagedBytes:Int64 = 0
+    var preparedDays = 0
+    var summary = ImportSummary()
+    var elapsed:Double = 0
+    var rate:Double = 0
+    var savedDaysPerSecond:Double = 0
+    var estimatedSaveSeconds:Double? {
+        guard phase == .saving,summary.days>=3,savedDaysPerSecond>0 else { return nil }
+        return Double(max(0,preparedDays-summary.days))/savedDaysPerSecond
+    }
+    var fraction:Double? {
+        switch phase {
+        case .preparing: totalBytes>0 ? min(1,Double(bytes)/Double(totalBytes)) : nil
+        case .extracting,.scanning: totalBytes>0 ? min(1,Double(bytes)/Double(totalBytes)) : nil
+        case .saving,.indexing: preparedDays>0 ? Double(summary.days)/Double(preparedDays) : nil
+        case .done: 1
+        case .failed,.cancelled: nil
+        }
+    }
+}
 
-    // MARK: Google-Zeitachse
-
-    /// Ersetzt beim erneuten Import die Google-Daten der betroffenen Tage, statt sie zu verdoppeln.
-    func importGoogleTimeline(from url: URL) throws -> ImportSummary {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        return try TimelineArchive.withJSON(at: url) { try importTimelineJSON(from: $0) }
+/// One user-initiated worker. No SwiftData models cross the worker boundary.
+nonisolated enum ImportService {
+    enum Failure:Error { case noRecords, invalidFile, unsafeReplacement, unsupportedSize, tooManyFiles }
+    private struct DayResult:Sendable {
+        var tracks = 0, visits = 0, points = 0, duplicates = 0, replaced = 0
     }
 
-    private func importTimelineJSON(from url: URL) throws -> ImportSummary {
-        try loadDayCache()
+    @concurrent
+    static func run(urls:[URL],google:Bool,replace:Bool,container:ModelContainer,
+                    report:@Sendable (ImportSnapshot)->Void) async throws -> ImportSummary {
+        guard !urls.isEmpty,urls.count<=128 else { throw Failure.tooManyFiles }
+        ImportStaging.removeAbandoned()
+        let calendar = Calendar.current
+        let staging = try ImportStaging(calendar:calendar)
+        defer { staging.cleanup() }
+        var state = ImportSnapshot(files:urls.count)
+        let began = ContinuousClock.now
+        var lastReport = began
+        var lastBytes:Int64 = 0
+        var lastPhase = state.phase
+        var completedEntries = 0,completedSkipped = 0
+        var savingStarted:ContinuousClock.Instant?
+        let fallbackDate = Date.now
 
-        var summary = ImportSummary()
-        try GoogleTimelineParser.parse(fileAt: url) { record in
-            switch record {
-            case .visit(let visit):
-                let day = googleDay(for: visit.start)
-                let model = Visit(
-                    name: Self.visitName(for: visit.semanticType),
-                    latitude: visit.latitude,
-                    longitude: visit.longitude,
-                    startDate: visit.start,
-                    endDate: visit.end,
-                    placeID: visit.placeID
-                )
-                modelContext.insert(model)
-                model.day = day
-                summary.visits += 1
-
-            case .activity(let activity):
-                let track = Track(
-                    name: ActivityName.display(for: activity.type),
-                    source: .googleTimeline,
-                    points: [activity.from, activity.to],
-                    activityType: activity.type
-                )
-                if let distance = activity.distanceMeters { track.distanceMeters = distance }
-                modelContext.insert(track)
-                track.day = googleDay(for: activity.start)
-                summary.tracks += 1
-
-            case .path(let path):
-                let track = Track(name: String(localized: "Aufgezeichneter Verlauf"), source: .googleTimeline, points: path.points)
-                modelContext.insert(track)
-                track.day = googleDay(for: path.start)
-                summary.tracks += 1
+        func publish(force:Bool = false) {
+            let now = ContinuousClock.now
+            let delta = lastReport.duration(to:now)
+            let seconds = Double(delta.components.seconds)+Double(delta.components.attoseconds)/1e18
+            guard force || seconds>=0.25 else { return }
+            let duration = began.duration(to:now)
+            state.elapsed = Double(duration.components.seconds)+Double(duration.components.attoseconds)/1e18
+            if state.phase != lastPhase || state.bytes<lastBytes { state.rate = 0 }
+            else if seconds>0 { state.rate = Double(state.bytes-lastBytes)/seconds }
+            if let savingStarted,state.phase == .saving {
+                let elapsed = savingStarted.duration(to:now)
+                let seconds = Double(elapsed.components.seconds)+Double(elapsed.components.attoseconds)/1e18
+                state.savedDaysPerSecond = seconds>0 ? Double(state.summary.days)/seconds : 0
             }
-            try saveIfNeeded()
+            state.stagedBytes = staging.totalBytes
+            state.preparedDays = staging.dayCount
+            report(state)
+            lastReport = now; lastBytes = state.bytes; lastPhase = state.phase
         }
-        try finish()
-        summary.days = touchedDays.count
-        return summary
-    }
-
-    // MARK: GPX
-
-    func importGPX(from urls: [URL]) throws -> ImportSummary {
-        try loadDayCache()
-        var summary = ImportSummary()
-        for url in urls {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-
-            let fallbackName = url.deletingPathExtension().lastPathComponent
-            for gpxTrack in try GPXParser.parse(Data(contentsOf: url)) {
-                let track = Track(
-                    name: gpxTrack.name.isEmpty ? fallbackName : gpxTrack.name,
-                    source: .gpxImport,
-                    points: gpxTrack.points
-                )
-                // Ohne Zeitstempel landet der Weg am Tag des Imports.
-                let date = track.startDate ?? .now
-                modelContext.insert(track)
-                track.day = day(for: date)
-                summary.tracks += 1
-                try saveIfNeeded()
+        func append(_ record:StagedImportRecord) throws {
+            try staging.append(record)
+            if record.isTrack { state.preparedTracks += 1; state.preparedPoints += record.pointCount }
+            else { state.preparedVisits += 1 }
+            publish()
+        }
+        publish(force:true)
+        do {
+            for (i,url) in urls.enumerated() {
+                try Task.checkCancellation()
+                state.file = i+1
+                state.filename = url.lastPathComponent
+                state.bytes = 0; state.totalBytes = 0; state.phase = .preparing
+                publish(force:true)
+                let local = try snapshotFile(url,folder:staging.folder) { done,total in
+                    state.bytes = done; state.totalBytes = total
+                    publish()
+                }
+                defer { try? FileManager.default.removeItem(at:local) }
+                if google {
+                    guard ["json","zip"].contains(url.pathExtension.lowercased()) else { throw Failure.invalidFile }
+                    try TimelineArchive.withJSON(at:local,temporaryDirectory:staging.folder,progress:{ done,total in
+                        state.phase = .extracting; state.bytes = Int64(done); state.totalBytes = Int64(total)
+                        publish()
+                    }) { json in
+                        state.phase = .scanning
+                        state.bytes = 0; state.totalBytes = Int64((try? json.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+                        publish(force:true)
+                        _ = try GoogleTimelineParser.parse(fileAt:json,calendar:calendar,progress:{ scan in
+                            state.bytes = Int64(scan.bytesRead); state.totalBytes = Int64(scan.totalBytes)
+                            state.entries = completedEntries+scan.entries; state.skipped = completedSkipped+scan.skipped
+                            publish()
+                        }) { record in
+                            switch record {
+                            case .visit(let v):
+                                try append(StagedImportRecord(kind:.googleVisit,date:v.start,name:visitName(v.semanticType),
+                                    latitude:v.latitude,longitude:v.longitude,start:v.start,end:v.end,placeID:v.placeID))
+                            case .activity(let a):
+                                try append(StagedImportRecord(kind:.googleTrack,date:a.start,name:ActivityName.display(for:a.type),
+                                    points:[a.from,a.to],activity:a.type ?? "UNKNOWN",reportedMeters:a.distanceMeters))
+                            case .path(let p):
+                                var offset = 0
+                                while offset<p.points.count {
+                                    try Task.checkCancellation()
+                                    let end = min(offset+20_000,p.points.count)
+                                    let points = Array(p.points[offset..<end])
+                                    try append(StagedImportRecord(kind:.googleTrack,date:p.start,name:String(localized:"Aufgezeichneter Verlauf"),points:points))
+                                    if end == p.points.count { break }
+                                    offset = end-1
+                                }
+                            }
+                        }
+                    }
+                    completedEntries = state.entries; completedSkipped = state.skipped
+                } else {
+                    guard url.pathExtension.lowercased()=="gpx" else { throw Failure.invalidFile }
+                    state.phase = .scanning
+                    state.bytes = 0; state.totalBytes = 0
+                    publish(force:true)
+                    let fallback = url.deletingPathExtension().lastPathComponent
+                    try GPXParser.stream(fileAt:local) { record in
+                        state.entries += 1
+                        switch record {
+                        case .track(let track):
+                            let date = track.points.compactMap(\.timestamp).min() ?? fallbackDate
+                            try append(StagedImportRecord(kind:.gpxTrack,date:date,name:track.name.isEmpty ? fallback : track.name,points:track.points))
+                        case .waypoint(let w):
+                            try append(StagedImportRecord(kind:.gpxWaypoint,date:w.point.timestamp ?? fallbackDate,name:w.name,
+                                latitude:w.point.latitude,longitude:w.point.longitude,start:w.point.timestamp,end:nil,placeID:Visit.importedWaypointMarker))
+                        }
+                    }
+                }
+                publish(force:true)
             }
-        }
-        try finish()
-        summary.days = touchedDays.count
-        return summary
-    }
-
-    // MARK: Tage
-
-    private func loadDayCache() throws {
-        dayCache = [:]
-        clearedDays = []
-        touchedDays = []
-        for day in try modelContext.fetch(FetchDescriptor<Day>()) {
-            dayCache[day.date] = day
-        }
-    }
-
-    private func day(for date: Date) -> Day {
-        let start = Calendar.current.startOfDay(for: date)
-        touchedDays.insert(start)
-        if let day = dayCache[start] { return day }
-        let day = Day(date: start)
-        modelContext.insert(day)
-        dayCache[start] = day
-        return day
-    }
-
-    /// Wie `day(for:)`, entfernt aber beim ersten Zugriff alte Google-Daten dieses Tages.
-    private func googleDay(for date: Date) -> Day {
-        let day = day(for: date)
-        if !clearedDays.contains(day.date) {
-            clearedDays.insert(day.date)
-            for track in day.tracks ?? [] where track.source == .googleTimeline {
-                modelContext.delete(track)
+            guard staging.dayCount>0 else { throw Failure.noRecords }
+            // Never replace existing days if entire source entries were unreadable.
+            if replace && state.skipped>0 { throw Failure.unsafeReplacement }
+            let batches = try staging.finish()
+            state.phase = .saving; state.bytes = 0; state.totalBytes = 0
+            savingStarted = .now
+            publish(force:true)
+            for batch in batches {
+                try Task.checkCancellation()
+                // Explicitly yield CPU and memory between short-lived contexts.
+                let saved = try autoreleasepool {
+                    try commit(batch,replace:google && replace,container:container)
+                }
+                state.summary.days += 1
+                state.summary.tracks += saved.tracks; state.summary.visits += saved.visits
+                state.summary.points += saved.points; state.summary.duplicates += saved.duplicates
+                state.summary.replaced += saved.replaced
+                try ImportStaging.discard(batch)
+                publish()
+                let thermal = ProcessInfo.processInfo.thermalState
+                let delay = thermal == .critical ? 400 : thermal == .serious || ProcessInfo.processInfo.isLowPowerModeEnabled ? 100 : 15
+                try await Task.sleep(for:.milliseconds(delay))
             }
-            for visit in day.visits ?? [] where !visit.isWaypoint {
-                modelContext.delete(visit)
+            state.phase = .done
+            publish(force:true)
+            return state.summary
+        } catch {
+            state.phase = error is CancellationError ? .cancelled : .failed
+            publish(force:true)
+            throw error
+        }
+    }
+
+    /// External documents may be supplied by iCloud or a third-party provider.
+    /// Coordinate and copy once into a protected, stable file before mmap/XML.
+    private static func snapshotFile(_ source:URL,folder:URL,progress:(Int64,Int64)->Void) throws -> URL {
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        let local = folder.appendingPathComponent(UUID().uuidString+"."+source.pathExtension.lowercased())
+        var coordinatedError:NSError?
+        var failure:Error?
+        NSFileCoordinator().coordinate(readingItemAt:source,options:[],error:&coordinatedError) { url in
+            do {
+                let info = try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
+                guard info.isRegularFile == true,let size = info.fileSize,size>0,Int64(size)<=ImportStaging.maxInputBytes else { throw Failure.unsupportedSize }
+                if let free = try? folder.resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity,
+                   Int64(free)<Int64(size)+128*1024*1024 { throw ImportStaging.Failure.diskSpace }
+                try Data().write(to:local,options:[.withoutOverwriting,.completeFileProtectionUntilFirstUserAuthentication])
+                let input = try FileHandle(forReadingFrom:url),output = try FileHandle(forWritingTo:local)
+                defer { try? input.close(); try? output.close() }
+                var copied:Int64 = 0
+                while true {
+                    try Task.checkCancellation()
+                    let data = try input.read(upToCount:1024*1024) ?? Data()
+                    if data.isEmpty { break }
+                    copied += Int64(data.count)
+                    guard copied<=Int64(size) else { throw Failure.unsupportedSize }
+                    try output.write(contentsOf:data)
+                    progress(copied,Int64(size))
+                }
+                guard copied==Int64(size) else { throw Failure.invalidFile }
+                try output.close()
+            } catch { failure = error }
+        }
+        if let failure { throw failure }
+        if let coordinatedError { throw coordinatedError }
+        return local
+    }
+
+    private struct VisitKey:Hashable {
+        let marker:String?
+        let lat:Double,lon:Double
+        let start:Date?,end:Date?
+        let place:String?
+        let name:String?
+    }
+    private static func visitKey(placeID:String?,lat:Double,lon:Double,start:Date?,end:Date?,name:String?) -> VisitKey {
+        let marker = placeID == Visit.importedWaypointMarker ? "gpx" : placeID == Visit.waypointMarker ? "own" : nil
+        return VisitKey(marker:marker,lat:lat,lon:lon,start:start,end:end,place:placeID,name:marker == nil ? nil : name)
+    }
+    private static func fingerprint(source:String,activity:String?,meters:Double,blob:Data?) -> Data? {
+        guard let blob else { return nil }
+        var hash = SHA256()
+        hash.update(data:Data((source+"|"+(activity ?? "")+"|"+String(meters.bitPattern)+"|").utf8))
+        hash.update(data:blob)
+        return Data(hash.finalize())
+    }
+
+    /// The replacement and distance update of a day share a single save.
+    /// No save occurs during parsing, and no existing own/GPX tracks are removed.
+    private static func commit(_ batch:ImportStaging.DayBatch,replace:Bool,container:ModelContainer) throws -> DayResult {
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        let date = batch.date
+        var descriptor = FetchDescriptor<Day>(predicate:#Predicate { $0.date == date })
+        descriptor.fetchLimit = 2
+        let matches = try context.fetch(descriptor)
+        guard matches.count<=1 else { throw ImportStaging.Failure.corrupt }
+        let day = matches.first ?? Day(date:date)
+        if matches.isEmpty { context.insert(day) }
+        var result = DayResult()
+        var tracks = Set<Data>()
+        var visits = Set<VisitKey>()
+        var activities = 0.0,rawGoogle = 0.0,other = 0.0
+        var hasActivities = false
+        func addDistance(_ meters:Double,google:Bool,activity:Bool) {
+            let distance = meters.isFinite ? max(0,meters) : 0
+            if !google { other += distance }
+            else if activity { hasActivities = true; activities += distance }
+            else { rawGoogle += distance }
+        }
+        do {
+            for track in day.tracks ?? [] {
+                try Task.checkCancellation()
+                if replace && track.source == .googleTimeline {
+                    context.delete(track); result.replaced += 1
+                } else {
+                    if let hash = fingerprint(source:track.sourceRaw,activity:track.activityType,meters:track.distanceMeters,blob:track.pointData) { tracks.insert(hash) }
+                    addDistance(track.distanceMeters,google:track.source == .googleTimeline,activity:track.isGoogleActivity)
+                }
             }
+            for visit in day.visits ?? [] {
+                try Task.checkCancellation()
+                if replace && !visit.isWaypoint {
+                    context.delete(visit); result.replaced += 1
+                } else {
+                    visits.insert(visitKey(placeID:visit.placeID,lat:visit.latitude,lon:visit.longitude,start:visit.startDate,end:visit.endDate,name:visit.name))
+                }
+            }
+            try ImportStaging.read(batch) { record in
+                if record.isTrack {
+                    let source = record.kind == .googleTrack ? Track.Source.googleTimeline : .gpxImport
+                    guard let key = fingerprint(source:source.rawValue,activity:record.activity,meters:record.meters,blob:record.blob) else { throw ImportStaging.Failure.corrupt }
+                    guard tracks.insert(key).inserted else { result.duplicates += 1; return }
+                    let model = Track(staged:record)
+                    context.insert(model); model.day = day
+                    addDistance(record.meters,google:source == .googleTimeline,activity:record.activity != nil)
+                    result.tracks += 1; result.points += record.pointCount
+                } else {
+                    guard let lat = record.latitude,let lon = record.longitude else { throw ImportStaging.Failure.corrupt }
+                    let key = visitKey(placeID:record.placeID,lat:lat,lon:lon,start:record.start,end:record.end,name:record.name)
+                    guard visits.insert(key).inserted else { result.duplicates += 1; return }
+                    let visit = Visit(name:record.name,latitude:lat,longitude:lon,startDate:record.start,endDate:record.end,placeID:record.placeID)
+                    context.insert(visit); visit.day = day
+                    result.visits += 1
+                }
+            }
+            try Task.checkCancellation()
+            day.distanceMeters = other + (hasActivities ? activities : rawGoogle)
+            if result.tracks>0 || result.visits>0 || result.replaced>0 { day.aiSummary = nil }
+            try context.save()
+            return result
+        } catch {
+            context.rollback()
+            throw error
         }
-        return day
     }
 
-    private func saveIfNeeded() throws {
-        pending += 1
-        if pending >= 500 {
-            try modelContext.save()
-            pending = 0
-        }
-    }
-
-    private func finish() throws {
-        try modelContext.save()
-        for date in touchedDays {
-            dayCache[date]?.recalculateDistance()
-        }
-        try modelContext.save()
-        pending = 0
-    }
-
-    private static func visitName(for semanticType: String?) -> String? {
-        switch semanticType?.uppercased() {
-        case "HOME", "INFERRED_HOME": String(localized: "Zuhause")
-        case "WORK", "INFERRED_WORK": String(localized: "Arbeit")
+    private static func visitName(_ type:String?) -> String? {
+        switch type?.uppercased() {
+        case "HOME","INFERRED_HOME": String(localized:"Zuhause")
+        case "WORK","INFERRED_WORK": String(localized:"Arbeit")
         default: nil
         }
     }

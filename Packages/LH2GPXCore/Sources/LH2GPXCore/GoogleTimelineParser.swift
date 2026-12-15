@@ -38,58 +38,86 @@ public struct TimelinePath: Sendable, Equatable {
 /// - alter Takeout-Export `Records.json`: Objekt mit `locations` (wird zu einem Weg pro Tag)
 public enum GoogleTimelineParser {
     public enum Format: String, Sendable {
-        case iPhoneExport, semanticSegments, records
+        case iPhoneExport, semanticSegments, records, timelineObjects
     }
 
     public enum ParseError: Error, Equatable {
         case unknownFormat
+        case ambiguousFormat
     }
 
     /// Liest die Datei gemappt und ruft `onRecord` für jeden Eintrag auf.
-    @discardableResult
-    public static func parse(fileAt url: URL, calendar: Calendar = .current, onRecord: (TimelineRecord) throws -> Void) throws -> Format {
-        let data = try Data(contentsOf: url, options: .alwaysMapped)
-        return try parse(data, calendar: calendar, onRecord: onRecord)
+    public struct ScanProgress: Sendable {
+        public let bytesRead:Int
+        public let totalBytes:Int
+        public let entries:Int
+        public let skipped:Int
     }
 
     @discardableResult
-    public static func parse(_ data: Data, calendar: Calendar = .current, onRecord: (TimelineRecord) throws -> Void) throws -> Format {
+    public static func parse(fileAt url: URL, calendar: Calendar = .current, progress: ((ScanProgress)->Void)? = nil, onRecord: (TimelineRecord) throws -> Void) throws -> Format {
+        let data = try Data(contentsOf: url, options: .alwaysMapped)
+        return try parse(data, calendar: calendar, progress:progress, onRecord: onRecord)
+    }
+
+    @discardableResult
+    public static func parse(_ data: Data, calendar: Calendar = .current, progress: ((ScanProgress)->Void)? = nil, onRecord: (TimelineRecord) throws -> Void) throws -> Format {
         try data.withUnsafeBytes { raw in
             let scanner = JSONElementScanner(raw)
             let decoder = JSONDecoder()
             let start = scanner.skipWhitespace(0)
+            var entries = 0, skipped = 0
+            func report(_ end:Int,valid:Bool) {
+                entries += 1
+                if !valid { skipped += 1 }
+                progress?(ScanProgress(bytesRead:end,totalBytes:raw.count,entries:entries,skipped:skipped))
+            }
+            func segment(_ range:Range<Int>) throws {
+                let entry = try decoder.decode(SegmentEntry.self,from:scanner.data(range))
+                let records = entry.records()
+                try records.forEach(onRecord)
+                report(range.upperBound,valid:!records.isEmpty)
+            }
 
             switch scanner.byte(at: start) {
             case UInt8(ascii: "["):
-                try scanner.forEachElement(ofArrayAt: start) { range in
-                    let entry = try decoder.decode(SegmentEntry.self, from: scanner.data(range))
-                    try entry.records().forEach(onRecord)
-                }
+                let end = try scanner.forEachElement(ofArrayAt:start,segment)
+                try scanner.requireEnd(end)
                 return .iPhoneExport
 
             case UInt8(ascii: "{"):
                 var format: Format?
                 var recordsCollector = RecordsCollector(calendar: calendar)
-                try scanner.forEachMember(ofObjectAt: start) { key, valueStart in
+                let end = try scanner.forEachMember(ofObjectAt: start) { key, valueStart in
                     guard scanner.byte(at: valueStart) == UInt8(ascii: "[") else { return }
                     switch key {
                     case "semanticSegments":
+                        guard format == nil else { throw ParseError.ambiguousFormat }
                         format = .semanticSegments
-                        try scanner.forEachElement(ofArrayAt: valueStart) { range in
-                            let entry = try decoder.decode(SegmentEntry.self, from: scanner.data(range))
-                            try entry.records().forEach(onRecord)
+                        try scanner.forEachElement(ofArrayAt:valueStart,segment)
+                    case "timelineObjects":
+                        guard format == nil else { throw ParseError.ambiguousFormat }
+                        format = .timelineObjects
+                        try scanner.forEachElement(ofArrayAt:valueStart) { range in
+                            let entry = try decoder.decode(LegacyTimelineObject.self,from:scanner.data(range))
+                            let values = entry.records()
+                            try values.forEach(onRecord)
+                            report(range.upperBound,valid:!values.isEmpty)
                         }
                     case "locations":
+                        guard format == nil else { throw ParseError.ambiguousFormat }
                         format = .records
                         try scanner.forEachElement(ofArrayAt: valueStart) { range in
                             let location = try decoder.decode(RecordsLocation.self, from: scanner.data(range))
                             if let path = recordsCollector.add(location) { try onRecord(.path(path)) }
+                            report(range.upperBound,valid:location.point != nil)
                         }
                         if let path = recordsCollector.finish() { try onRecord(.path(path)) }
                     default:
                         break
                     }
                 }
+                try scanner.requireEnd(end)
                 guard let format else { throw ParseError.unknownFormat }
                 return format
 
@@ -206,7 +234,7 @@ struct SegmentEntry: Decodable {
             result.append(.activity(TimelineActivity(
                 start: start, end: end, from: from, to: to,
                 type: activity.topCandidate?.type,
-                distanceMeters: activity.distanceMeters?.value
+                distanceMeters: activity.distanceMeters?.value.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
             )))
         }
 
@@ -215,7 +243,7 @@ struct SegmentEntry: Decodable {
                 guard var point = GoogleTimelineParser.coordinate(from: item.point) else { return nil }
                 if let time = GoogleTimelineParser.date(from: item.time) {
                     point.timestamp = time
-                } else if let minutes = item.durationMinutesOffsetFromStartTime?.value {
+                } else if let minutes = item.durationMinutesOffsetFromStartTime?.value, minutes.isFinite, abs(minutes)<5_256_000 {
                     point.timestamp = start.addingTimeInterval(minutes * 60)
                 }
                 return point
@@ -223,6 +251,53 @@ struct SegmentEntry: Decodable {
             if !points.isEmpty {
                 result.append(.path(TimelinePath(start: start, end: end, points: points)))
             }
+        }
+        return result
+    }
+}
+
+/// Older monthly Takeout semantic history. Only source-supported visits
+/// and activity endpoints are imported; inferred waypoint paths are not
+/// presented as recorded GPS.
+struct LegacyTimelineObject:Decodable {
+    struct Location:Decodable {
+        let latitudeE7:Int?,longitudeE7:Int?
+        let placeId:String?
+        var point:TrackPoint? {
+            guard let latitudeE7,let longitudeE7 else { return nil }
+            let p = TrackPoint(latitude:Double(latitudeE7)/1e7,longitude:Double(longitudeE7)/1e7)
+            return p.isValid ? p : nil
+        }
+    }
+    struct Duration:Decodable {
+        let startTimestamp:String?,endTimestamp:String?
+        let startTimestampMs:String?,endTimestampMs:String?
+        private func date(_ iso:String?,_ ms:String?) -> Date? {
+            if let d = GoogleTimelineParser.date(from:iso) { return d }
+            guard let value = ms.flatMap(Double.init),value.isFinite,abs(value)<32_503_680_000_000 else { return nil }
+            return Date(timeIntervalSince1970:value/1000)
+        }
+        var start:Date? { date(startTimestamp,startTimestampMs) }
+        var end:Date? { date(endTimestamp,endTimestampMs) }
+    }
+    struct Visit:Decodable { let location:Location?; let duration:Duration? }
+    struct Activity:Decodable {
+        let startLocation:Location?,endLocation:Location?
+        let duration:Duration?
+        let activityType:String?
+        let distance:FlexibleDouble?
+    }
+    let placeVisit:Visit?
+    let activitySegment:Activity?
+    func records() -> [TimelineRecord] {
+        var result:[TimelineRecord] = []
+        if let v = placeVisit,let start = v.duration?.start,let p = v.location?.point {
+            result.append(.visit(TimelineVisit(start:start,end:v.duration?.end,latitude:p.latitude,longitude:p.longitude,semanticType:nil,placeID:v.location?.placeId)))
+        }
+        if let a = activitySegment,let start = a.duration?.start,var from = a.startLocation?.point,var to = a.endLocation?.point {
+            from.timestamp = start; to.timestamp = a.duration?.end
+            result.append(.activity(TimelineActivity(start:start,end:a.duration?.end,from:from,to:to,type:a.activityType,
+                distanceMeters:a.distance?.value.flatMap { $0.isFinite && $0>=0 ? $0 : nil })))
         }
         return result
     }
@@ -238,7 +313,7 @@ struct RecordsLocation: Decodable {
     var point: TrackPoint? {
         guard let latitudeE7, let longitudeE7 else { return nil }
         var date = GoogleTimelineParser.date(from: timestamp)
-        if date == nil, let ms = timestampMs.flatMap(Double.init) {
+        if date == nil, let ms = timestampMs.flatMap(Double.init),ms.isFinite,abs(ms)<32_503_680_000_000 {
             date = Date(timeIntervalSince1970: ms / 1000)
         }
         let point = TrackPoint(latitude: Double(latitudeE7) / 1e7, longitude: Double(longitudeE7) / 1e7, timestamp: date, elevation: altitude)
@@ -262,6 +337,9 @@ struct RecordsCollector {
         var finished: TimelinePath?
         if let day, day != pointDay {
             finished = finish()
+        } else if points.count >= 20_000,let last = points.last {
+            finished = finish()
+            points = [last]
         }
         day = pointDay
         points.append(point)

@@ -183,7 +183,7 @@ struct SettingsView: View {
                             Text("Titel für die letzten 30 Tage erstellen")
                         }
                     }
-                    .disabled(isTitling || !autoTitles)
+                    .disabled(isTitling || !autoTitles || ImportCoordinator.shared.busy)
                 } header: {
                     Text("Apple Intelligence")
                 } footer: {
@@ -206,6 +206,7 @@ struct SettingsView: View {
 
                 Section {
                     Button("Alle Daten löschen", role: .destructive) { confirmDeleteAll = true }
+                        .disabled(ImportCoordinator.shared.busy)
                 } footer: {
                     Text("Einzelne Tage löschst du in „Tage“ durch Wischen nach links.")
                 }
@@ -215,6 +216,7 @@ struct SettingsView: View {
                     titleVisibility: .visible
                 ) {
                     Button("Alles löschen", role: .destructive) {
+                        guard !ImportCoordinator.shared.busy else { return }
                         do { try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
                         ProviderAccess.clearAll(); DataStore.deleteAll(in:context)
                     }

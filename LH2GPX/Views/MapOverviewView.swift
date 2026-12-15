@@ -58,29 +58,32 @@ struct MapOverviewView: View {
         let totals = recent.reduce(into: StatsRollup()) { $0.addDay(date: $1.date, meters: $1.distanceMeters) }
         let label = actual.map { HistoryFilter(interval: $0).caption } ?? (de ? "Keine Daten" : "No data")
         let heatDays = heatEnabled ? recent.map(\.persistentModelID) : nil
-        let heatKey = heatEnabled ? recent.flatMap { day in
+        let heatKey = heatEnabled && !ImportCoordinator.shared.busy ? recent.flatMap { day in
             (day.tracks ?? []).filter { !$0.isGoogleActivity }.map {
                 HeatSourceKey(id:$0.persistentModelID,count:$0.pointCount,start:$0.startDate,end:$0.endDate,
                               meters:$0.distanceMeters.isFinite ? $0.distanceMeters : 0)
             }
         } : nil
         let layer = heatEnabled ? heat : nil
+        let importing = ImportCoordinator.shared.busy
         // Only the map extends under the tab bar. Controls keep the safe layout.
         GeometryReader { _ in
             TerrainMapView(
-                tracks: showTracks ? recent.flatMap(\.displayTracks).filter { showEstimated || !$0.isGoogleActivity } : [],
-                visits: showVisits ? recent.flatMap { $0.visits ?? [] } : [],
+                tracks: showTracks && !importing ? recent.flatMap(\.displayTracks).filter { showEstimated || !$0.isGoogleActivity } : [],
+                visits: showVisits && !importing ? recent.flatMap { $0.visits ?? [] } : [],
                 livePoints: recorder.points,
                 showsUserLocation: recorder.isRecording,
                 bottomPadding: controlsHeight + (recorder.isRecording ? 110 : 40),
                 heatmap: layer,
                 heatRevision: layer == nil ? nil : heatRevision,
+                deferContentUpdates:importing,
                 attributionInset: controlsHeight + (recorder.isRecording ? 98 : 20),
                 onRegionChange: { OfflineAreaStore.shared.visibleRect = $0 }
             )
             .ignoresSafeArea(.container, edges: .vertical)
         }
         .task(id:heatKey) {
+            if ImportCoordinator.shared.busy && heatEnabled { return }
             heat = nil
             heatMessage = nil
             guard let heatDays else { return }
@@ -114,6 +117,7 @@ struct MapOverviewView: View {
                         .frame(width:48,height:48)
                         .mapChrome(in:.circle)
                 }
+                .disabled(importing)
                 .accessibilityLabel(de ? "Zeitraum und Ebenen" : "Period and layers")
             }
             .buttonStyle(.plain)
@@ -150,6 +154,7 @@ struct MapOverviewView: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(MapChrome.ink(colorScheme))
                             .fixedSize(horizontal:false,vertical:true)
+                        if importing { Text(de ? "Kartendaten nach Import aktualisiert" : "Map data refreshes after import").font(.caption2).foregroundStyle(MapChrome.muted(colorScheme)) }
                         Text(String(totals.days.count) + (de ? " Tage · " : " days · ") + (totals.measuredMeters.map { Formatting.distance($0) } ?? "—"))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
@@ -160,6 +165,7 @@ struct MapOverviewView: View {
                     .mapChrome(in:.rect(cornerRadius:20))
                 }
                 .buttonStyle(.plain)
+                .disabled(importing)
                 .accessibilityHint(de ? "Zeitraum und Kartenebenen ändern" : "Change period and map layers")
             }
             .onGeometryChange(for:CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
@@ -267,6 +273,7 @@ struct MapOverviewView: View {
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection,trigger:heatEnabled)
+        .disabled(ImportCoordinator.shared.busy)
         .accessibilityLabel("Heatmap")
         .accessibilityAddTraits(heatEnabled ? .isSelected : [])
     }

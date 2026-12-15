@@ -16,6 +16,7 @@ struct TerrainMapView: UIViewRepresentable {
     /// Alle Wege dünn und halbtransparent: häufige Strecken leuchten kräftiger.
     var heatmap: HeatmapIndex? = nil
     var heatRevision: UUID? = nil
+    var deferContentUpdates = false
     var attributionInset: CGFloat = 0
     /// Meldet den sichtbaren Ausschnitt (z. B. für Offline-Gebiete).
     var onRegionChange: ((MKMapRect) -> Void)?
@@ -50,7 +51,9 @@ struct TerrainMapView: UIViewRepresentable {
         coordinator.updateStyle(on: map, style: MapStyle(rawValue: mapStyle) ?? .terrain)
         coordinator.updateContours(on: map, enabled: showContours && heatmap == nil, isDark: colorScheme == .dark)
         let changed = coordinator.syncHeatmap(on: map, index: heatmap, revision: heatRevision, dark: colorScheme == .dark)
-        coordinator.updateContent(on:map,tracks:tracks,visits:visits,fit:!changed && heatmap == nil && !showsUserLocation)
+        if !deferContentUpdates {
+            coordinator.updateContent(on:map,tracks:tracks,visits:visits,fit:!changed && heatmap == nil && !showsUserLocation)
+        }
         coordinator.showNormalTracks(on:map,visible:heatmap == nil)
         coordinator.updateVisitVisibility(on:map)
         coordinator.updatePhotos(on: map, locations: photoLocations)

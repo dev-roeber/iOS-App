@@ -3,89 +3,199 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Import der Google-Zeitachse (JSON) und von GPX-Dateien.
+/// The global coordinator keeps progress alive when navigating away.
 struct ImportSection: View {
     @Environment(\.modelContext) private var context
-
+    private let importer = ImportCoordinator.shared
     @State private var showingGoogleImporter = false
     @State private var showingGPXImporter = false
-    @State private var isImporting = false
-    @State private var resultMessage: String?
     @State private var showingHelp = false
+    @State private var replace = false
+    @State private var confirmReplacement = false
+    @State private var pendingURLs:[URL] = []
+    @State private var showDetails = false
+    private var de:Bool { Locale.current.language.languageCode == .german }
 
     var body: some View {
         Section {
-            Button {
-                showingGoogleImporter = true
-            } label: {
-                Label("Google-Zeitachse importieren", systemImage: "square.and.arrow.down")
+            Button { showingGoogleImporter = true } label: {
+                Label(de ? "Google-Zeitachse · JSON / ZIP" : "Google Timeline · JSON / ZIP",systemImage:"square.and.arrow.down")
             }
-            .fileImporter(isPresented: $showingGoogleImporter, allowedContentTypes: [.json, .zip]) { result in
-                guard case .success(let url) = result else { return }
-                run { try await $0.importGoogleTimeline(from: url) }
-            }
-
-            Button {
-                showingGPXImporter = true
-            } label: {
-                Label("GPX importieren", systemImage: "doc.badge.plus")
-            }
-            .fileImporter(isPresented: $showingGPXImporter, allowedContentTypes: [.gpx], allowsMultipleSelection: true) { result in
-                guard case .success(let urls) = result, !urls.isEmpty else { return }
-                run { try await $0.importGPX(from: urls) }
-            }
-
-            Button {
-                showingHelp = true
-            } label: {
-                Label("So exportierst du deine Zeitachse", systemImage: "questionmark.circle")
-            }
-
-            if isImporting {
-                HStack {
-                    ProgressView()
-                    Text("Importiere …")
-                        .foregroundStyle(.secondary)
+            .disabled(importer.busy)
+            .fileImporter(isPresented:$showingGoogleImporter,allowedContentTypes:[.json,.zip],allowsMultipleSelection:true) { result in
+                switch result {
+                case .success(let urls):
+                    guard !urls.isEmpty else { return }
+                    if replace { pendingURLs = urls; confirmReplacement = true }
+                    else { importer.start(urls:urls,google:true,replace:false,container:context.container); showDetails = true }
+                case .failure: importer.selectionError()
                 }
             }
-        } header: {
-            Text("Import")
-        } footer: {
-            Text("Ein erneuter Import der Zeitachse ersetzt die Google-Daten der betroffenen Tage. Eigene Aufnahmen bleiben erhalten.")
+            Button { showingGPXImporter = true } label: {
+                Label(de ? "GPX · Tracks und Wegpunkte" : "GPX · tracks and waypoints",systemImage:"doc.badge.plus")
+            }
+            .disabled(importer.busy)
+            .fileImporter(isPresented:$showingGPXImporter,allowedContentTypes:[.gpx],allowsMultipleSelection:true) { result in
+                switch result {
+                case .success(let urls):
+                    importer.start(urls:urls,google:false,replace:false,container:context.container)
+                    showDetails = true
+                case .failure: importer.selectionError()
+                }
+            }
+            Toggle(de ? "Google-Tage ersetzen" : "Replace Google days",isOn:$replace)
+                .disabled(importer.busy)
+            Text(replace
+                 ? (de ? "Ersetzt Google-Daten aller betroffenen Tage erst nach Dateiprüfung. Eigene Aufnahmen und GPX bleiben erhalten." : "Replaces Google data for affected days after validation. Own recordings and GPX are retained.")
+                 : (de ? "Zusammenführen: vorhandene Daten bleiben, exakte Duplikate werden übersprungen." : "Merge: existing data is retained, exact duplicates are skipped."))
+                .font(.caption).foregroundStyle(.secondary)
+            if importer.busy || importer.message != nil {
+                Button { showDetails = true } label: {
+                    HStack {
+                        if importer.busy { ProgressView() }
+                        else { Image(systemName:importer.snapshot.phase == .done ? "checkmark.circle.fill" : "info.circle") }
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(importer.busy ? (de ? "Import-Fortschritt" : "Import progress") : (de ? "Letzter Import" : "Last import"))
+                                .font(.headline)
+                            if let fraction = importer.snapshot.fraction { ProgressView(value:fraction) }
+                            Text(importer.snapshot.summary.days.formatted() + " / " + importer.snapshot.preparedDays.formatted() + (de ? " Tage gespeichert" : " days saved"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName:"chevron.right").font(.caption)
+                    }
+                }
+            }
+            Button { showingHelp = true } label: {
+                Label(de ? "Import-Hilfe" : "Import help",systemImage:"questionmark.circle")
+            }
+        } header: { Text("Import") }
+        footer: { Text(de ? "Bis zu 128 Dateien. Prüfung vor dem Schreiben, danach tageweise gespeichert. Die App bleibt benutzbar; iOS kann Hintergrundarbeit begrenzen." : "Up to 128 files. Validation before writing, then day-by-day saves. The app remains usable; iOS may limit background work.") }
+        .confirmationDialog(de ? "Google-Daten ersetzen?" : "Replace Google data?",isPresented:$confirmReplacement,titleVisibility:.visible) {
+            Button(de ? "Ersetzen und importieren" : "Replace and import",role:.destructive) {
+                importer.start(urls:pendingURLs,google:true,replace:true,container:context.container)
+                pendingURLs = []
+                showDetails = true
+            }
+            Button(de ? "Abbrechen" : "Cancel",role:.cancel) { pendingURLs = [] }
+        } message: { Text(de ? "Alte Google-Daten der betroffenen Tage werden gelöscht, auch wenn sie in den gewählten Dateien fehlen. Bei einem Abbruch bleiben bereits gespeicherte Tage erhalten." : "Old Google data on affected days is deleted even if absent from the selected files. Already saved days remain if cancelled.") }
+        .sheet(isPresented:$showDetails) {
+            ImportDashboard()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
-        .disabled(isImporting)
-        .alert("Import", isPresented: Binding(
-            get: { resultMessage != nil },
-            set: { if !$0 { resultMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(resultMessage ?? "")
-        }
-        .sheet(isPresented: $showingHelp) {
-            ExportHelpView()
-                .presentationDetents([.medium, .large])
+        .sheet(isPresented:$showingHelp) {
+            ExportHelpView().presentationDetents([.medium,.large])
         }
     }
+}
 
-    private func run(_ work: @escaping @Sendable (ImportService) async throws -> ImportSummary) {
-        let container = context.container
-        isImporting = true
-        Task {
-            do {
-                // Eigener Task, damit der Import nicht auf dem Main Thread läuft.
-                let summary = try await Task.detached(priority: .userInitiated) {
-                    try await work(ImportService(modelContainer: container))
-                }.value
-                resultMessage = String(localized: "\(summary.days) Tage, \(summary.tracks) Wege und \(summary.visits) Orte importiert.")
-                await SpotlightService.reindexRecent()
-            } catch is TimelineArchive.Failure {
-                resultMessage = String(localized: "ZIP ungültig, mehrdeutig oder zu groß. Wähle eine einzelne Timeline-JSON-Datei.")
-            } catch {
-                resultMessage = String(localized: "Die Datei konnte nicht gelesen werden. Ist es ein Export der Google-Zeitachse oder eine GPX-Datei?")
-            }
-            isImporting = false
+struct ImportDashboard: View {
+    private let importer = ImportCoordinator.shared
+    @Environment(\.dismiss) private var dismiss
+    private var de:Bool { Locale.current.language.languageCode == .german }
+    private var progress:ImportSnapshot { importer.snapshot }
+    private var phase:String {
+        switch progress.phase {
+        case .preparing: de ? "Vorbereitung" : "Preparing"
+        case .extracting: de ? "ZIP entpacken und prüfen" : "Extracting and verifying ZIP"
+        case .scanning: de ? "Datei lesen und validieren" : "Reading and validating file"
+        case .saving: de ? "Tage speichern" : "Saving days"
+        case .indexing: de ? "Suchindex" : "Search index"
+        case .done: de ? "Abgeschlossen" : "Complete"
+        case .failed: de ? "Fehlgeschlagen" : "Failed"
+        case .cancelled: de ? "Abgebrochen" : "Cancelled"
         }
+    }
+    private func bytes(_ n:Int64) -> String { ByteCountFormatter.string(fromByteCount:n,countStyle:.file) }
+    private var elapsed:String {
+        let n = Int(max(0,progress.elapsed))
+        return String(format:"%02d:%02d:%02d",n/3600,(n%3600)/60,n%60)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    VStack(alignment:.leading,spacing:10) {
+                        Label(phase,systemImage:progress.phase == .done ? "checkmark.circle.fill" : "arrow.down.circle")
+                            .font(.headline)
+                        if let fraction = progress.fraction {
+                            Text(fraction.formatted(.percent.precision(.fractionLength(0))))
+                                .font(.system(.largeTitle,design:.rounded).weight(.bold)).monospacedDigit()
+                            ProgressView(value:fraction).tint(Theme.accent)
+                            Text(de ? "Fortschritt der aktuellen Phase" : "Progress of current phase").font(.caption).foregroundStyle(.secondary)
+                        } else if importer.busy {
+                            ProgressView()
+                            Text(de ? "Laufende Verarbeitung · genaue Gesamtgröße noch unbekannt" : "Processing · exact total not yet known").font(.caption)
+                        }
+                        LabeledContent(de ? "Datei" : "File",value:"\(progress.file) / \(progress.files)")
+                        if !progress.filename.isEmpty { Text(progress.filename).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
+                        if progress.totalBytes>0 {
+                            LabeledContent(de ? "Verarbeitet" : "Processed",value:bytes(progress.bytes)+" / "+bytes(progress.totalBytes))
+                            if progress.rate>0 && progress.rate.isFinite {
+                                LabeledContent(de ? "Leserate" : "Read rate",value:bytes(Int64(min(progress.rate,Double(Int64.max/2))))+"/s")
+                            }
+                        }
+                        if progress.phase == .saving,progress.savedDaysPerSecond>0 {
+                            LabeledContent(de ? "Speicherrate" : "Save rate",value:progress.savedDaysPerSecond.formatted(.number.precision(.fractionLength(1)))+(de ? " Tage/s" : " days/s"))
+                            if let eta = progress.estimatedSaveSeconds,eta.isFinite,eta<604800 {
+                                LabeledContent(de ? "Restzeit · Schätzung" : "Remaining · estimate",value:"~ "+String(Int(eta.rounded(.up)))+" s")
+                            }
+                        }
+                        LabeledContent(de ? "Gemessene Laufzeit" : "Measured elapsed time",value:elapsed)
+                        if importer.busy {
+                            Label(importer.backgroundSupported ? (de ? "iOS-Hintergrundauftrag angefragt" : "iOS background task requested") : (de ? "Hintergrundlauf nicht zugesichert" : "Background execution not guaranteed"),systemImage:"iphone")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.cardStyle()
+                    Text(de ? "Vorbereitet" : "Prepared").font(.headline)
+                    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
+                        metric(de ? "Datentage" : "Days",progress.preparedDays,"calendar")
+                        metric(de ? "Wege" : "Tracks",progress.preparedTracks,"point.topleft.down.to.point.bottomright.curvepath")
+                        metric(de ? "Trackpunkte*" : "Track points*",progress.preparedPoints,"location")
+                        metric(de ? "Orte / Wegpunkte" : "Places / waypoints",progress.preparedVisits,"mappin")
+                        metric(de ? "Gelesene Einträge" : "Read entries",progress.entries,"doc.text")
+                        metric(de ? "Leere JSON-Einträge" : "Empty JSON entries",progress.skipped,"exclamationmark.triangle")
+                    }
+                    Text((de ? "Erzeugte Ablagedaten: " : "Staged data written: ")+bytes(progress.stagedBytes))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(de ? "Lokal gespeichert" : "Saved locally").font(.headline)
+                    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
+                        metric(de ? "Tage" : "Days",progress.summary.days,"calendar.badge.checkmark")
+                        metric(de ? "Neue Wege" : "New tracks",progress.summary.tracks,"checkmark.circle")
+                        metric(de ? "Neue Orte" : "New places",progress.summary.visits,"mappin.circle")
+                        metric(de ? "Trackpunkte*" : "Track points*",progress.summary.points,"location.circle")
+                        metric(de ? "Duplikate" : "Duplicates",progress.summary.duplicates,"square.on.square")
+                        metric(de ? "Ersetzte Objekte" : "Replaced objects",progress.summary.replaced,"arrow.triangle.2.circlepath")
+                    }
+                    Text(de ? "* Punkte innerhalb von Tracks, einschließlich Start–Ziel-Punkten und gemeinsamen Segmentenden. iCloud-Sync ist nicht Bestandteil des lokalen Fortschritts." : "* Track points, including endpoints and shared segment boundaries. Local progress does not measure iCloud sync.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let message = importer.message { Text(message).font(.subheadline).cardStyle() }
+                    if importer.busy && progress.phase != .indexing {
+                        Button(role:.destructive) { importer.cancel() } label: {
+                            Label(importer.cancelling ? (de ? "Abbruch läuft …" : "Cancelling …") : (de ? "Import abbrechen" : "Cancel import"),systemImage:"xmark.circle")
+                                .frame(maxWidth:.infinity)
+                        }
+                        .buttonStyle(.bordered).disabled(importer.cancelling)
+                    }
+                }.padding(16)
+            }
+            .background(Theme.background)
+            .navigationTitle(de ? "Import-Cockpit" : "Import dashboard")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.confirmationAction) { Button(de ? "Schließen" : "Close") { dismiss() } } }
+        }
+    }
+    private func metric(_ label:String,_ count:Int,_ symbol:String) -> some View {
+        VStack(alignment:.leading,spacing:5) {
+            Label(label,systemImage:symbol).font(.caption).foregroundStyle(Theme.ink2)
+            Text(count.formatted()).font(.title2.weight(.semibold)).monospacedDigit()
+        }
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .padding(12)
+        .background(Theme.surface,in:.rect(cornerRadius:12))
+        .accessibilityElement(children:.combine)
     }
 }
 
@@ -94,20 +204,18 @@ private struct ExportHelpView: View {
         NavigationStack {
             List {
                 Section("iPhone") {
-                    Text("1. Öffne Google Maps und tippe auf dein Profilbild.")
-                    Text("2. Wähle „Deine Zeitachse“, dann oben rechts „⋯“.")
-                    Text("3. Tippe auf „Standort- und Datenschutzeinstellungen“ → „Zeitachsendaten exportieren“.")
-                    Text("4. Speichere die Datei in „Dateien“ und importiere sie hier.")
+                    Text("Google Maps → Profilbild → Deine Zeitachse → Standort- und Datenschutzeinstellungen → Zeitachsendaten exportieren. In Dateien speichern.")
                 }
                 Section("Android") {
-                    Text("Einstellungen → Standort → Standortdienste → Zeitachse → „Zeitachsendaten exportieren“. Die Datei heißt meist „Timeline.json“.")
+                    Text("Einstellungen → Standort → Standortdienste → Zeitachse → Zeitachsendaten exportieren.")
                 }
-                Section("Älterer Google-Takeout-Export") {
-                    Text("Öffne das ZIP direkt oder wähle die entpackte JSON-Datei.")
+                Section("Google Takeout") {
+                    Text("Timeline.json, Records.json oder monatliche Semantic Location History-JSONs. ZIP mit genau einer erkennbaren Timeline-Datei; mehrdeutige Archive bitte entpacken und JSONs gemeinsam wählen.")
                 }
-            }
-            .navigationTitle("Zeitachse exportieren")
-            .navigationBarTitleDisplayMode(.inline)
+                Section("GPX") {
+                    Text("GPX 1.0/1.1: Tracks, Segmente, Routen und Wegpunkte. Dateien werden nacheinander geprüft.")
+                }
+            }.navigationTitle("Import-Hilfe").navigationBarTitleDisplayMode(.inline)
         }
     }
 }

@@ -6,6 +6,10 @@
 	<!-- Nur Schlüssel, die sich nicht über INFOPLIST_KEY_* Build-Settings setzen lassen. -->
     <key>NSFaceIDUsageDescription</key>
     <string>Entsperre LH2GPX und schütze deinen Standortverlauf.</string>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>$(PRODUCT_BUNDLE_IDENTIFIER).import.*</string>
+    </array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

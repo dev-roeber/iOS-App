@@ -151,3 +151,106 @@ struct GPXParserTests {
         }
     }
 }
+
+@Test func stagedImportRoundTripAndCleanup() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at:base,withIntermediateDirectories:false)
+    defer { try? FileManager.default.removeItem(at:base) }
+    let stage = try ImportStaging(base:base)
+    let date = Date(timeIntervalSince1970:1_700_000_000)
+    let day = Calendar.current.startOfDay(for:date)
+    let points = [TrackPoint(latitude:53,longitude:8,timestamp:date),TrackPoint(latitude:53.001,longitude:8,timestamp:date.addingTimeInterval(30))]
+    for n in 0..<1200 {
+        let d = day.addingTimeInterval(Double(n%2)*86400)
+        try stage.append(StagedImportRecord(kind:.googleTrack,date:d,name:"synthetic",points:points))
+    }
+    let batches = try stage.finish()
+    #expect(batches.count==2)
+    #expect(batches.allSatisfy{$0.records==600})
+    var records = 0
+    for batch in batches {
+        try ImportStaging.read(batch) { record in
+            #expect(record.kind == .googleTrack)
+            let blob = try #require(record.blob)
+            #expect(try PointCodec.decode(blob) == points)
+            records += 1
+        }
+        try ImportStaging.discard(batch)
+    }
+    #expect(records==1200)
+    #expect(stage.totalBytes>0)
+    let folder = stage.folder
+    stage.cleanup()
+    #expect(!FileManager.default.fileExists(atPath:folder.path))
+}
+
+@Test func timelineProgressAndMalformedEnd() throws {
+    let json = #"{"semanticSegments":[{"startTime":"2024-05-01T08:00:00Z","visit":{"topCandidate":{"placeLocation":"geo:53,8"}}},{"startTime":"invalid"}]}"#
+    var events:[GoogleTimelineParser.ScanProgress] = []
+    var records = 0
+    _ = try GoogleTimelineParser.parse(Data(json.utf8),progress:{events.append($0)}) { _ in records += 1 }
+    #expect(records==1)
+    #expect(events.last?.entries==2)
+    #expect(events.last?.skipped==1)
+    #expect(events.last?.totalBytes==json.utf8.count)
+    #expect(events[0].bytesRead<events[1].bytesRead)
+    for invalid in [json+"garbage","[] trailing","[{} , ]",#"{"locations":[],"semanticSegments":[]}"#] {
+        do {
+            _ = try GoogleTimelineParser.parse(Data(invalid.utf8)) { _ in }
+            Issue.record("Invalid or ambiguous input accepted")
+        } catch { }
+    }
+}
+
+@Test func streamingGPXSegmentsWaypointsAndLargeTrack() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".gpx")
+    defer { try? FileManager.default.removeItem(at:file) }
+    let xml = """
+    <gpx version="1.1"><wpt lat="53" lon="8"><name>Test</name></wpt><trk><name>Test track</name>
+    <trkseg><trkpt lat="53" lon="8"/><trkpt lat="53.01" lon="8"/></trkseg>
+    <trkseg><trkpt lat="54" lon="9"/><trkpt lat="54.01" lon="9"/></trkseg></trk></gpx>
+    """
+    try Data(xml.utf8).write(to:file)
+    var tracks:[GPXTrack] = []
+    var waypoints:[GPXWaypoint] = []
+    try GPXParser.stream(fileAt:file) { record in
+        switch record { case .track(let t):tracks.append(t); case .waypoint(let w):waypoints.append(w) }
+    }
+    #expect(tracks.map(\.name)==["Test track","Test track"])
+    #expect(tracks.map{$0.points.count}==[2,2])
+    #expect(waypoints.first?.name=="Test")
+    let body = (0..<40_005).map { "<trkpt lat=\"53\" lon=\"\(8+Double($0)*0.000001)\"/>" }.joined()
+    try Data(("<gpx><trk><trkseg>"+body+"</trkseg></trk></gpx>").utf8).write(to:file)
+    tracks = []
+    try GPXParser.stream(fileAt:file) { if case .track(let t) = $0 { tracks.append(t) } }
+    #expect(tracks.map{$0.points.count}==[20_000,20_000,7])
+    #expect(tracks[0].points.last==tracks[1].points.first)
+    #expect(tracks[1].points.last==tracks[2].points.first)
+    try Data("<gpx><trk><trkseg><trkpt lat=\"53\" lon=\"8\"/></trkseg>".utf8).write(to:file)
+    #expect(throws:GPXParser.ParseError.self) { try GPXParser.stream(fileAt:file) { _ in } }
+}
+
+@Test func largeRawTimelineBoundedChunks() throws {
+    let date = "2024-05-01T08:00:00Z"
+    let record = "{\"latitudeE7\":530000000,\"longitudeE7\":80000000,\"timestamp\":\"\(date)\"}"
+    let count = 40_005
+    let json = "{\"locations\":["+Array(repeating:record,count:count).joined(separator:",")+"]}"
+    var paths:[Int] = []
+    _ = try GoogleTimelineParser.parse(Data(json.utf8)) { if case .path(let p) = $0 { paths.append(p.points.count) } }
+    #expect(paths==[20_000,20_000,7])
+}
+
+@Test func legacySemanticTimeline() throws {
+    let json = """
+    {"timelineObjects":[
+    {"placeVisit":{"location":{"latitudeE7":530000000,"longitudeE7":80000000,"placeId":"test"},"duration":{"startTimestamp":"2024-05-01T08:00:00Z"}}},
+    {"activitySegment":{"startLocation":{"latitudeE7":530000000,"longitudeE7":80000000},"endLocation":{"latitudeE7":531000000,"longitudeE7":80100000},"duration":{"startTimestampMs":"1714550400000","endTimestampMs":"1714554000000"},"activityType":"IN_PASSENGER_VEHICLE","distance":1234}}
+    ]}
+    """
+    var records:[TimelineRecord] = []
+    let format = try GoogleTimelineParser.parse(Data(json.utf8)) { records.append($0) }
+    #expect(format == .timelineObjects)
+    #expect(records.count==2)
+    guard case .activity(let activity) = records[1] else { Issue.record("Missing activity"); return }
+    #expect(activity.distanceMeters==1234)
+}

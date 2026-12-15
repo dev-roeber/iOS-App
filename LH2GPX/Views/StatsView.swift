@@ -48,7 +48,10 @@ struct StatsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background.ignoresSafeArea())
             .overlay {
-                if snapshot == nil && !failed { DeferredMapStatsProgress() }
+                if snapshot == nil && !failed {
+                    if ImportCoordinator.shared.busy { Text("Statistik wird nach dem Import aktualisiert.").padding() }
+                    else { DeferredMapStatsProgress() }
+                }
             }
             .navigationTitle("Statistik")
             .task(id: revision) { await reload() }
@@ -57,7 +60,12 @@ struct StatsView: View {
                 revision += 1
             }
             .onChange(of: phase) { if phase == .active { revision += 1 } }
-            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in revision += 1 }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
+                if !ImportCoordinator.shared.busy { revision += 1 }
+            }
+            .onChange(of:ImportCoordinator.shared.busy) { _, busy in
+                if !busy { revision += 1 }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)) { _ in revision += 1 }
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 StatsDayDestination(id: id)
@@ -86,6 +94,7 @@ struct StatsView: View {
     }
 
     private func reload() async {
+        guard !ImportCoordinator.shared.busy else { return }
         failed = false
         do {
             // Coalesce bursts of saves during imports and CloudKit sync.

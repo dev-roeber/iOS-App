@@ -72,3 +72,116 @@ public enum GPXParser {
         }
     }
 }
+
+extension GPXParser {
+    public enum StreamRecord: Sendable {
+        case track(GPXTrack)
+        case waypoint(GPXWaypoint)
+    }
+
+    /// Streams segments rather than concatenating separate trkseg elements.
+    /// Long segments are split with one shared endpoint to preserve distance.
+    public static func stream(fileAt url:URL,onRecord:@escaping (StreamRecord)throws->Void) throws {
+        guard let input = InputStream(url:url) else { throw ParseError.invalidXML("file") }
+        let delegate = StreamDelegate(emit:onRecord)
+        let parser = XMLParser(stream:input)
+        parser.shouldResolveExternalEntities = false
+        parser.delegate = delegate
+        let valid = parser.parse()
+        if let error = delegate.failure { throw error }
+        try Task.checkCancellation()
+        guard valid,delegate.root else { throw ParseError.invalidXML("invalid GPX") }
+        guard delegate.count>0 else { throw ParseError.noTracks }
+    }
+
+    private final class StreamDelegate:NSObject,XMLParserDelegate {
+        let emit:(StreamRecord)throws->Void
+        var failure:Error?
+        var root = false
+        var count = 0
+        private var stack:[String] = []
+        private var trackName = ""
+        private var waypointName:String?
+        private var points:[TrackPoint] = []
+        private var point:TrackPoint?
+        private var text = ""
+        private var chunked = false
+        init(emit:@escaping (StreamRecord)throws->Void) { self.emit = emit }
+
+        func parser(_ parser:XMLParser,didStartElement name:String,namespaceURI:String?,qualifiedName:String?,attributes:[String:String] = [:]) {
+            do {
+                try Task.checkCancellation()
+                let n = name.split(separator:":").last.map(String.init) ?? name
+                if stack.isEmpty {
+                    guard n == "gpx" else { throw ParseError.invalidXML("root") }
+                    root = true
+                }
+                stack.append(n)
+                guard stack.count <= 128 else { throw ParseError.invalidXML("depth") }
+                text = ""
+                if n == "trk" || n == "rte" { trackName = "" }
+                if n == "trkseg" || n == "rte" { points = []; chunked = false }
+                if ["trkpt","rtept","wpt"].contains(n) {
+                    point = nil
+                    if n == "wpt" { waypointName = nil }
+                    if let lat = attributes["lat"].flatMap(Double.init),let lon = attributes["lon"].flatMap(Double.init) {
+                        let p = TrackPoint(latitude:lat,longitude:lon)
+                        if p.isValid { point = p }
+                    }
+                }
+            } catch { failure = error; parser.abortParsing() }
+        }
+        func parser(_ parser:XMLParser,foundCharacters string:String) {
+            guard ["name","ele","time"].contains(stack.last ?? "") else { return }
+            if text.utf8.count + string.utf8.count > 16_384 {
+                failure = ParseError.invalidXML("text limit"); parser.abortParsing(); return
+            }
+            text += string
+        }
+        private func send(_ record:StreamRecord) throws {
+            try Task.checkCancellation()
+            try emit(record); count += 1
+        }
+        private func flush(keepEnd:Bool = false) throws {
+            if !points.isEmpty && (!chunked || points.count>1) {
+                try send(.track(GPXTrack(name:trackName,points:points)))
+            }
+            points = keepEnd ? Array(points.suffix(1)) : []
+            chunked = keepEnd
+        }
+        func parser(_ parser:XMLParser,didEndElement name:String,namespaceURI:String?,qualifiedName:String?) {
+            do {
+                let n = stack.popLast() ?? ""
+                let parent = stack.last ?? ""
+                let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
+                switch n {
+                case "name":
+                    if parent == "trk" || parent == "rte" { trackName = value }
+                    if parent == "wpt" { waypointName = value }
+                case "ele":
+                    if ["trkpt","rtept","wpt"].contains(parent),let v = Double(value),v.isFinite { point?.elevation = v }
+                case "time":
+                    if ["trkpt","rtept","wpt"].contains(parent) { point?.timestamp = DateParsing.iso8601(value) }
+                case "trkpt","rtept":
+                    if let point {
+                        points.append(point)
+                        if points.count >= 20_000 { try flush(keepEnd:true) }
+                    } else { try flush() }
+                    point = nil
+                case "wpt":
+                    if let point { try send(.waypoint(GPXWaypoint(name:waypointName,point:point))) }
+                    point = nil
+                case "trkseg","rte": try flush()
+                default: break
+                }
+                text = ""
+            } catch { failure = error; parser.abortParsing() }
+        }
+        func parser(_ parser:XMLParser,foundInternalEntityDeclarationWithName name:String,value:String?) {
+            failure = ParseError.invalidXML("entity declaration"); parser.abortParsing()
+        }
+        func parser(_ parser:XMLParser,foundExternalEntityDeclarationWithName name:String,publicID:String?,systemID:String?) {
+            failure = ParseError.invalidXML("entity declaration"); parser.abortParsing()
+        }
+    }
+}

@@ -72,3 +72,5 @@ Regionale Streckenabfragen: Länder/Bundesländer, Zeit und klassifiziertes Verk
 Karte: mehrstufige zoomabhängige GPS-Geometrie, dünne adaptive Linien, separate gestrichelte Aktivitätsverbindungen, Heatmap mit lokaler logarithmischer Routendichte und Zoomradius. Keine Veränderung der Originaldaten.
 
 Karten-Finish: neutrale kontrastreiche Bedienelemente, kompakte Dichteskala, kontrastierte Trackkontur, kompakte interaktive Besuchscluster und optional ausblendbare Start–Ziel-Verbindungen.
+
+Import: mehrere JSON/ZIP- oder GPX-Dateien, geschützte zweiphasige Importablage, lokales Fortschrittscockpit, exakte Duplikaterkennung pro Tag, expliziter Google-Ersetzen-Modus und optional systemverwalteter iOS-26-Hintergrundauftrag. Geräte-/Lastabnahme offen; siehe Importarchitektur.

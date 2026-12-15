@@ -33,6 +33,18 @@ final class Track {
         setPoints(points)
     }
 
+    /// Reuse the prevalidated binary payload; do not decode/re-encode during commit.
+    init(staged record:StagedImportRecord) {
+        name = record.name ?? ""
+        sourceRaw = (record.kind == .googleTrack ? Source.googleTimeline : Source.gpxImport).rawValue
+        activityType = record.activity
+        startDate = record.start
+        endDate = record.end
+        distanceMeters = record.meters
+        pointCount = record.pointCount
+        pointData = record.blob
+    }
+
     var source: Source {
         Source(rawValue: sourceRaw) ?? .recording
     }

@@ -5,7 +5,7 @@ import CZip
 public enum TimelineArchive {
     public enum Failure: Error { case invalid, ambiguous, tooLarge }
 
-    public static func withJSON<T>(at url: URL, _ consume: (URL) throws -> T) throws -> T {
+    public static func withJSON<T>(at url: URL, temporaryDirectory:URL = FileManager.default.temporaryDirectory, progress: ((Int,Int)->Void)? = nil, _ consume: (URL) throws -> T) throws -> T {
         guard url.pathExtension.lowercased() == "zip" else { return try consume(url) }
         let input = try FileHandle(forReadingFrom: url)
         defer { try? input.close() }
@@ -42,16 +42,18 @@ public enum TimelineArchive {
         guard cursor == start + end, (known.isEmpty ? candidates : known).count == 1,
               let h = (known.first ?? candidates.first)?.1 else { throw Failure.ambiguous }
         let size = h.num(24,4), packed = h.num(20,4), method = h.num(10)
-        guard max(size,packed) <= 256 * 1024 * 1024 else { throw Failure.tooLarge }
+        guard max(size,packed) <= 2 * 1024 * 1024 * 1024 else { throw Failure.tooLarge }
         let local = h.num(42,4)
         let header = try read(local,30)
         let offset = local + 30 + header.num(26) + header.num(28)
         guard offset + packed <= directory, h.num(8) & 1 == 0, [0,8].contains(method),
               header.num(0,4) == 0x04034b50, header.num(8) == method,
               header.num(6) == h.num(8), size > 0 else { throw Failure.invalid }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        let free = try? temporaryDirectory.resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity
+        if let free, free < size + 64*1024*1024 { throw Failure.tooLarge }
+        let file = temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         #if os(iOS)
-        try Data().write(to: file, options: [.withoutOverwriting, .completeFileProtection])
+        try Data().write(to: file, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
         #else
         try Data().write(to: file, options: .withoutOverwriting)
         #endif
@@ -64,6 +66,7 @@ public enum TimelineArchive {
             guard total <= size else { throw Failure.invalid }
             checksum = bytes.withUnsafeBytes { crc32(checksum, $0.bindMemory(to: Bytef.self).baseAddress, uInt(bytes.count)) }
             try output.write(contentsOf: bytes)
+            progress?(total,size)
         }
         var stream = z_stream()
         guard inflateInit2_(&stream, -15, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { throw Failure.invalid }

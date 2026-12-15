@@ -46,8 +46,7 @@ struct OnboardingView: View {
                 ImportSection()
             }
             .scrollContentBackground(.hidden)
-            .scrollDisabled(true)
-            .frame(height: 260)
+            .frame(height: 390)
         }
     }
 
