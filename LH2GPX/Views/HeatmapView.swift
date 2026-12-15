@@ -18,8 +18,11 @@ struct HeatmapView: View {
                 TerrainMapView(tracks: [], visits: [], bottomPadding: 60, heatmap: data)
                     .ignoresSafeArea(edges: .bottom)
                     .overlay(alignment: .bottom) {
-                        Text("\(data.count) Wege · \(Formatting.distance(data.meters))")
-                            .font(.subheadline.weight(.medium))
+                        VStack(alignment:.leading,spacing:4) {
+                            Text("\(data.count) Wege · \(Formatting.distance(data.meters))")
+                                .font(.subheadline.weight(.medium))
+                            HeatmapLegend()
+                        }
                             .monospacedDigit()
                             .padding(.horizontal, Theme.Spacing.l)
                             .padding(.vertical, Theme.Spacing.s)
@@ -73,5 +76,26 @@ struct HeatmapView: View {
             }
         }
         return index
+    }
+}
+
+/// Fixed density scale; cell size and screen-space halo depend on zoom.
+struct HeatmapLegend: View {
+    @Environment(\.colorScheme) private var colorScheme
+    private var de:Bool { Locale.current.language.languageCode == .german }
+    var body: some View {
+        VStack(alignment:.leading,spacing:3) {
+            RoundedRectangle(cornerRadius:3)
+                .fill(LinearGradient(colors:colorScheme == .dark ?
+                    [Color(red:1,green:190/255,blue:75/255),Color(red:1,green:104/255,blue:30/255),Color(red:1,green:66/255,blue:133/255)] :
+                    [Color(red:208/255,green:133/255,blue:16/255),Color(red:222/255,green:66/255,blue:17/255),Color(red:163/255,green:19/255,blue:88/255)],
+                    startPoint:.leading,endPoint:.trailing))
+                .frame(width:112,height:5)
+            Text(de ? "1 – ≥64 Wege je Rasterzelle" : "1 – ≥64 tracks per cell")
+                .font(.caption2)
+            Text(de ? "Dichte je Zoomstufe" : "Density per zoom level")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children:.combine)
     }
 }

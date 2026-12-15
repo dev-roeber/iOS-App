@@ -17,6 +17,14 @@ struct MapOverviewView: View {
     @State private var heat: HeatmapIndex?
     @State private var heatRevision: UUID?
     @State private var heatMessage: String?
+    @State private var controlsHeight: CGFloat = 155
+    private struct HeatSourceKey: Equatable {
+        let id:PersistentIdentifier
+        let count:Int
+        let start:Date?
+        let end:Date?
+        let meters:Double
+    }
     @State private var options = false
     @State private var period = 0
     @State private var anchor = Date.now
@@ -48,22 +56,29 @@ struct MapOverviewView: View {
         let totals = recent.reduce(into: StatsRollup()) { $0.addDay(date: $1.date, meters: $1.distanceMeters) }
         let label = actual.map { HistoryFilter(interval: $0).caption } ?? (de ? "Keine Daten" : "No data")
         let heatDays = heatEnabled ? recent.map(\.persistentModelID) : nil
+        let heatKey = heatEnabled ? recent.flatMap { day in
+            (day.tracks ?? []).filter { !$0.isGoogleActivity }.map {
+                HeatSourceKey(id:$0.persistentModelID,count:$0.pointCount,start:$0.startDate,end:$0.endDate,
+                              meters:$0.distanceMeters.isFinite ? $0.distanceMeters : 0)
+            }
+        } : nil
         let layer = heatEnabled ? heat : nil
         // Only the map extends under the tab bar. Controls keep the safe layout.
         GeometryReader { geometry in
             TerrainMapView(
-                tracks: showTracks && layer == nil ? recent.flatMap(\.displayTracks) : [],
+                tracks: showTracks ? recent.flatMap(\.displayTracks) : [],
                 visits: showVisits ? recent.flatMap { $0.visits ?? [] } : [],
                 livePoints: recorder.points,
                 showsUserLocation: recorder.isRecording,
+                bottomPadding: controlsHeight + (recorder.isRecording ? 110 : 40),
                 heatmap: layer,
                 heatRevision: layer == nil ? nil : heatRevision,
-                attributionInset: geometry.safeAreaInsets.bottom,
+                attributionInset: geometry.safeAreaInsets.bottom + controlsHeight + (recorder.isRecording ? 108 : 30),
                 onRegionChange: { OfflineAreaStore.shared.visibleRect = $0 }
             )
             .ignoresSafeArea(.container, edges: .vertical)
         }
-        .task(id:heatDays) {
+        .task(id:heatKey) {
             heat = nil
             heatMessage = nil
             guard let heatDays else { return }
@@ -112,6 +127,9 @@ struct MapOverviewView: View {
                         if heatEnabled {
                             Label(heatMessage ?? (heat == nil ? (de ? "Heatmap lädt …" : "Loading heatmap …") : "Heatmap"),systemImage:"flame.fill").font(.caption.bold())
                         }
+                        if heatEnabled, let heat, heat.count > 0 {
+                            HeatmapLegend()
+                        }
                         Label(label, systemImage: "calendar").font(.caption.bold())
                         Text(String(totals.days.count) + (de ? " Tage · " : " days · ") + (totals.measuredMeters.map { Formatting.distance($0) } ?? "—"))
                             .font(.caption).monospacedDigit()
@@ -121,6 +139,7 @@ struct MapOverviewView: View {
                 .buttonStyle(.glass)
                 .buttonBorderShape(.roundedRectangle(radius: 18))
             }
+            .onGeometryChange(for:CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
             .padding(.leading, 14)
             .padding(.trailing, 96)
             .padding(.bottom, recorder.isRecording ? 98 : 20)

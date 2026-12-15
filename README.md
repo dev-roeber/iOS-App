@@ -68,3 +68,5 @@ Apple Intelligence: freier lokaler Streaming-Chat und separat gekennzeichnete lo
 Qualität: CI mit Core-, Simulator- und statischen Konfigurationsprüfungen. Live- und Geräteabnahme je Anbieter bleibt ausdrücklich getrennt.
 
 Regionale Streckenabfragen: Länder/Bundesländer, Zeit und klassifiziertes Verkehrsmittel kombinierbar; GPS-Teilwege und Google-Aktivitätswerte getrennt, Kartenbelege und optionale Ortsnamen nach Bestätigung. Siehe KI-Architektur für Grenzen der Berechnung.
+
+Karte: mehrstufige zoomabhängige GPS-Geometrie, dünne adaptive Linien, separate gestrichelte Aktivitätsverbindungen, Heatmap mit lokaler logarithmischer Routendichte und Zoomradius. Keine Veränderung der Originaldaten.

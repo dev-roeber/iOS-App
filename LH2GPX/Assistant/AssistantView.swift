@@ -219,7 +219,8 @@ struct AssistantView: View {
 
     private func send() {
         guard !model.isResponding, model.pending == nil else { return }
-        let text = input
+        let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
         input = ""
         model.start(text, typed:true,freeText:freeText && ProviderAccess.enabled,includeHistory:includeHistory)
     }

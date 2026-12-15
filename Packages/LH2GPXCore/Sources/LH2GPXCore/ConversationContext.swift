@@ -47,6 +47,7 @@ public enum ConversationContext: Sendable {
 /// A local tool selection is a typed value, not generated executable code.
 public enum AssistantQueryPlan: Sendable {
     case filter(HistoryFilter)
+    case longest(HistoryFilter?)
     case regional(RegionalDistanceQuery)
     case destination(DestinationContext)
     case travel(TravelPlan)
@@ -67,6 +68,11 @@ public enum AssistantQueryPlan: Sendable {
            let value = RegionalDistanceQuery.parse(question,previous:prior,now:now,calendar:calendar),
            RegionalDistanceQuery.isDistanceReference(question) {
             return .regional(value)
+        }
+        if MapQuestion.parse(question) == .longestTrack {
+            if let prior { return .regional(RegionalDistanceQuery(scope:prior,output:.longest)) }
+            if context.travel != nil { return .clarify }
+            return .longest(context.filter)
         }
         if let value = DestinationContext.parse(question, previous:context.destination, now:now, calendar:calendar) {
             return .destination(value)

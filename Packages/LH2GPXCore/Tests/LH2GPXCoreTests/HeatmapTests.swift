@@ -8,9 +8,11 @@ import LH2GPXCore
     var index = HeatmapIndex()
     try index.add([a, a, a, b], distance: 45)
     let single = index.tile(x: 0, y: 0, zoom: 0)
-    #expect(single.max() == 85)
+    #expect(single.max() == 125)
+    #expect(index.raster(x:0,y:0,zoom:0).intensity.max() == 1)
     try index.add([b, a], distance: 40)
-    #expect(index.tile(x: 0, y: 0, zoom: 0).max() == 118)
+    #expect(index.tile(x: 0, y: 0, zoom: 0).max() == 146)
+    #expect(index.raster(x:0,y:0,zoom:0).intensity.max() == MapRenderProfile.heatStrength(count:2))
     #expect(index.count == 2 && index.meters == 85)
     #expect(index.tile(x: 0, y: 0, zoom: 2).allSatisfy { $0 == 0 })
     for x in [1,2] {
@@ -25,7 +27,7 @@ import LH2GPXCore
     try index.add([TrackPoint(latitude: 20, longitude: 179), TrackPoint(latitude: 20, longitude: -179)], distance: 1)
     let tile = index.tile(x: 0, y: 0, zoom: 0)
     #expect(tile.contains { $0 > 0 })
-    #expect(tile.indices.allSatisfy { tile[$0] == 0 || abs($0 % 256 - 128) > 120 })
+    #expect(tile.indices.allSatisfy { tile[$0] == 0 || abs($0 % 256 - 128) > 118 })
 }
 
 @Test func denseHeatmap() throws {

@@ -32,6 +32,7 @@ struct TerrainMapView: UIViewRepresentable {
         map.showsScale = true
         map.delegate = context.coordinator
         map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.visitID)
+        map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.clusterID)
         return map
     }
 
@@ -45,10 +46,12 @@ struct TerrainMapView: UIViewRepresentable {
             map.directionalLayoutMargins = margins
         }
         coordinator.onRegionChange = onRegionChange
+        coordinator.updateAppearance(on:map,dark:colorScheme == .dark)
         coordinator.updateStyle(on: map, style: MapStyle(rawValue: mapStyle) ?? .terrain)
         coordinator.updateContours(on: map, enabled: showContours && heatmap == nil, isDark: colorScheme == .dark)
         let changed = coordinator.syncHeatmap(on: map, index: heatmap, revision: heatRevision, dark: colorScheme == .dark)
-        coordinator.updateContent(on: map, tracks: tracks, visits: visits, fit: !changed && heatmap == nil && !showsUserLocation)
+        coordinator.updateContent(on:map,tracks:tracks,visits:visits,fit:!changed && heatmap == nil && !showsUserLocation)
+        coordinator.showNormalTracks(on:map,visible:heatmap == nil)
         coordinator.updatePhotos(on: map, locations: photoLocations)
         coordinator.updateLive(on: map, points: livePoints)
         if map.showsUserLocation != showsUserLocation {
@@ -61,16 +64,41 @@ struct TerrainMapView: UIViewRepresentable {
         Coordinator()
     }
 
+    static func dismantleUIView(_ map:MKMapView,coordinator:Coordinator) {
+        coordinator.cancelPreparation()
+        map.delegate = nil
+    }
+
     final class Coordinator: NSObject, MKMapViewDelegate {
         static let visitID = "visit"
+        static let clusterID = "visitCluster"
+        private nonisolated struct TrackSnapshot: Sendable {
+            let data:Data?
+            let estimated:Bool
+        }
+        private struct TrackKey: Equatable {
+            let id:PersistentIdentifier
+            let count:Int
+            let start:Date?
+            let end:Date?
+            let meters:Double
+            let estimated:Bool
+        }
+        private var trackKey:[TrackKey]?
+        private var visitKey:[PersistentIdentifier]?
+        private var prepared:[AdaptiveTrackOverlay] = []
+        private var prepareTask:Task<Void,Never>?
+        private var prepareRevision = UUID()
+        private var normalVisible = true
+        private var dark = false
+        private var cameraRevision = 0
 
         private var contourOverlay: ContourTileOverlay?
-        private var contentKey: [PersistentIdentifier] = []
         private var livePolyline: TrackPolyline?
         private var liveCount = 0
         private var style: MapStyle?
         var bottomPadding: CGFloat = 220
-    var attributionInset: CGFloat = 0
+        var attributionInset: CGFloat = 0
         private var heatOverlay: HeatTileOverlay?
         var onRegionChange: ((MKMapRect) -> Void)?
 
@@ -115,9 +143,9 @@ struct TerrainMapView: UIViewRepresentable {
             map.addOverlay(overlay, level: .aboveRoads)
             contourOverlay = overlay
             // Wege bleiben über den Höhenlinien.
-            for polyline in map.overlays.compactMap({ $0 as? TrackPolyline }) {
-                map.removeOverlay(polyline)
-                map.addOverlay(polyline, level: .aboveRoads)
+            for path in map.overlays.filter({ $0 is TrackPolyline || $0 is AdaptiveTrackOverlay }) {
+                map.removeOverlay(path)
+                map.addOverlay(path,level:.aboveRoads)
             }
         }
 
@@ -150,12 +178,7 @@ struct TerrainMapView: UIViewRepresentable {
             guard heatOverlay?.dark != dark else { return }
             let initial = heatOverlay == nil
             if let heatOverlay { map.removeOverlay(heatOverlay) }
-            let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
-            let color = (UIColor(named: "HeatLine") ?? .systemOrange).resolvedColor(with: traits)
-            var r: CGFloat = 1, g: CGFloat = 0.4, b: CGFloat = 0, a: CGFloat = 1
-            color.getRed(&r, green: &g, blue: &b, alpha: &a)
-            let rgb = [r, g, b].map { UInt8(clamping: Int($0 * 255)) }
-            let overlay = HeatTileOverlay(index: index, dark: dark, color: rgb)
+            let overlay = HeatTileOverlay(index:index,dark:dark)
             heatOverlay = overlay
             if initial && heatRevision == nil {
                 let bounds = index.bounds
@@ -171,37 +194,78 @@ struct TerrainMapView: UIViewRepresentable {
             map.addOverlay(overlay, level: .aboveRoads)
         }
 
-        func updateContent(on map: MKMapView, tracks: [Track], visits: [Visit], fit: Bool) {
-            let key = tracks.map(\.persistentModelID) + visits.map(\.persistentModelID)
-            guard key != contentKey else { return }
-            contentKey = key
-
-            map.removeOverlays(map.overlays.filter { ($0 as? TrackPolyline)?.isLive == false })
-            map.removeAnnotations(map.annotations.filter { $0 is MKPointAnnotation && !($0 is PhotoAnnotation) })
-
-            // Viele Punkte vereinfachen, damit die Karte flüssig bleibt.
-            let totalPoints = tracks.reduce(0) { $0 + $1.pointCount }
-            let tolerance = TrackSimplifier.tolerance(forTotalPoints: totalPoints)
-            for track in tracks {
-                let points = totalPoints > 3_000 ? TrackSimplifier.simplify(track.points, tolerance: tolerance) : track.points
-                let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-                guard coordinates.count > 1 else { continue }
-                let polyline = TrackPolyline(coordinates: coordinates, count: coordinates.count)
-                polyline.isDashed = track.isGoogleActivity
-                map.addOverlay(polyline, level: .aboveRoads)
+        func updateAppearance(on map:MKMapView,dark:Bool) {
+            guard self.dark != dark else { return }
+            self.dark = dark
+            if normalVisible {
+                map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay })
+                map.addOverlays(prepared,level:.aboveRoads)
             }
-            for visit in visits {
-                let annotation = visit.isWaypoint ? WaypointAnnotation() : MKPointAnnotation()
-                annotation.coordinate = CLLocationCoordinate2D(latitude: visit.latitude, longitude: visit.longitude)
-                annotation.title = visit.name
-                map.addAnnotation(annotation)
+        }
+
+        func showNormalTracks(on map:MKMapView,visible:Bool) {
+            guard visible != normalVisible else { return }
+            normalVisible = visible
+            if visible { map.addOverlays(prepared,level:.aboveRoads) }
+            else { map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay }) }
+        }
+
+        func updateContent(on map:MKMapView,tracks:[Track],visits:[Visit],fit:Bool) {
+            let nextTracks = tracks.map { TrackKey(id:$0.persistentModelID,count:$0.pointCount,start:$0.startDate,end:$0.endDate,meters:$0.distanceMeters.isFinite ? $0.distanceMeters : 0,estimated:$0.isGoogleActivity) }
+            let nextVisits = visits.map(\.persistentModelID)
+            let visitsChanged = nextVisits != visitKey
+            if visitsChanged {
+                visitKey = nextVisits
+                map.removeAnnotations(map.annotations.filter { $0 is MKPointAnnotation && !($0 is PhotoAnnotation) })
+                for visit in visits {
+                    let p = TrackPoint(latitude:visit.latitude,longitude:visit.longitude)
+                    guard p.isValid else { continue }
+                    let annotation = visit.isWaypoint ? WaypointAnnotation() : MKPointAnnotation()
+                    annotation.coordinate = CLLocationCoordinate2D(latitude:visit.latitude,longitude:visit.longitude)
+                    annotation.title = visit.name
+                    map.addAnnotation(annotation)
+                }
             }
-            if fit { zoomToContent(map) }
+            guard nextTracks != trackKey else {
+                if visitsChanged && fit { zoomToContent(map) }
+                return
+            }
+            trackKey = nextTracks
+            prepareTask?.cancel()
+            prepareRevision = UUID()
+            let revision = prepareRevision, camera = cameraRevision
+            let snapshots = tracks.map { TrackSnapshot(data:$0.pointData,estimated:$0.isGoogleActivity) }
+            map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay })
+            prepared = []
+            if snapshots.isEmpty {
+                if fit { zoomToContent(map) }
+                return
+            }
+            let worker = Task.detached(priority:.userInitiated) { () throws -> ([MapRenderPath],[MapRenderPath]) in
+                var recorded:[MapRenderPath] = [], estimated:[MapRenderPath] = []
+                for item in snapshots {
+                    try Task.checkCancellation()
+                    guard let data = item.data,let points = try? PointCodec.decode(data) else { continue }
+                    let paths = try MapRenderPath.build(points,estimated:item.estimated)
+                    if item.estimated { estimated += paths } else { recorded += paths }
+                }
+                return (recorded,estimated)
+            }
+            prepareTask = Task { [weak self,weak map] in
+                let result = try? await withTaskCancellationHandler(operation:{ try await worker.value },onCancel:{ worker.cancel() })
+                guard let self,let map,let result,!Task.isCancelled,revision == self.prepareRevision else { return }
+                self.prepared = []
+                if !result.1.isEmpty { self.prepared.append(AdaptiveTrackOverlay(paths:result.1,estimated:true)) }
+                if !result.0.isEmpty { self.prepared.append(AdaptiveTrackOverlay(paths:result.0,estimated:false)) }
+                if self.normalVisible { map.addOverlays(self.prepared,level:.aboveRoads) }
+                // Do not jump the camera after the user has panned during an async load.
+                if fit && camera == self.cameraRevision && self.normalVisible { self.zoomToContent(map) }
+            }
         }
 
         private func zoomToContent(_ map: MKMapView) {
             var rect = MKMapRect.null
-            for overlay in map.overlays where (overlay as? TrackPolyline)?.isLive == false {
+            for overlay in map.overlays where overlay is AdaptiveTrackOverlay {
                 rect = rect.union(overlay.boundingMapRect)
             }
             for annotation in map.annotations where annotation is MKPointAnnotation {
@@ -211,9 +275,7 @@ struct TerrainMapView: UIViewRepresentable {
             guard !rect.isNull else { return }
             // Mindestgröße, damit ein einzelner Ort nicht maximal herangezoomt wird.
             let minimum = 2_000 * MKMapPointsPerMeterAtLatitude(rect.origin.coordinate.latitude)
-            if rect.size.width < minimum {
-                rect = rect.insetBy(dx: -(minimum - rect.size.width) / 2, dy: -(minimum - rect.size.height) / 2)
-            }
+            rect = rect.insetBy(dx:-max(0,minimum-rect.size.width)/2,dy:-max(0,minimum-rect.size.height)/2)
             map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: bottomPadding, right: 40), animated: false)
         }
 
@@ -221,10 +283,16 @@ struct TerrainMapView: UIViewRepresentable {
             if let tiles = overlay as? MKTileOverlay {
                 return MKTileOverlayRenderer(tileOverlay: tiles)
             }
+            if let path = overlay as? AdaptiveTrackOverlay {
+                let traits = UITraitCollection(userInterfaceStyle:dark ? .dark : .light)
+                let color = (UIColor(named:"AccentColor") ?? .systemGreen).resolvedColor(with:traits)
+                    .withAlphaComponent(path.estimated ? 0.62 : 0.85)
+                return AdaptiveTrackRenderer(geometry:path,ink:color.cgColor)
+            }
             if let polyline = overlay as? TrackPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
                 renderer.strokeColor = polyline.isLive ? .systemRed : UIColor(named: "AccentColor")
-                renderer.lineWidth = polyline.isDashed ? 4 : 5
+                renderer.lineWidth = 3
                 renderer.lineCap = .round
                 renderer.lineJoin = .round
                 if polyline.isDashed { renderer.lineDashPattern = [6, 8] }
@@ -233,16 +301,39 @@ struct TerrainMapView: UIViewRepresentable {
             return MKOverlayRenderer(overlay: overlay)
         }
 
+        func cancelPreparation() {
+            prepareTask?.cancel()
+            prepareRevision = UUID()
+        }
+        func mapView(_ mapView:MKMapView,regionWillChangeAnimated animated:Bool) {
+            // MapKit also sends initial/programmatic region changes. Only
+            // active user gestures veto an asynchronous fit.
+            func interacting(_ view:UIView) -> Bool {
+                (view.gestureRecognizers ?? []).contains { $0.state == .began || $0.state == .changed } ||
+                    view.subviews.contains(where:interacting)
+            }
+            if interacting(mapView) { cameraRevision += 1 }
+        }
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
             onRegionChange?(mapView.visibleMapRect)
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+            if let cluster = annotation as? MKClusterAnnotation {
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier:Self.clusterID,for:cluster) as? MKMarkerAnnotationView
+                view?.markerTintColor = UIColor(named:"Contour")
+                view?.glyphText = String(cluster.memberAnnotations.count)
+                view?.displayPriority = .defaultHigh
+                view?.titleVisibility = .hidden
+                view?.subtitleVisibility = .hidden
+                return view
+            }
             if annotation is PhotoAnnotation {
                 let view = mapView.dequeueReusableAnnotationView(withIdentifier: Self.visitID, for: annotation) as? MKMarkerAnnotationView
                 view?.markerTintColor = UIColor(named: "Weather")
                 view?.glyphImage = UIImage(systemName: "camera.fill")
                 view?.displayPriority = .defaultLow
+                view?.clusteringIdentifier = nil
                 return view
             }
             guard annotation is MKPointAnnotation,
@@ -250,7 +341,11 @@ struct TerrainMapView: UIViewRepresentable {
             else { return nil }
             let isWaypoint = annotation is WaypointAnnotation
             view.markerTintColor = isWaypoint ? UIColor(named: "AccentColor") : UIColor(named: "Contour")
-            view.glyphImage = UIImage(systemName: isWaypoint ? "flag.fill" : "mappin")
+            view.glyphImage = UIImage(systemName:isWaypoint ? "flag.fill" : "mappin")
+            view.clusteringIdentifier = isWaypoint ? nil : "visits"
+            view.displayPriority = isWaypoint ? .defaultHigh : .defaultLow
+            view.titleVisibility = .adaptive
+            view.subtitleVisibility = .hidden
             return view
         }
     }

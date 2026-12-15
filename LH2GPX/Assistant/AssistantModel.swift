@@ -206,6 +206,12 @@ final class AssistantModel {
                 // A fresh question must not inherit hidden constraints.
                 context = .empty
                 knowledge = nil
+            case .longest(let filter):
+                let result = try await RecordedEvidence.longestTracks(filter,container:DataStore.shared)
+                guard token == generation,!Task.isCancelled else { return }
+                outcome = "OK"
+                messages.append(Message(role:.assistant,text:result.text + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf"),evidence:result,route:"local"))
+                return
             case .filter, .query: break
             }
             let result = try await Self.resolve(question, plan:plan, typed:typed)
@@ -475,6 +481,9 @@ final class AssistantModel {
         let source = "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf")
         switch plan {
         case .clarify: return clarification
+        case .longest(let filter):
+            let result = try await RecordedEvidence.longestTracks(filter,container:DataStore.shared)
+            return Resolution(text:result.text + source,evidence:result)
         case .regional(let query):
             let result = try await RecordedEvidence.regional(query,container:DataStore.shared)
             return Resolution(text:result.text + source,evidence:result)

@@ -49,11 +49,12 @@ public struct HeatmapIndex: Sendable {
     public mutating func add(_ points: [TrackPoint], distance: Double) throws {
         let before = edgeCount
         var previous: Point?
+        var priorSample: TrackPoint?
         for (i, sample) in points.enumerated() {
             if i.isMultiple(of: 2048) { try Task.checkCancellation() }
-            guard let p = Point(sample) else { previous = nil; continue }
-            defer { previous = p }
-            guard let a = previous else { continue }
+            guard let p = Point(sample) else { previous = nil; priorSample = nil; continue }
+            defer { previous = p; priorSample = sample }
+            guard let a = previous,let priorSample,MapRenderProfile.joins(priorSample,sample) else { continue }
             let dx = Int(p.x) - Int(a.x)
             if abs(dx) > Self.world / 2 {
                 let boundary = dx > 0 ? 0 : Self.world
@@ -74,6 +75,7 @@ public struct HeatmapIndex: Sendable {
     }
 
     private mutating func append(_ a: Point, _ b: Point) {
+        guard a.x != b.x || a.y != b.y else { return }
         let edge = Edge(a: a, b: b, track: count)
         // Keep long intercity links from inflating bounds of dense local buckets.
         let long = max(abs(a.x - b.x), abs(a.y - b.y)) > 1 << 18
@@ -84,64 +86,95 @@ public struct HeatmapIndex: Sendable {
         edges.append(edge)
     }
 
-    /// One intensity per pixel, bounded work even for a world-spanning segment.
-    /// Two extra pixels around each tile preserve strokes across tile boundaries.
-    public func tile(x: Int, y: Int, zoom: Int) -> [UInt8] {
-        let side = 260
-        var hits = [UInt8](repeating: 0, count: side * side)
-        var last = [Int](repeating: -1, count: side * side)
-        let scale = Double(1 << min(24, max(0, zoom)))
-        let factor = scale * 256 / Double(Self.world)
-        let ox = Double(x) * 256 - 2, oy = Double(y) * 256 - 2
-        // Preserve track order across buckets so a pixel counts each route only once.
-        var candidates = [UInt64](repeating: 0, count: (edges.count + 63) / 64)
+    public struct Raster: Sendable {
+        public let alpha: [UInt8]
+        public let intensity: [UInt8]
+    }
+    public func tile(x:Int,y:Int,zoom:Int) -> [UInt8] { raster(x:x,y:y,zoom:zoom).alpha }
+
+    /// Fixed density scale and padded radial kernel. Count each source track
+    /// only once per pixel, including across chunk and world-wrap boundaries.
+    public func raster(x:Int,y:Int,zoom:Int) -> Raster {
+        let z = min(24,max(0,zoom))
+        let tiles = 1 << z
+        let radius = MapRenderProfile.heatRadius(zoom:z)
+        let padding = radius+2, side = 256+padding*2
+        let blank = Raster(alpha:[UInt8](repeating:0,count:65536),intensity:[UInt8](repeating:0,count:65536))
+        guard !edges.isEmpty,y>=0,y<tiles else { return blank }
+        let wrappedX = ((x % tiles)+tiles)%tiles
+        let worldPixels = Double(tiles)*256
+        let factor = worldPixels/Double(Self.world)
+        let ox = Double(wrappedX)*256-Double(padding), oy = Double(y)*256-Double(padding)
+        var shifts = [0.0]
+        if wrappedX == 0 { shifts.append(-worldPixels) }
+        if wrappedX == tiles-1 { shifts.append(worldPixels) }
+        var candidates = [UInt64](repeating:0,count:(edges.count+63)/64)
+        var any = false
         for bucket in buckets.values {
             let b = bucket.bounds
-            guard b.right * scale * 256 >= ox, b.left * scale * 256 < ox + 260,
-                  b.bottom * scale * 256 >= oy, b.top * scale * 256 < oy + 260 else { continue }
-            for i in bucket.indices { candidates[i >> 6] |= UInt64(1) << (i & 63) }
+            guard b.bottom*worldPixels>=oy,b.top*worldPixels<oy+Double(side),
+                  shifts.contains(where:{ b.right*worldPixels+$0>=ox && b.left*worldPixels+$0<ox+Double(side) }) else { continue }
+            any = true
+            for i in bucket.indices { candidates[i>>6] |= UInt64(1) << (i&63) }
         }
-        for (word, bits) in candidates.enumerated() where bits != 0 {
+        guard any else { return blank }
+        var hits = [UInt16](repeating:0,count:side*side)
+        var last = [Int](repeating:-1,count:side*side)
+        for (word,bits) in candidates.enumerated() where bits != 0 {
             var pending = bits
             while pending != 0 {
-                let edge = edges[word * 64 + pending.trailingZeroBitCount]
-                pending &= pending - 1
-                let ax = Double(edge.a.x) * factor - ox, ay = Double(edge.a.y) * factor - oy
-                let dx = Double(edge.b.x - edge.a.x) * factor, dy = Double(edge.b.y - edge.a.y) * factor
-                var lo = 0.0, hi = 1.0
-                guard Self.clip(ax, dx, &lo, &hi), Self.clip(ay, dy, &lo, &hi) else { continue }
-                let steps = max(1, Int(ceil(max(abs(dx), abs(dy)) * (hi - lo))))
-                for i in 0...steps {
-                    let t = lo + (hi - lo) * Double(i) / Double(steps)
-                    let px = Int(floor(ax + dx*t)), py = Int(floor(ay + dy*t))
-                    guard px >= 0, px < side, py >= 0, py < side else { continue }
-                    let index = py * side + px
-                    if last[index] != edge.track {
-                        last[index] = edge.track
-                        hits[index] = min(12, hits[index] + 1)
+                let edge = edges[word*64+pending.trailingZeroBitCount]
+                pending &= pending-1
+                let ay = Double(edge.a.y)*factor-oy
+                let dx = Double(edge.b.x-edge.a.x)*factor,dy = Double(edge.b.y-edge.a.y)*factor
+                for shift in shifts {
+                    let ax = Double(edge.a.x)*factor-ox+shift
+                    var lo = 0.0,hi = 1.0
+                    guard Self.clip(ax,dx,&lo,&hi,side:side),Self.clip(ay,dy,&lo,&hi,side:side) else { continue }
+                    let steps = max(1,Int(ceil(max(abs(dx),abs(dy))*(hi-lo))))
+                    for i in 0...steps {
+                        let t = lo+(hi-lo)*Double(i)/Double(steps)
+                        let px = Int(floor(ax+dx*t)),py = Int(floor(ay+dy*t))
+                        guard px>=0,px<side,py>=0,py<side else { continue }
+                        let j = py*side+px
+                        if last[j] != edge.track {
+                            last[j] = edge.track
+                            hits[j] = min(1024,hits[j]+1)
+                        }
                     }
                 }
             }
         }
-        var alpha = [UInt8](repeating: 0, count: 256 * 256)
-        for i in hits.indices where hits[i] != 0 {
-            let x = i % side - 2, y = i / side - 2
-            let strength = min(250, 85 + (Int(hits[i]) - 1) * 33)
-            for dy in -1...1 where (0..<256).contains(y + dy) {
-                for dx in -1...1 where (0..<256).contains(x + dx) {
-                    let j = (y + dy) * 256 + x + dx
-                    alpha[j] = max(alpha[j], UInt8(dx*dy == 0 ? strength : strength/2))
+        var alpha = blank.alpha, intensity = blank.intensity
+        var kernel:[(Int,Int,Double)] = []
+        for dy in -radius...radius {
+            for dx in -radius...radius {
+                let d = Double(dx*dx+dy*dy)/Double(radius*radius)
+                if d<=1 { kernel.append((dx,dy,exp(-2.2*d)*(1-0.65*d))) }
+            }
+        }
+        // Spread the strongest local evidence with a soft edge. A single
+        // repeated vertex cannot create artificial high density.
+        for i in hits.indices where hits[i]>0 {
+            let x = i%side-padding,y = i/side-padding
+            let strength = MapRenderProfile.heatStrength(count:Int(hits[i]))
+            let base = 125+Double(strength)*125/255
+            for (dx,dy,weight) in kernel where (0..<256).contains(x+dx) && (0..<256).contains(y+dy) {
+                let j = (y+dy)*256+x+dx
+                let opacity = UInt8((base*weight).rounded())
+                if opacity>alpha[j] || (opacity==alpha[j] && strength>intensity[j]) {
+                    alpha[j] = opacity
+                    intensity[j] = strength
                 }
             }
         }
-        return alpha
+        return Raster(alpha:alpha,intensity:intensity)
     }
 
-    private static func clip(_ p: Double, _ d: Double, _ lo: inout Double, _ hi: inout Double) -> Bool {
-        if d == 0 { return p >= 0 && p < 260 }
-        let a = -p/d, b = (260-p)/d
-        lo = max(lo, min(a,b))
-        hi = min(hi, max(a,b))
-        return lo <= hi
+    private static func clip(_ p:Double,_ d:Double,_ lo:inout Double,_ hi:inout Double,side:Int) -> Bool {
+        if d == 0 { return p>=0 && p<Double(side) }
+        let a = -p/d,b = (Double(side)-p)/d
+        lo = max(lo,min(a,b)); hi = min(hi,max(a,b))
+        return lo<=hi
     }
 }
