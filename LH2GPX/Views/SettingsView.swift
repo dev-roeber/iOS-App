@@ -88,6 +88,9 @@ struct SettingsView: View {
                     } label: {
                         Label("Einheiten", systemImage: "ruler")
                     }
+                    NavigationLink { MotionSettings() } label: {
+                        Label("Animationen & Effekte", systemImage: "waveform.path")
+                    }
                 } header: {
                     Text("Anzeige")
                 }

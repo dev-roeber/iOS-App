@@ -442,6 +442,7 @@ struct StatsView: View {
 
 /// Rückblick per Apple Intelligence für einen wählbaren Zeitraum.
 private struct ReviewCard: View {
+    @Environment(\.motionPolicy) private var motion
     @Environment(\.modelContext) private var context
     @State private var period: ReviewService.Period = .week
     @State private var text: String?
@@ -490,7 +491,7 @@ private struct ReviewCard: View {
             }
             .cardStyle()
             .onChange(of: period) { text = nil }
-            .sensoryFeedback(.success, trigger: text)
+            .motionFeedback(.success, trigger: text, enabled: motion.haptics) { _, new in new != nil }
         }
     }
 
@@ -500,7 +501,7 @@ private struct ReviewCard: View {
         defer { isGenerating = false }
         do {
             let result = try await ReviewService.review(container: context.container, period: period)
-            withAnimation { text = result }
+            withAnimation(motion.animation(.content)) { text = result }
         } catch {
             failed = true
         }

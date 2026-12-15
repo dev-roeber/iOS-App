@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Erster Start in drei Schritten: Daten holen, Standort, iCloud.
 struct OnboardingView: View {
+    @Environment(\.motionPolicy) private var motion
     @AppStorage(AppSettings.onboardingDoneKey) private var done = false
     @AppStorage(AppSettings.iCloudSyncKey) private var iCloudSyncEnabled = true
     @State private var page = 0
@@ -23,7 +24,7 @@ struct OnboardingView: View {
                     .foregroundStyle(Theme.ink2)
                 Spacer()
                 Button {
-                    if page < 2 { withAnimation(.smooth) { page += 1 } } else { done = true }
+                    if page < 2 { withAnimation(motion.animation(.navigation)) { page += 1 } } else { done = true }
                 } label: {
                     Text(page < 2 ? "Weiter" : "Los geht’s")
                         .font(.headline)

@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Ein Tag: Karte oben, darunter Kennzahlen, Rückblick, Wetter, Profile und Zeitleiste.
 struct DayDetailView: View {
+    @Environment(\.motionPolicy) private var motion
     let day: Day
     @Environment(\.modelContext) private var context
     @State private var weather: DayWeatherDetail?
@@ -20,7 +21,7 @@ struct DayDetailView: View {
                     .clipShape(.rect(cornerRadius: Theme.Radius.card))
                     .overlay(alignment: .topTrailing) {
                         Button {
-                            withAnimation(.smooth) { mapExpanded.toggle() }
+                            withAnimation(motion.animation(.navigation)) { mapExpanded.toggle() }
                         } label: {
                             Image(systemName: mapExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                                 .padding(Theme.Spacing.s)

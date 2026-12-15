@@ -6,6 +6,7 @@ import SwiftUI
 /// Gelände-Karte: Apple-Karte mit Relief, eigenen Höhenlinien, Wegen und Orten.
 /// Nutzt MKMapView, weil nur dort eigene Kachel-Overlays möglich sind.
 struct TerrainMapView: UIViewRepresentable {
+    @Environment(\.motionPolicy) private var motion
     let tracks: [Track]
     let visits: [Visit]
     /// Punkte einer laufenden Aufnahme.
@@ -40,6 +41,7 @@ struct TerrainMapView: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.bottomPadding = bottomPadding
+        coordinator.animateCamera = motion.camera
         if context.coordinator.attributionInset != attributionInset {
             context.coordinator.attributionInset = attributionInset
             var margins = map.directionalLayoutMargins
@@ -60,7 +62,7 @@ struct TerrainMapView: UIViewRepresentable {
         coordinator.updateLive(on: map, points: livePoints)
         if map.showsUserLocation != showsUserLocation {
             map.showsUserLocation = showsUserLocation
-            if showsUserLocation { map.setUserTrackingMode(.follow, animated: true) }
+            if showsUserLocation { map.setUserTrackingMode(.follow, animated: motion.camera) }
         }
     }
 
@@ -103,6 +105,7 @@ struct TerrainMapView: UIViewRepresentable {
         private var livePolyline: TrackPolyline?
         private var liveCount = 0
         private var style: MapStyle?
+        var animateCamera = false
         var bottomPadding: CGFloat = 220
         var attributionInset: CGFloat = 0
         private var heatOverlay: HeatTileOverlay?
@@ -429,7 +432,7 @@ struct TerrainMapView: UIViewRepresentable {
             let minimum = 150*MKMapPointsPerMeterAtLatitude(cluster.coordinate.latitude)
             rect = rect.insetBy(dx:-max(0,minimum-rect.size.width)/2,dy:-max(0,minimum-rect.size.height)/2)
             mapView.deselectAnnotation(cluster,animated:false)
-            mapView.setVisibleMapRect(rect,edgePadding:UIEdgeInsets(top:80,left:45,bottom:min(bottomPadding,mapView.bounds.height*0.42),right:45),animated:true)
+            mapView.setVisibleMapRect(rect,edgePadding:UIEdgeInsets(top:80,left:45,bottom:min(bottomPadding,mapView.bounds.height*0.42),right:45),animated:animateCamera)
         }
     }
 }

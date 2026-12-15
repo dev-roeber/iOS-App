@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Kontrastreicher Aufnahme-Knopf mit Live-Werten während der Aufnahme.
 struct RecordControl: View {
+    @Environment(\.motionPolicy) private var motion
     @Environment(\.modelContext) private var context
     @Environment(\.colorScheme) private var scheme
     let recorder: LocationRecorder
@@ -29,7 +30,7 @@ struct RecordControl: View {
                     }
                 }
                 .contentTransition(.numericText())
-                .animation(.smooth, value: recorder.isPaused)
+                .animation(motion.animation(.numeric), value: recorder.isPaused)
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.vertical, Theme.Spacing.m)
                 .mapChrome(in:.capsule)
@@ -57,7 +58,7 @@ struct RecordControl: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Wegpunkt setzen"))
-                .sensoryFeedback(.impact, trigger: recorder.waypoints.count)
+                .motionFeedback(.impact, trigger: recorder.waypoints.count, enabled: motion.haptics) { old, new in new > old }
             }
 
             Button {
@@ -76,8 +77,8 @@ struct RecordControl: View {
             .buttonStyle(.plain)
             .disabled((ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning) && !recorder.isRecording)
             .accessibilityLabel(recorder.isRecording ? Text("Aufnahme beenden") : Text("Aufnahme starten"))
-            .sensoryFeedback(.start, trigger: recorder.isRecording) { _, new in new }
-            .sensoryFeedback(.stop, trigger: recorder.isRecording) { _, new in !new }
+            .motionFeedback(.start, trigger: recorder.isRecording, enabled: motion.haptics) { _, new in new }
+            .motionFeedback(.stop, trigger: recorder.isRecording, enabled: motion.haptics) { _, new in !new }
         }
         .confirmationDialog("Aufnahme beenden?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Beenden und speichern") {

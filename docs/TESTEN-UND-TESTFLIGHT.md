@@ -155,3 +155,7 @@ CI [49584888633](https://github.com/dev-roeber/iOS-App/actions/runs/49584888633)
 - CloudKit-Ereignisanzeige bei Sync aus/an, Erfolg/Fehler, zweites Gerät und parallele Änderung. Appweites Ereignis ist kein Abschlussnachweis eines bestimmten Imports.
 
 Einzelpunkt-Regression: Google-iPhone-/semanticSegments-/Records-JSON sowie GPX-Einzelpunktsegment importieren; Vorschau erreichbar, je Einzelpunkt 0 m ohne künstlichen zweiten Punkt, gespeicherte Punktzahl erhalten. Gemischter 4.425-Tage-Test, ungültige Geometrie und korrupte Ablage weiterhin ablehnen. Bei erneutem Fehler Fehlercode, letzte Phase, Batch- und Recordnummer im Cockpit erfassen; keine Originalkoordinaten in Diagnose. Nutzerdatei nach aktualisiertem Build im Merge-Modus erneut prüfen, keine Datenlöschung voraussetzen.
+
+## Motion Foundation (Paket 01)
+
+Modus-, Ressourcen-, Haptik- und Geräteabnahme: [Motion-Architektur](MOTION-ARCHITEKTUR.md#abnahme). WIP-CI baut den Simulator, nicht das physische Gerät. TestFlight separat beauftragen.

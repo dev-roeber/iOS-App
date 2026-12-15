@@ -4,6 +4,7 @@ import SwiftData
 
 /// Chat „Frag deine Wege“ mit Vorschlägen, Glas-Eingabe und Apple-Intelligence-Antworten.
 struct AssistantView: View {
+    @Environment(\.motionPolicy) private var motion
     @State private var model = AssistantModel()
     @State private var showWorld = false
     @State private var worldResult: RecordedEvidence?
@@ -130,10 +131,10 @@ struct AssistantView: View {
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.messages) {
                 if model.isStreaming { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) }
-                else { withAnimation(.smooth) { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) } }
+                else { withAnimation(motion.animation(.navigation)) { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) } }
             }
             .onChange(of: model.isResponding) {
-                if model.isResponding { withAnimation(.smooth) { proxy.scrollTo("thinking", anchor: .bottom) } }
+                if model.isResponding { withAnimation(motion.animation(.navigation)) { proxy.scrollTo("thinking", anchor: .bottom) } }
             }
         }
         .safeAreaInset(edge: .bottom,spacing:0) {

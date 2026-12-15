@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Karte mit den Wegen der letzten 30 erfassten Tage, Wetter und Aufnahme-Knopf.
 struct MapOverviewView: View {
+    @Environment(\.motionPolicy) private var motion
     @Query(sort: \Day.date, order: .reverse) private var days: [Day]
     @Environment(\.modelContext) private var context
     @Environment(\.colorScheme) private var colorScheme
@@ -272,7 +273,7 @@ struct MapOverviewView: View {
             .overlay { Capsule().strokeBorder(heatEnabled ? MapChrome.heat(colorScheme).opacity(0.75) : .clear,lineWidth:1.5) }
         }
         .buttonStyle(.plain)
-        .sensoryFeedback(.selection,trigger:heatEnabled)
+        .motionFeedback(.selection, trigger: heatEnabled, enabled: motion.haptics)
         .disabled(ImportCoordinator.shared.busy)
         .accessibilityLabel("Heatmap")
         .accessibilityAddTraits(heatEnabled ? .isSelected : [])
