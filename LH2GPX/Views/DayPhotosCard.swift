@@ -83,6 +83,7 @@ private struct PhotoThumbnail: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
+                    .transition(.opacity)
             }
         }
         .task(id: "\(id)-\(displayScale)") {
@@ -100,6 +101,7 @@ private struct PhotoViewer: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
+    @State private var finishedLoading = false
 
     var body: some View {
         NavigationStack {
@@ -109,8 +111,14 @@ private struct PhotoViewer: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
+                        .transition(.opacity)
+                } else if finishedLoading {
+                    Label("Foto nicht verfügbar", systemImage: "photo")
+                        .foregroundStyle(.white)
                 } else {
-                    ProgressView().tint(.white)
+                    MotionLoadingLabel(title: "Foto wird geladen …")
+                        .padding(Theme.Spacing.m)
+                        .background(Theme.surface, in: .rect(cornerRadius: Theme.Radius.control))
                 }
             }
             .toolbar {
@@ -126,9 +134,10 @@ private struct PhotoViewer: View {
             }
         }
         .task(id: displayScale) {
+            finishedLoading = false
             let loaded = await PhotoService.image(for: photo.id, size: CGSize(width: 1200, height: 1200), scale: displayScale, contentMode: .aspectFit)
             guard !Task.isCancelled else { return }
-            withAnimation(motion.animation(.content)) { image = loaded }
+            withAnimation(motion.animation(.content)) { image = loaded; finishedLoading = true }
         }
     }
 }

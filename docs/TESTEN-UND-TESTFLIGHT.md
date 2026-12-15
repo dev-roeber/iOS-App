@@ -159,3 +159,8 @@ Einzelpunkt-Regression: Google-iPhone-/semanticSegments-/Records-JSON sowie GPX-
 ## Motion Foundation (Paket 01)
 
 Modus-, Ressourcen-, Haptik- und Geräteabnahme: [Motion-Architektur](MOTION-ARCHITEKTUR.md#abnahme). WIP-CI baut den Simulator, nicht das physische Gerät. TestFlight separat beauftragen.
+
+### Paket 02 – UI Polish
+- Karte, Heatmap, Aufnahme, Wetter und Fotos: gedrückt/losgelassen, deaktiviert, schneller Wechsel. Keine Karten-/Listen-Neuberechnung pro Animationsframe.
+- Statistik/Heatmap/Tagessuche und Foto-Laden: echte Ladezustände; bei Minimal/Aus statische Anzeige, Foto-Fehler ohne Endlos-Spinner.
+- Native Navigation, Sheets, VoiceOver, Dynamic Type, DE/EN, Dark Mode und Reduce Motion auf dem iPhone prüfen.
