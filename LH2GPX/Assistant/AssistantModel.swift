@@ -169,6 +169,14 @@ final class AssistantModel {
             }
             let plan = AssistantQueryPlan.parse(question,context:context)
             switch plan {
+            case .regional(let query):
+                let result = try await RecordedEvidence.regional(query,container:DataStore.shared)
+                guard token == generation,!Task.isCancelled else { return }
+                context = .regional(query.scope)
+                knowledge = nil
+                outcome = "OK"
+                messages.append(Message(role:.assistant,text:result.text + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf"),evidence:result,route:"local"))
+                return
             case .destination(let next):
                 if let result = try await RecordedEvidence.read(question,container:DataStore.shared,destination:next) {
                     guard token == generation, !Task.isCancelled else { return }
@@ -396,8 +404,12 @@ final class AssistantModel {
         let result = try? await Self.resolve(question,plan:AssistantQueryPlan.parse(question,context:context))
         guard generation == token, !Task.isCancelled else { return "Cancelled" }
         if let result, result.outcome != "Clarification" { context = result.context; knowledge = nil }
-        let info = (reason ?? String(localized:"Externe Anfrage nicht nutzbar.")) + "\n" + String(localized:"Lokale Auswertung:")
-        messages.append(Message(role:.assistant, text:info + "\n" + (result?.text ?? "–"), interval:result?.interval, evidence:result?.evidence,route:"fallback"))
+        let de = Locale.current.language.languageCode == .german
+        let info = (de ? "Externer Anbieter: " : "External provider: ") + (reason ?? String(localized:"Externe Anfrage nicht nutzbar."))
+        let local = result?.outcome == "Clarification" || result == nil
+            ? (de ? "Die lokale Auswertung unterstützt diese Kombination noch nicht eindeutig. Es wurde keine Strecke berechnet. Beispiel: „Wie viele Kilometer bin ich 2022 in Norwegen gefahren?“" : "Local analysis could not resolve this combination. No distance was calculated. Try: “How far did I travel in Norway in 2022?”")
+            : (result?.text ?? "—")
+        messages.append(Message(role:.assistant,text:info + "\n\n" + local,interval:result?.interval,evidence:result?.evidence,route:"fallback"))
         return result?.outcome ?? "Error"
     }
 
@@ -435,6 +447,9 @@ final class AssistantModel {
     private static func clarification(for context: ConversationContext) -> String {
         let de = Locale.current.language.languageCode == .german
         switch context {
+        case .regional:
+            return de ? "Meinst du ein anderes Land, einen Zeitraum, ein Verkehrsmittel oder einen Vergleich? Der bisherige Gebietsfilter bleibt erhalten." :
+                        "Do you mean another country, a date range, a travel mode or a comparison? The current region is retained."
         case .destination:
             return de ? "Meinst du ein anderes Land oder einen Zeitraum? Zum Beispiel: „Und in Italien?“ oder „Nur 2019?“. Den bisherigen Filter behalte ich." :
                         "Do you mean another country or a date range? Try “And in Italy?” or “Only 2019?”. The current filter is retained."
@@ -460,6 +475,9 @@ final class AssistantModel {
         let source = "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf")
         switch plan {
         case .clarify: return clarification
+        case .regional(let query):
+            let result = try await RecordedEvidence.regional(query,container:DataStore.shared)
+            return Resolution(text:result.text + source,evidence:result)
         case .filter(let filter):
             let body = try await filter.summary(in:DataStore.shared)
             let q = LocalQuery.normalized(question)

@@ -106,3 +106,16 @@ Verfügbares und nicht verfügbares Systemmodell prüfen; freie lokale Antwort s
 | Datenschutz | vollständige Sendevorschau, lokale Archivlöschung, kein ungeprüfter Kontextversand, Diagnoseexport, ASC-Datenschutzangaben manuell verifizieren |
 | Apple PCC | nicht aktiviert; Apple-Managed-Entitlement und tatsächliche Laufzeitverfügbarkeit erforderlich |
 | TestFlight | je Paket Commit und Apple-Build-ID getrennt prüfen; pending ist keine erfolgreiche Archivierung oder Installierbarkeit |
+
+### Regression regionale Streckenabfragen
+| Dialog/Test | Erwartung |
+|---|---|
+| Wo war ich in Norwegen? → Wie viel Strecke hab ich in Norwegen zurückgelegt? → Und davon 2022? → Wie viel davon mit dem Auto? | Lokale Auswertung, Gebiets-/Zeit-/Aktivitätsfilter erhalten, kein HTTP-Aufruf |
+| Vergleiche das mit meinen Reisen nach Italien / Vergleiche 2022 mit 2024 | Zwei vergleichbare Datensichten; Unterschiede nur je Datenart bei vorhandenen Belegen |
+| Zeige mir die längste Strecke auf der Karte | Längster belegter Quellweg je Datenart, Kartenhinweis nicht ausgeschnittene Segmente |
+| Wie viele Kilometer bin ich 2024 in Niedersachsen mit dem Fahrrad gefahren? / English train query | Gebiet, Zeit, Verkehrsmittel kombiniert |
+| Nicht unterstützte Mehrfachjahre oder mehrere Verkehrsmittel | Rückfrage statt stiller Ausweitung |
+| Synthetische Binnen-/Grenz-/Zeit-/Lückenfälle und Google-Endpunkte | GPS anteilig, keine Grenzaktivität als sichere Binnenstrecke; getrennte Datenarten |
+| Fehlende Ortsnamen in Trefferliste | Kein automatischer Versand; Bestätigung, max. 8 Koordinaten an Apple, nur temporäre Namen |
+| Lange Antwort scrollen / Tastatur / große Schrift | Eingabe mit deckendem Hintergrund, keine überlagerten Antworttexte |
+| HTTP 400 | Verständlicher Hinweis, lokaler nicht aufgelöster Fallback behauptet keine berechnete Strecke |

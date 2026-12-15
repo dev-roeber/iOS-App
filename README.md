@@ -66,3 +66,5 @@ Monitoring: manuelle private Gateway-Momentaufnahme, modellbezogene lokale Messw
 Apple Intelligence: freier lokaler Streaming-Chat und separat gekennzeichnete lokale Erläuterung vorhandener Fakten; kein PCC ohne Managed Entitlement.
 
 Qualität: CI mit Core-, Simulator- und statischen Konfigurationsprüfungen. Live- und Geräteabnahme je Anbieter bleibt ausdrücklich getrennt.
+
+Regionale Streckenabfragen: Länder/Bundesländer, Zeit und klassifiziertes Verkehrsmittel kombinierbar; GPS-Teilwege und Google-Aktivitätswerte getrennt, Kartenbelege und optionale Ortsnamen nach Bestätigung. Siehe KI-Architektur für Grenzen der Berechnung.

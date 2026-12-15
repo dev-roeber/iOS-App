@@ -16,6 +16,119 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
     var world: [PersistentIdentifier] = []
     var air: [Row] = []
     var output: TravelPlan.Output? = nil
+    var mapNote: String? = nil
+    var openMap = false
+
+    private nonisolated struct RegionalReport: Sendable {
+        var title: String
+        var measured = 0.0
+        var estimated = 0.0
+        var measuredRows: [Row] = []
+        var estimatedRows: [Row] = []
+        var gaps = 0
+        var ambiguousActivities = 0
+
+        func lines(de:Bool) -> [String] {
+            var lines = [title]
+            lines.append((de ? "Aufgezeichnete Teilstrecken: " : "Recorded in-region paths: ") +
+                         (measuredRows.isEmpty ? "—" : Formatting.distance(measured)) +
+                         " (" + String(measuredRows.count) + (de ? " Wege)" : " tracks)"))
+            lines.append((de ? "Google-Aktivitäten · beide Endpunkte im Gebiet: " : "Google activities · both endpoints in region: ") +
+                         (estimatedRows.isEmpty ? "—" : Formatting.distance(estimated)) +
+                         " (" + String(estimatedRows.count) + (de ? " Aktivitäten)" : " activities)"))
+            if measuredRows.isEmpty && estimatedRows.isEmpty {
+                lines.append(de ? "Keine ausreichend belegte Strecke gefunden. Das bedeutet nicht 0 km." : "No sufficiently evidenced distance found. This does not mean 0 km.")
+            }
+            if gaps > 0 { lines.append(de ? "Nicht zurechenbare GPS-Abschnitte: \(gaps)" : "Unassignable GPS segments: \(gaps)") }
+            if ambiguousActivities > 0 { lines.append(de ? "Aktivitäten mit unklarer Gebiets-/Zeitzuteilung: \(ambiguousActivities)" : "Activities with uncertain region/time allocation: \(ambiguousActivities)") }
+            return lines
+        }
+    }
+
+    @concurrent
+    static func regional(_ query: RegionalDistanceQuery, container:ModelContainer) async throws -> Self {
+        let de = Locale.current.language.languageCode == .german
+        let first = try await regionalReport(query.scope,container:container,de:de)
+        var lines = first.lines(de:de)
+        var rows = first.measuredRows + first.estimatedRows
+        if let comparison = query.comparison {
+            let second = try await regionalReport(comparison,container:container,de:de)
+            lines += [""] + second.lines(de:de)
+            if !first.measuredRows.isEmpty && !second.measuredRows.isEmpty {
+                lines.append((de ? "Differenz aufgezeichneter Teilstrecken (erstes minus zweites Gebiet/Zeitraum): " : "Recorded path difference (first minus second): ") +
+                             (first.measured >= second.measured ? "+" : "−") + Formatting.distance(abs(first.measured-second.measured)))
+            }
+            if !first.estimatedRows.isEmpty && !second.estimatedRows.isEmpty {
+                lines.append((de ? "Differenz Google-Aktivitätswerte: " : "Google activity distance difference: ") +
+                             (first.estimated >= second.estimated ? "+" : "−") + Formatting.distance(abs(first.estimated-second.estimated)))
+            }
+            rows += second.measuredRows + second.estimatedRows
+            lines.append(de ? "Vergleich nur der jeweils vorhandenen Belege, keine Aussage über vollständige Reisen." : "Comparison of available evidence only, not complete journeys.")
+        } else if query.output == .longest {
+            rows = Array(first.measuredRows.prefix(1)) + Array(first.estimatedRows.prefix(1))
+            lines += [de ? "Längste belegte Einzelwege nach Datenart:" : "Longest evidenced tracks by source:"] + rows.map(\.text)
+        }
+        lines.append(de ? "GPS: näherungsweise innerhalb Natural-Earth-Grenzen, Teilabschnitte bis 250 m abgetastet. Lücken über 20 km bzw. 30 min ausgeschlossen. Google: gespeicherter Aktivitätswert, kein nachgewiesener Binnenverlauf; nicht zur GPS-Summe addiert. Ohne Verkehrsmittelfilter haben Google-Rohpfade am selben Tag Vorrang. Unklassifizierte GPS-Wege entfallen bei Verkehrsmittelfiltern." :
+                         "GPS: approximate length inside Natural Earth borders, sampled at up to 250 m. Gaps over 20 km or 30 min excluded. Google: stored activity distance, not a proven in-region path; not added to GPS totals. Without a mobility filter, raw Google paths take priority on the same day. Unclassified GPS paths are excluded when filtering by mobility.")
+        // The same track may appear in both comparison periods. Evidence IDs
+        // are unique; the numeric report still compares the independent scopes.
+        var seen = Set<PersistentIdentifier>()
+        rows = rows.filter { seen.insert($0.id).inserted }
+        if query.output != .longest { rows.sort { $0.date > $1.date } }
+        return Self(text:lines.joined(separator:"\n"),rows:rows,places:false,
+                    mapNote:de ? "Karte zeigt vollständige Quellwege bzw. Start–Ziel-Linien, nicht die ausgeschnittenen Gebietsabschnitte." : "Map shows full source tracks or endpoint lines, not clipped in-region segments.",
+                    openMap:query.output == .longest)
+    }
+
+    @concurrent
+    private static func regionalReport(_ scope:RegionalScope,container:ModelContainer,de:Bool) async throws -> RegionalReport {
+        let context = ModelContext(container)
+        let country = try scope.country.indexed()
+        var title = scope.country.displayName
+        if let range = scope.interval {
+            title += " · " + range.lowerBound.formatted(date:.abbreviated,time:.omitted) + " – " +
+                range.upperBound.addingTimeInterval(-1).formatted(date:.abbreviated,time:.omitted)
+        } else { title += de ? " · gesamter gespeicherter Verlauf" : " · all recorded history" }
+        if let activity = scope.activity { title += " · " + activity.label(german:de) }
+        var result = RegionalReport(title:title)
+        var measured: [(Double,Row)] = []
+        var estimated: [(Double,Row)] = []
+        try context.enumerate(FetchDescriptor<Day>(),batchSize:64) { day in
+            try Task.checkCancellation()
+            let tracks = day.tracks ?? []
+            let raw = tracks.contains { $0.source == .googleTimeline && !$0.isGoogleActivity && $0.pointCount >= 2 }
+            for track in tracks {
+                try Task.checkCancellation()
+                if let activity = scope.activity {
+                    guard track.activityType != nil, Mobility(track.activityType) == activity else { continue }
+                }
+                if let interval = scope.interval,let start = track.startDate,let end = track.endDate,
+                   end < interval.lowerBound || start >= interval.upperBound { continue }
+                let points = track.points
+                let date = track.startDate ?? day.date
+                if track.isGoogleActivity {
+                    if raw && scope.activity == nil { continue }
+                    guard let meters = RegionalDistance.endpointEstimate(points,meters:track.distanceMeters,country:country,interval:scope.interval) else {
+                        if points.contains(where:country.contains) { result.ambiguousActivities += 1 }
+                        continue
+                    }
+                    result.estimated += meters
+                    estimated.append((meters,Row(id:track.persistentModelID,date:date,
+                        text:scope.country.displayName + " · " + Mobility(track.activityType).label(german:de) + " · " + Formatting.distance(meters) + (de ? " · Google (Endpunkte)" : " · Google (endpoints)"),issue:MeasurementIssue.check(meters:meters,start:track.startDate,end:track.endDate) != nil)))
+                } else {
+                    let measure = try RegionalDistance.measured(points,country:country,interval:scope.interval)
+                    result.gaps += measure.excludedGaps
+                    guard measure.meters > 0 else { continue }
+                    result.measured += measure.meters
+                    measured.append((measure.meters,Row(id:track.persistentModelID,date:date,
+                        text:scope.country.displayName + " · " + Formatting.distance(measure.meters) + (de ? " · GPS-Teilabschnitt" : " · recorded portion"),issue:measure.excludedGaps > 0)))
+                }
+            }
+        }
+        result.measuredRows = measured.sorted { $0.0 > $1.0 }.map { $0.1 }
+        result.estimatedRows = estimated.sorted { $0.0 > $1.0 }.map { $0.1 }
+        return result
+    }
 
     @concurrent
     static func read(_ question: String, container: ModelContainer, destination: DestinationContext? = nil) async throws -> Self? {
@@ -103,7 +216,13 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
 
 struct EvidenceView: View {
     let result: RecordedEvidence
+    @Environment(\.modelContext) private var context
     @State private var page = 0
+    @State private var resolvedNames: [PersistentIdentifier:String] = [:]
+    @State private var attemptedNames: Set<PersistentIdentifier> = []
+    @State private var confirmNames = false
+    @State private var nameTask: Task<Void,Never>?
+    @State private var nameStatus = ""
     private var de: Bool { Locale.current.language.languageCode == .german }
     var body: some View {
         let chunk = Array(result.rows.dropFirst(page * 40).prefix(40))
@@ -115,6 +234,16 @@ struct EvidenceView: View {
                 TravelShare(result:result)
             }
             Text(result.text)
+            if result.places && chunk.contains(where:{ $0.text.isEmpty && !attemptedNames.contains($0.id) }) {
+                Button(de ? "Fehlende Ortsnamen ermitteln" : "Resolve missing place names") { confirmNames = true }
+                    .disabled(nameTask != nil)
+            }
+            if nameTask != nil { ProgressView() }
+            if !nameStatus.isEmpty { Text(nameStatus).font(.caption).foregroundStyle(.secondary) }
+            if !resolvedNames.isEmpty {
+                let names = Set(chunk.compactMap { resolvedNames[$0.id] }).sorted()
+                if !names.isEmpty { Text(names.joined(separator:", ")).font(.subheadline) }
+            }
             if !result.air.isEmpty {
                 Section(de ? "Zugeordnete Flugsegmente" : "Matched flight segments") {
                     ForEach(result.air) { row in
@@ -133,23 +262,57 @@ struct EvidenceView: View {
                 .id(page)
                 .frame(height: 310)
                 .listRowInsets(EdgeInsets())
-            Text(result.places ? (de ? "Besuchspunkte dieser Seite" : "Visits on this page") :
-                 (de ? "Start–Ziel-Verbindungen dieser Seite. Kein tatsächlicher GPS-Verlauf." : "Endpoint connections on this page. Not recorded paths."))
+            Text(result.mapNote ?? (result.places ? (de ? "Besuchspunkte dieser Seite" : "Visits on this page") :
+                 (de ? "Start–Ziel-Verbindungen dieser Seite. Kein tatsächlicher GPS-Verlauf." : "Endpoint connections on this page. Not recorded paths.")))
                 .font(.caption)
             }
             ForEach(chunk) { row in
                 NavigationLink {
-                    EvidenceMap(ids: [row.id], places: result.places).navigationTitle(row.text)
+                    EvidenceMap(ids: [row.id], places: result.places).navigationTitle(resolvedNames[row.id] ?? row.text)
                 } label: {
                     VStack(alignment: .leading) {
                         Text(row.date.formatted(date: .abbreviated, time: .shortened))
-                        if !row.text.isEmpty { Text(row.text).font(.subheadline).foregroundStyle(row.issue ? Color.orange : Color.secondary) }
+                        if let name = resolvedNames[row.id] {
+                            Text(name + (de ? " · Ortsname" : " · Place name")).font(.subheadline)
+                        } else if !row.text.isEmpty { Text(row.text).font(.subheadline).foregroundStyle(row.issue ? Color.orange : Color.secondary) }
                     }
                 }
             }
         }
         .navigationTitle(de ? "Treffer" : "Results")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(de ? "Koordinaten an Apple Karten senden?" : "Send coordinates to Apple Maps?",isPresented:$confirmNames) {
+            Button(de ? "Bis zu 8 Ortsnamen abrufen" : "Resolve up to 8 names") { resolveNames(chunk) }
+        } message: {
+            Text(de ? "Nur fehlende Namen dieser Ergebnisse. Bis zu 8 Besuchskoordinaten werden zur Ortsnamenermittlung an Apple übermittelt. Kein KI-Anbieter und keine automatische Speicherung oder Synchronisierung." : "Only missing names in these results. Up to 8 visit coordinates are sent to Apple to resolve place names. No AI provider, automatic saving or sync.")
+        }
+        .onDisappear { nameTask?.cancel() }
+    }
+
+    private func resolveNames(_ chunk:[RecordedEvidence.Row]) {
+        guard nameTask == nil else { return }
+        let ids = Array(chunk.filter { $0.text.isEmpty && !attemptedNames.contains($0.id) }.prefix(8).map(\.id))
+        nameStatus = ""
+        nameTask = Task { @MainActor in
+            defer { nameTask = nil }
+            let descriptor = FetchDescriptor<Visit>(predicate:#Predicate { ids.contains($0.persistentModelID) })
+            guard let visits = try? context.fetch(descriptor) else {
+                nameStatus = de ? "Besuche konnten nicht geladen werden." : "Could not load visits."
+                return
+            }
+            var found = 0
+            for visit in visits {
+                guard !Task.isCancelled else { return }
+                let id = visit.persistentModelID
+                let name = if let known = visit.name,!known.isEmpty { known } else {
+                    await PlaceNameService.city(latitude:visit.latitude,longitude:visit.longitude)
+                }
+                guard !Task.isCancelled else { return }
+                attemptedNames.insert(id)
+                if let name,!name.isEmpty { resolvedNames[id] = name; found += 1 }
+            }
+            nameStatus = de ? "\(found) von \(visits.count) Ortsnamen gefunden. Nur in dieser Ansicht." : "\(found) of \(visits.count) names found. This view only."
+        }
     }
 }
 

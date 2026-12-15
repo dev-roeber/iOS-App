@@ -6,6 +6,7 @@ public enum ConversationContext: Sendable {
     case empty
     case period(HistoryFilter, distance: Bool)
     case destination(DestinationContext)
+    case regional(RegionalScope)
     case travel(TravelPlan)
 
     public var filter: HistoryFilter? {
@@ -18,6 +19,10 @@ public enum ConversationContext: Sendable {
     }
     public var destination: DestinationContext? {
         if case .destination(let value) = self { return value }
+        return nil
+    }
+    public var region: RegionalScope? {
+        if case .regional(let value) = self { return value }
         return nil
     }
     public var travel: TravelPlan? {
@@ -42,6 +47,7 @@ public enum ConversationContext: Sendable {
 /// A local tool selection is a typed value, not generated executable code.
 public enum AssistantQueryPlan: Sendable {
     case filter(HistoryFilter)
+    case regional(RegionalDistanceQuery)
     case destination(DestinationContext)
     case travel(TravelPlan)
     case query(LocalQuery)
@@ -51,9 +57,21 @@ public enum AssistantQueryPlan: Sendable {
     public static func parse(_ question: String, context: ConversationContext,
                              now: Date = .now, calendar: Calendar = .current) -> Self {
         guard LocalQuery.accepts(question) else { return .clarify }
+        // A visit scope can seed a distance question, but a plain visit
+        // follow-up retains its original visit semantics.
+        let prior = context.region ?? context.destination.map { RegionalScope(country:$0.destination,interval:$0.interval) }
+        if let value = RegionalDistanceQuery.parse(question,previous:context.region,now:now,calendar:calendar) {
+            return .regional(value)
+        }
+        if context.region == nil, let prior,
+           let value = RegionalDistanceQuery.parse(question,previous:prior,now:now,calendar:calendar),
+           RegionalDistanceQuery.isDistanceReference(question) {
+            return .regional(value)
+        }
         if let value = DestinationContext.parse(question, previous:context.destination, now:now, calendar:calendar) {
             return .destination(value)
         }
+        if RegionalDistanceQuery.needsClarification(question,previous:context.region) { return .clarify }
         // An explicitly new period/activity query takes precedence over old trip state.
         if let value = HistoryFilter.parse(question, previous:context.filter, now:now, calendar:calendar) {
             return .filter(value)

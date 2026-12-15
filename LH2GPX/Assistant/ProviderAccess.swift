@@ -152,6 +152,7 @@ enum ProviderAccess {
             case .invalidResponse: return de ? "Ungültige HTTP-Antwort." : "Invalid HTTP response."
             case .http(let code):
                 switch code {
+                case 400: return de ? "HTTP 400 · Anbieter hat die Anfrage abgelehnt. Modell, Antwortlimit und Gateway-Kontextbudget prüfen." : "HTTP 400 · Provider rejected the request. Check model, output limit and gateway context budget."
                 case 401,403: return de ? "HTTP \(code) · Authentifizierung oder Berechtigung." : "HTTP \(code) · Authentication or permission."
                 case 429: return de ? "HTTP 429 · Anbieter ausgelastet oder Rate-Limit." : "HTTP 429 · Provider busy or rate limited."
                 default: return "HTTP \(code)"

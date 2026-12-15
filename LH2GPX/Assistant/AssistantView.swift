@@ -29,7 +29,7 @@ struct AssistantView: View {
                 if let worldResult { EvidenceView(result:worldResult) }
             }
             .onChange(of: model.messages.last?.id) {
-                if let evidence = model.messages.last?.evidence, evidence.output == .map, !evidence.world.isEmpty {
+                if let evidence = model.messages.last?.evidence, (evidence.openMap && !evidence.rows.isEmpty) || (evidence.output == .map && !evidence.world.isEmpty) {
                     inputFocused = false
                     worldResult = evidence
                     showWorld = true
@@ -136,8 +136,12 @@ struct AssistantView: View {
                 if model.isResponding { withAnimation(.smooth) { proxy.scrollTo("thinking", anchor: .bottom) } }
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            inputBar
+        .safeAreaInset(edge: .bottom,spacing:0) {
+            VStack(spacing:0) {
+                Divider()
+                inputBar.padding(.top,Theme.Spacing.s)
+            }
+            .background { Theme.background.ignoresSafeArea(edges:.bottom) }
         }
     }
 

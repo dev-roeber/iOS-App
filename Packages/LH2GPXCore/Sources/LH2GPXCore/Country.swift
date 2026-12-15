@@ -27,13 +27,18 @@ public struct Country: Sendable {
         let q = LocalQuery.normalized(question)
         let prefixes = ["war ich mal in ","war ich einmal in ","wann war ich in ","wo war ich in ","war ich schon mal in ","war ich schon einmal in ","war ich jemals in ","war ich in ","when was i in ","where was i in ","have i ever been to ","have i been to "]
         guard let prefix = prefixes.first(where: { q.hasPrefix($0) }) else { return nil }
-        var name = String(q.dropFirst(prefix.count))
-        if let article = ["den ","der ","the "].first(where: { name.hasPrefix($0) }) { name.removeFirst(article.count) }
+        return named(String(q.dropFirst(prefix.count)), statesAllowed:statesAllowed,
+                     whereAsked:prefix.hasPrefix("wo ") || prefix.hasPrefix("where "))
+    }
+
+    public static func named(_ text:String, statesAllowed:Bool = true, whereAsked:Bool = false) -> Self? {
+        var name = LocalQuery.normalized(text)
+        if let article = ["den ","der ","the ","dem "].first(where: { name.hasPrefix($0) }) { name.removeFirst(article.count) }
         if statesAllowed, let state = states.first(where:{ LocalQuery.normalized($0.value) == name }) {
-            return Country(code:state.key,whereAsked:prefix.hasPrefix("wo ") || prefix.hasPrefix("where "))
+            return Country(code:state.key,whereAsked:whereAsked)
         }
         guard let code = names[name] else { return nil }
-        return Country(code: code, whereAsked: prefix.hasPrefix("wo ") || prefix.hasPrefix("where "))
+        return Country(code:code,whereAsked:whereAsked)
     }
 
     private struct Edge: Sendable { let x,y,u,v: Double }
@@ -128,8 +133,25 @@ public struct DestinationContext: Sendable {
         if let direct = Country.destination(question) {
             return Self(destination: direct, interval: nil)
         }
-        guard let previous else { return nil }
         let normalized = LocalQuery.normalized(question)
+        let words = normalized.split(separator:" ").map(String.init)
+        if words.count >= 4 {
+            for split in stride(from:words.count-1,through:3,by:-1) {
+                if let direct = Country.destination(words.prefix(split).joined(separator:" ")),
+                   let range = RegionalScope.dates(words.dropFirst(split).joined(separator:" "),now:now,calendar:calendar) {
+                    return Self(destination:direct,interval:range)
+                }
+            }
+        }
+        for prefix in ["wann war ich ","wo war ich ","when was i ","where was i "] where normalized.hasPrefix(prefix) {
+            let body = String(normalized.dropFirst(prefix.count))
+            if let split = body.range(of:" in "),
+               let interval = RegionalScope.dates(String(body[..<split.lowerBound]),now:now,calendar:calendar),
+               let country = Country.named(String(body[split.upperBound...]),whereAsked:prefix.hasPrefix("wo ") || prefix.hasPrefix("where ")) {
+                return Self(destination:country,interval:interval)
+            }
+        }
+        guard let previous else { return nil }
         for prefix in ["und in ", "and in ", "and what about ", "was ist mit "] where normalized.hasPrefix(prefix) {
             let name = String(normalized.dropFirst(prefix.count))
             let intent = previous.destination.whereAsked ? "wo war ich in " : "wann war ich in "
@@ -138,7 +160,7 @@ public struct DestinationContext: Sendable {
         }
         for prefix in ["nur ", "only ", "und im ", "and in "] where normalized.hasPrefix(prefix) {
             let phrase = String(normalized.dropFirst(prefix.count))
-            guard let interval = LocalQuery.dates(phrase, now: now, calendar: calendar) else { continue }
+            guard let interval = RegionalScope.dates(phrase, now: now, calendar: calendar) else { continue }
             return Self(destination: previous.destination, interval: interval)
         }
         return nil
