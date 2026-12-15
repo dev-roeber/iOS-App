@@ -54,7 +54,8 @@ public struct RouteReplay: Sendable {
             let mid = (lo + hi + 1) / 2
             if offsets[mid] <= t { lo = mid } else { hi = mid - 1 }
         }
-        let a = points[lo]
+        var a = points[lo]
+        if let elevation = a.elevation, !elevation.isFinite { a.elevation = nil }
         let date = points[0].timestamp!.addingTimeInterval(t)
         if t == offsets[lo] || lo == points.count - 1 {
             return Sample(point: a, date: date, meters: distances[lo], speed: nil, isInterpolated: false)

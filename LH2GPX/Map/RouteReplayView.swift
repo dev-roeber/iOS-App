@@ -152,7 +152,7 @@ private struct RouteReplayView: View {
                     elevationChart
                 }
                 if let visit = timedVisits.first(where: { $0.start <= sample.date && sample.date <= $0.end }) {
-                    Label("Zeitgleicher Aufenthalt: " + visit.name, systemImage: "mappin.circle")
+                    Label { Text("Zeitgleicher Aufenthalt: \(visit.name)") } icon: { Image(systemName: "mappin.circle") }
                         .font(.caption).foregroundStyle(.secondary)
                     Text("Separate Besuchsdaten, keine Zuordnung zur GPS-Strecke.").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -178,6 +178,7 @@ private struct RouteReplayView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                if motion.level < .balanced { Text("Automatische Wiedergabe pausiert · Zeitregler bleibt verfügbar.").font(.caption).foregroundStyle(.secondary) }
                 Text("Lücken über 5 Minuten werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.")
                     .font(.caption).foregroundStyle(.secondary)
             }

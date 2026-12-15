@@ -42,3 +42,9 @@ private func replayPoint(_ seconds: Double, _ lon: Double, elevation: Double? = 
     #expect(result.lookupSeconds >= 0)
     print("Replay benchmark: \(result.points) points, \(result.lookups) lookups, prepare \(result.preparationSeconds)s, lookups \(result.lookupSeconds)s")
 }
+
+@Test func replayDoesNotExposeNonfiniteElevation() throws {
+    let path = try RouteReplay(points: [replayPoint(0, 8, elevation: .infinity), replayPoint(10, 8.01, elevation: 20)])
+    #expect(path.sample(at: 0).point?.elevation == nil)
+    #expect(path.sample(at: 5).point?.elevation == nil)
+}

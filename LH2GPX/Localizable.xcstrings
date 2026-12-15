@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Automatische Wiedergabe pausiert · Zeitregler bleibt verfügbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic replay paused · time slider remains available."
+          }
+        }
+      }
+    },
+    "Zeitgleicher Aufenthalt: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simultaneous visit: %@"
+          }
+        }
+      }
+    },
     "Automatisch abspielen": {
       "localizations": {
         "en": {

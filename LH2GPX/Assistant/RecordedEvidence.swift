@@ -308,7 +308,7 @@ struct EvidenceView: View {
                 Stepper((de ? "Seite " : "Page ") + String(page+1) + " / " + String((result.rows.count+39)/40),
                         value: $page, in: 0...((result.rows.count-1)/40))
             }
-            EvidenceTimelineCard(rows: chunk)
+            EvidenceTimelineCard(rows: chunk).id(page)
             EvidenceMap(ids: chunk.map(\.id), places: result.places)
                 .id(page)
                 .frame(height: 310)
