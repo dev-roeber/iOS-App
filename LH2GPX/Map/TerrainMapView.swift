@@ -18,6 +18,7 @@ struct TerrainMapView: UIViewRepresentable {
     var heatmap: HeatmapIndex? = nil
     var heatRevision: UUID? = nil
     var deferContentUpdates = false
+    var fitRequest: Int = 0
     var attributionInset: CGFloat = 0
     /// Meldet den sichtbaren Ausschnitt (z. B. für Offline-Gebiete).
     var onRegionChange: ((MKMapRect) -> Void)?
@@ -60,6 +61,7 @@ struct TerrainMapView: UIViewRepresentable {
         coordinator.updateVisitVisibility(on:map)
         coordinator.updatePhotos(on: map, locations: photoLocations)
         coordinator.updateLive(on: map, points: livePoints)
+        coordinator.handleFitRequest(fitRequest, on: map)
         if map.showsUserLocation != showsUserLocation {
             map.showsUserLocation = showsUserLocation
             if showsUserLocation { map.setUserTrackingMode(.follow, animated: motion.camera) }
@@ -100,6 +102,8 @@ struct TerrainMapView: UIViewRepresentable {
         private var normalVisible = true
         private var dark = false
         private var cameraRevision = 0
+        private var lastFitRequest = 0
+        private var hasFittedContent = false
 
         private var contourOverlay: ContourTileOverlay?
         private var livePolyline: TrackPolyline?
@@ -181,8 +185,10 @@ struct TerrainMapView: UIViewRepresentable {
             if changed, let overlay = heatOverlay {
                 map.removeOverlay(overlay)
                 heatOverlay = nil
+                heatBounds = nil
             }
             heatRevision = revision
+            if index == nil { heatBounds = nil }
             if let index { updateHeatmap(on:map,index:index,dark:dark) }
             return changed
         }
@@ -193,16 +199,14 @@ struct TerrainMapView: UIViewRepresentable {
             if let heatOverlay { map.removeOverlay(heatOverlay) }
             let overlay = HeatTileOverlay(index:index,dark:dark)
             heatOverlay = overlay
-            if initial && heatRevision == nil {
+            if initial || heatBounds == nil {
                 let bounds = index.bounds
                 let world = MKMapRect.world.size.width
                 let rect = MKMapRect(x: bounds.left * world, y: bounds.top * world,
                                      width: (bounds.right - bounds.left) * world,
                                      height: (bounds.bottom - bounds.top) * world)
-                let minimum = 2000 * MKMapPointsPerMeterAtLatitude(rect.origin.coordinate.latitude)
-                let fitted = rect.insetBy(dx: -max(0, minimum - rect.size.width) / 2,
-                                          dy: -max(0, minimum - rect.size.height) / 2)
-                map.setVisibleMapRect(fitted, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: bottomPadding, right: 40), animated: false)
+                heatBounds = rect
+                if initial && heatRevision == nil { fitRect(rect, on: map, animated: false) }
             }
             map.addOverlay(overlay, level: .aboveRoads)
         }
@@ -279,7 +283,27 @@ struct TerrainMapView: UIViewRepresentable {
             }
         }
 
-        private func zoomToContent(_ map: MKMapView) {
+        func handleFitRequest(_ request: Int, on map: MKMapView) {
+            guard request != lastFitRequest else { return }
+            lastFitRequest = request
+            cameraRevision += 1
+            if heatOverlay != nil {
+                // Heat tiles cover the world; use the actual heat bounds instead.
+                if let bounds = heatBounds { fitRect(bounds, on: map, animated: animateCamera) }
+            } else {
+                zoomToContent(map, explicit: true)
+            }
+        }
+
+        private var heatBounds: MKMapRect?
+        private func fitRect(_ source: MKMapRect, on map: MKMapView, animated: Bool) {
+            guard !source.isNull, source.size.width >= 0, source.size.height >= 0 else { return }
+            let minimum = 2_000 * MKMapPointsPerMeterAtLatitude(source.origin.coordinate.latitude)
+            let rect = source.insetBy(dx:-max(0,minimum-source.size.width)/2,dy:-max(0,minimum-source.size.height)/2)
+            map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: min(bottomPadding, map.bounds.height * 0.45), right: 40), animated: animated)
+        }
+
+        private func zoomToContent(_ map: MKMapView, explicit: Bool = false) {
             var rect = MKMapRect.null
             for overlay in map.overlays where overlay is AdaptiveTrackOverlay {
                 rect = rect.union(overlay.boundingMapRect)
@@ -289,10 +313,8 @@ struct TerrainMapView: UIViewRepresentable {
                 rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
             }
             guard !rect.isNull else { return }
-            // Mindestgröße, damit ein einzelner Ort nicht maximal herangezoomt wird.
-            let minimum = 2_000 * MKMapPointsPerMeterAtLatitude(rect.origin.coordinate.latitude)
-            rect = rect.insetBy(dx:-max(0,minimum-rect.size.width)/2,dy:-max(0,minimum-rect.size.height)/2)
-            map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: bottomPadding, right: 40), animated: false)
+            fitRect(rect, on: map, animated: animateCamera && (explicit || hasFittedContent))
+            hasFittedContent = true
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
@@ -393,6 +415,7 @@ struct TerrainMapView: UIViewRepresentable {
             if let cluster = annotation as? MKClusterAnnotation {
                 let view = mapView.dequeueReusableAnnotationView(withIdentifier:Self.clusterID,for:cluster)
                 let count = cluster.memberAnnotations.count
+                view.transform = .identity
                 view.image = markerImage(symbol:"",count:count,kind:"cluster")
                 view.centerOffset = .zero
                 view.clusteringIdentifier = nil
@@ -407,6 +430,7 @@ struct TerrainMapView: UIViewRepresentable {
             guard annotation is MKPointAnnotation else { return nil }
             let view = mapView.dequeueReusableAnnotationView(withIdentifier:Self.visitID,for:annotation)
             let photo = annotation is PhotoAnnotation, waypoint = annotation is WaypointAnnotation
+            view.transform = .identity
             view.image = markerImage(symbol:photo ? "camera.fill" : waypoint ? "flag.fill" : "mappin",
                                      kind:photo ? "photo" : waypoint ? "waypoint" : "visit")
             view.centerOffset = .zero
@@ -421,8 +445,18 @@ struct TerrainMapView: UIViewRepresentable {
             return view
         }
 
+        func mapView(_ mapView: MKMapView, didDeselect view: MKAnnotationView) {
+            view.layer.removeAllAnimations()
+            view.transform = .identity
+        }
+
         func mapView(_ mapView:MKMapView,didSelect view:MKAnnotationView) {
-            guard let cluster = view.annotation as? MKClusterAnnotation else { return }
+            guard let cluster = view.annotation as? MKClusterAnnotation else {
+                if animateCamera {
+                    UIView.animate(withDuration: 0.18, animations: { view.transform = CGAffineTransform(scaleX: 1.12, y: 1.12) })
+                }
+                return
+            }
             var rect = MKMapRect.null
             for member in cluster.memberAnnotations {
                 let p = MKMapPoint(member.coordinate)

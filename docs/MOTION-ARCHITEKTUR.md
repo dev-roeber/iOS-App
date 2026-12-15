@@ -38,3 +38,6 @@ Geräteabnahme: Druck/Abbruch/Disabled-Zustände, Symbolwechsel, schnelles Navig
 
 ## Paket 03 – Statistics Motion
 Vorhandene zweistufige Statistikabfrage und Drei-Filter-Cache bleiben erhalten. Bei Invalidierung desselben Filters bleibt der bisherige Snapshot sichtbar und wird als Aktualisierung gekennzeichnet; bei Fehler bleibt der Snapshot mit Retry erhalten. Filterwechsel weiterhin ohne fremde Vorjahreswerte. Zahlenübergänge nur auf KPI-Texten, Diagramm-Metrikwechsel nur auf Monatschart und nur bei aktivem Diagramm-Flag. Auswahl von Verkehrsmitteln per Diagramm/Picker und Wochentags-Hervorhebung. Keine Animation während Scrubbing, keine per-frame DB-Abfragen, keine fiktiven Anteile bei überlappenden Quellen.
+
+## Paket 04 – Map Motion
+Karteninhalt-Einpassaktion mit echtem GPS-/Heatmap-Begrenzungsrechteck, automatische Folge-Fits nur nach erstem Fit und gemäß Kamera-Policy; bestehender Gesten-/Revisionsschutz bleibt erhalten. Selektierte Einzelmarker erhalten einmalige, reduzierte Skalierung, beim Deselektieren/Wiederverwenden zurückgesetzt. Clusterzoom und Follow weiterhin zentral gesteuert. Keine Neuberechnung von LOD oder Heatmap pro Animationsframe. Native Kartenlayer bleiben ohne künstliche Überblendung; animierte Overlay-Opazität/Flugpfade bleiben ein späterer Ausbau.

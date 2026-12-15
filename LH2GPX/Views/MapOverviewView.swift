@@ -16,6 +16,7 @@ struct MapOverviewView: View {
     private let recorder = LocationRecorder.shared
 
     @State private var heatEnabled = false
+    @State private var fitRequest = 0
     @State private var heat: HeatmapIndex?
     @State private var heatRevision: UUID?
     @State private var heatMessage: String?
@@ -78,6 +79,7 @@ struct MapOverviewView: View {
                 heatmap: layer,
                 heatRevision: layer == nil ? nil : heatRevision,
                 deferContentUpdates:importing,
+                fitRequest:fitRequest,
                 attributionInset: controlsHeight + (recorder.isRecording ? 98 : 20),
                 onRegionChange: { OfflineAreaStore.shared.visibleRect = $0 }
             )
@@ -111,6 +113,15 @@ struct MapOverviewView: View {
         }
         .overlay(alignment: .topTrailing) {
             VStack(spacing:8) {
+                Button { fitRequest += 1 } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size:19,weight:.semibold))
+                        .foregroundStyle(MapChrome.ink(colorScheme))
+                        .frame(width:48,height:48)
+                        .mapChrome(in:.circle)
+                }
+                .disabled(importing || recorder.isRecording || (heatEnabled && heat == nil))
+                .accessibilityLabel("Karteninhalt einpassen")
                 Button { options = true } label: {
                     Image(systemName:"square.3.layers.3d")
                         .font(.system(size:19,weight:.semibold))
