@@ -133,7 +133,10 @@ struct ImportDashboard: View {
     private var de:Bool { Locale.current.language.languageCode == .german }
     private var progress:ImportSnapshot { importer.snapshot }
     private var phase:String {
-        switch progress.phase {
+        phaseTitle(progress.phase)
+    }
+    private func phaseTitle(_ value:ImportSnapshot.Phase)->String {
+        switch value {
         case .preparing: de ? "Vorbereitung" : "Preparing"
         case .extracting: de ? "ZIP entpacken und prüfen" : "Extracting and verifying ZIP"
         case .scanning: de ? "Datei lesen und validieren" : "Reading and validating file"
@@ -163,7 +166,6 @@ struct ImportDashboard: View {
                     cloudCard
                     historyCard
                     benchmarkCard
-                    if let message = importer.message { Text(message).font(.subheadline).cardStyle() }
                     if importer.busy && progress.phase != .indexing {
                         Button(role:.destructive) { importer.cancel() } label: {
                             Label(importer.cancelling ? (de ? "Abbruch läuft …" : "Cancelling …") : (progress.recovery ? (de ? "Import pausieren" : "Pause import") : (de ? "Import abbrechen" : "Cancel import")),systemImage:"xmark.circle")
@@ -181,8 +183,19 @@ struct ImportDashboard: View {
     }
     @ViewBuilder private var progressCard:some View {
         VStack(alignment:.leading,spacing:10) {
-            Label(phase,systemImage:progress.phase == .done ? "checkmark.circle.fill" : "arrow.down.circle")
+            Label(phase,systemImage:progress.phase == .failed ? "exclamationmark.triangle.fill" : progress.phase == .done ? "checkmark.circle.fill" : "arrow.down.circle")
                 .font(.headline)
+                .foregroundStyle(progress.phase == .failed ? Color.red : Color.primary)
+            if let message = importer.message {
+                Text(message).font(.subheadline)
+                    .foregroundStyle(progress.phase == .failed ? Color.red : Color.primary)
+            }
+            if let failed = progress.failedPhase {
+                LabeledContent(de ? "Letzte Phase" : "Last phase",value:phaseTitle(failed))
+                if let batch = progress.activeBatch {
+                    LabeledContent(de ? "Tagesbatch" : "Day batch",value:"\(batch) / \(progress.preparedDays)")
+                }
+            }
             if progress.files > 0 {
                 HStack {
                     Text(de ? "Gesamtfortschritt · gewichtet" : "Overall progress · weighted").font(.caption.weight(.medium))
@@ -201,7 +214,7 @@ struct ImportDashboard: View {
                 ProgressView()
                 Text(de ? "Laufende Verarbeitung · genaue Gesamtgröße noch unbekannt" : "Processing · exact total not yet known").font(.caption)
             }
-            if progress.phase == .validating {
+            if progress.phase == .validating || progress.failedPhase == .validating {
                 LabeledContent(de ? "Geprüfte Tagesbatches" : "Validated day batches",value:"\(progress.validatedDays) / \(progress.preparedDays)")
             }
             LabeledContent(de ? "Datei" : "File",value:"\(progress.file) / \(progress.files)")
@@ -242,6 +255,10 @@ struct ImportDashboard: View {
     }
     @ViewBuilder private var preparedCard:some View {
         Text(de ? "Vorbereitet" : "Prepared").font(.headline)
+        if progress.isolatedPoints > 0 {
+            Text(de ? "Einzelpunkt-Aufzeichnungen: \(progress.isolatedPoints.formatted()) (ohne Streckenlänge)" : "Single-point observations: \(progress.isolatedPoints.formatted()) (no route distance)")
+                .font(.caption).foregroundStyle(.secondary)
+        }
         LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
             metric(de ? "Datentage" : "Days",progress.preparedDays,"calendar")
             metric(de ? "Wege" : "Tracks",progress.preparedTracks,"point.topleft.down.to.point.bottomright.curvepath")

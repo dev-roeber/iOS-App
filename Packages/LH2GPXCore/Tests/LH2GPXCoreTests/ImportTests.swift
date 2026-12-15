@@ -348,3 +348,107 @@ struct GPXParserTests {
     #expect(result.totalSeconds >= result.stagingSeconds)
     print("IMPORT_BENCHMARK points=\(result.points) staging_bytes=\(result.bytes) stage_seconds=\(result.stagingSeconds) total_seconds=\(result.totalSeconds)")
 }
+
+@Test func singletonTimelineAndGPXSurviveStagingValidation() throws {
+    let inputs = [
+        #"[{"startTime":"2024-05-01T08:00:00Z","timelinePath":[{"point":"geo:53,8","time":"2024-05-01T08:05:00Z"}]}]"#,
+        #"{"semanticSegments":[{"startTime":"2024-05-02T08:00:00Z","timelinePath":[{"point":"53°, 8°"}]}]}"#,
+        #"{"locations":[{"latitudeE7":530000000,"longitudeE7":80000000,"timestamp":"2024-05-03T08:00:00Z"}]}"#
+    ]
+    let stage = try ImportStaging()
+    defer { stage.cleanup() }
+    var expected = [TrackPoint]()
+    for json in inputs {
+        try GoogleTimelineParser.parse(Data(json.utf8)) { record in
+            guard case .path(let path) = record else { Issue.record("Expected path"); return }
+            #expect(path.points.count == 1)
+            expected += path.points
+            try stage.append(StagedImportRecord(kind:.googleTrack,date:path.start,name:"synthetic",points:path.points))
+        }
+    }
+    let file = stage.folder.appendingPathComponent("synthetic.gpx")
+    try Data(#"<gpx><trk><trkseg><trkpt lat="53" lon="8"><time>2024-05-04T08:00:00Z</time></trkpt></trkseg></trk></gpx>"#.utf8).write(to:file)
+    try GPXParser.stream(fileAt:file) { record in
+        guard case .track(let track) = record else { Issue.record("Expected GPX track"); return }
+        let date = try #require(track.points.first?.timestamp)
+        expected += track.points
+        try stage.append(StagedImportRecord(kind:.gpxTrack,date:date,name:"synthetic",points:track.points))
+    }
+    let batches = try stage.finish()
+    #expect(batches.count == 4)
+    var actual = [TrackPoint]()
+    for batch in batches {
+        try ImportStaging.validate(batch)
+        try ImportStaging.read(batch) { record in
+            #expect(record.pointCount == 1)
+            #expect(record.meters == 0)
+            let blob = try #require(record.blob)
+            actual += try PointCodec.decode(blob)
+        }
+    }
+    #expect(actual == expected)
+}
+
+@Test func invalidStagedTracksRemainRejectedWithReason() throws {
+    let date = Date(timeIntervalSince1970:1_700_000_000)
+    let p = TrackPoint(latitude:53,longitude:8)
+    let invalid:[(StagedImportRecord,ImportStaging.ValidationFailure.Reason)] = [
+        (.init(kind:.googleTrack,date:date,name:nil,points:[]),.pointCount),
+        (.init(kind:.googleTrack,date:date,name:nil,points:[p],activity:"walking"),.pointCount),
+        (.init(kind:.gpxTrack,date:date,name:nil,points:[p],reportedMeters:42),.singletonDistance),
+        (.init(kind:.googleTrack,date:date,name:nil,points:[TrackPoint(latitude:91,longitude:8)]),.coordinate),
+        (.init(kind:.googleTrack,date:date,name:nil,points:[TrackPoint(latitude:53,longitude:8,elevation:.infinity)]),.coordinate)
+    ]
+    for (record,reason) in invalid {
+        let stage = try ImportStaging()
+        defer { stage.cleanup() }
+        try stage.append(.init(kind:.googleTrack,date:date,name:nil,points:[p]))
+        try stage.append(record)
+        let batches = try stage.finish()
+        let batch = try #require(batches.first)
+        do {
+            try ImportStaging.validate(batch)
+            Issue.record("Invalid staged record accepted")
+        } catch let failure as ImportStaging.ValidationFailure {
+            #expect(failure.record == 2)
+            #expect(failure.reason == reason)
+        }
+    }
+}
+
+@Test func multiYearMixedStagingValidation() throws {
+    // Match the reported day and record counts, not the user's location data.
+    var calendar = Calendar(identifier:.gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT:0)!
+    let stage = try ImportStaging(calendar:calendar)
+    defer { stage.cleanup() }
+    let date = Date(timeIntervalSince1970:1_400_000_000)
+    var tracks = 0, visits = 0, points = 0
+    for day in 0..<4_425 {
+        let d = date.addingTimeInterval(Double(day)*86400)
+        let p = TrackPoint(latitude:53,longitude:8,timestamp:d)
+        let q = TrackPoint(latitude:53.001,longitude:8,timestamp:d.addingTimeInterval(60))
+        for i in 0..<10 {
+            let samples = i == 0 ? [p] : [p,q]
+            try stage.append(.init(kind:.googleTrack,date:d,name:nil,points:samples))
+            tracks += 1; points += samples.count
+        }
+        for _ in 0..<(day<1_448 ? 6 : 5) {
+            try stage.append(.init(kind:.googleVisit,date:d,name:nil,latitude:53,longitude:8,start:d,end:nil))
+            visits += 1
+        }
+    }
+    let batches = try stage.finish()
+    #expect(batches.count == 4_425)
+    #expect(tracks == 44_250)
+    #expect(visits == 23_573)
+    var readTracks = 0,readVisits = 0,readPoints = 0
+    for batch in batches {
+        try ImportStaging.validate(batch)
+        try ImportStaging.read(batch) { record in
+            if record.isTrack { readTracks += 1; readPoints += record.pointCount }
+            else { readVisits += 1 }
+        }
+    }
+    #expect(readTracks == tracks && readVisits == visits && readPoints == points)
+}

@@ -148,21 +148,41 @@ public final class ImportStaging {
         }
         guard bytes==batch.bytes,(try handle.read(upToCount:1))?.isEmpty != false else { throw Failure.corrupt }
     }
+    /// Content failures identify the record ordinal and a stable, non-sensitive
+    /// reason. Never include a coordinate, timestamp, filename or raw record.
+    public struct ValidationFailure:Error,Equatable,Sendable {
+        public enum Reason:String,Sendable { case metadata, pointCount, payload, coordinate, singletonDistance, visitShape }
+        public let record:Int
+        public let reason:Reason
+    }
+
     /// Read all staged records before permitting any database mutation.
-    /// The caller can yield between days and report completed validations.
+    /// A valid isolated observation is a one-point track, not a corrupt route.
     public static func validate(_ batch:DayBatch) throws {
+        var ordinal = 0
         try read(batch) { record in
+            ordinal += 1
+            func fail(_ reason:ValidationFailure.Reason) -> ValidationFailure {
+                ValidationFailure(record:ordinal,reason:reason)
+            }
             guard record.date.timeIntervalSinceReferenceDate.isFinite,
-                  record.meters.isFinite,record.meters >= 0 else { throw Failure.corrupt }
+                  record.meters.isFinite,record.meters >= 0,
+                  record.start?.timeIntervalSinceReferenceDate.isFinite != false,
+                  record.end?.timeIntervalSinceReferenceDate.isFinite != false else { throw fail(.metadata) }
             switch record.kind {
             case .googleTrack,.gpxTrack:
-                guard let blob = record.blob,record.pointCount >= 2,record.pointCount <= 20_000,
-                      let points = try? PointCodec.decode(blob),points.count == record.pointCount,
-                      points.allSatisfy({ $0.isValid }) else { throw Failure.corrupt }
+                guard (1...20_000).contains(record.pointCount),
+                      record.activity == nil || record.pointCount == 2 else { throw fail(.pointCount) }
+                guard let blob = record.blob,blob.count == 5+32*record.pointCount,
+                      let points = try? PointCodec.decode(blob),points.count == record.pointCount else { throw fail(.payload) }
+                guard points.allSatisfy({ $0.isValid &&
+                    $0.timestamp?.timeIntervalSinceReferenceDate.isFinite != false &&
+                    $0.elevation?.isFinite != false }) else { throw fail(.coordinate) }
+                guard record.pointCount != 1 || record.meters == 0 else { throw fail(.singletonDistance) }
             case .googleVisit,.gpxWaypoint:
-                guard record.blob == nil,record.pointCount == 1,
-                      let lat = record.latitude,let lon = record.longitude,
-                      TrackPoint(latitude:lat,longitude:lon).isValid else { throw Failure.corrupt }
+                guard record.blob == nil,record.pointCount == 1,record.meters == 0 else { throw fail(.visitShape) }
+                guard let lat = record.latitude,let lon = record.longitude,
+                      TrackPoint(latitude:lat,longitude:lon).isValid else { throw fail(.coordinate) }
             }
         }
     }

@@ -270,17 +270,25 @@ final class ImportCoordinator {
             case .tooManyFiles: return de ? "Maximal 128 Dateien pro Import." : "At most 128 files per import."
             case .recoveryPending: return de ? "Ein vorbereiteter Import ist noch vorhanden." : "A prepared import is pending."
             case .memoryPressure: return de ? "Zu wenig verfügbarer Prozessspeicher. Import angehalten; vorhandener Checkpoint bleibt erhalten." : "Insufficient process memory. Import stopped; any existing checkpoint is retained."
+            case .duplicateDay: return de ? "Mehrere vorhandene Datenbanktage mit demselben Datum. Speicherung sicher gestoppt (DB-01)." : "Multiple existing database days share the same date. Saving stopped safely (DB-01)."
             case .invalidFile: return de ? "Nicht unterstütztes Dateiformat." : "Unsupported file format."
             }
+        }
+        if let failure = error as? ImportStaging.ValidationFailure {
+            let code = "VAL-" + failure.reason.rawValue
+            return de ? "Integritätsprüfung: ungültiger Datensatz Nr. \(failure.record) im Tagesbatch (\(code)). Keine weiteren Tage gespeichert." :
+                        "Integrity check: invalid record #\(failure.record) in day batch (\(code)). No further days saved."
         }
         if let failure = error as? ImportStaging.Failure {
             switch failure {
             case .limits: return de ? "Sicherheitslimit der Importablage erreicht. Teile die Dateien in kleinere Zeiträume auf." : "Import staging limit reached. Split files into smaller date ranges."
             case .diskSpace: return de ? "Zu wenig freier Speicherplatz für die Importablage." : "Insufficient free space for import staging."
-            case .corrupt: return de ? "Importablage oder Datenbank nicht eindeutig lesbar. Keine weiteren Tage gespeichert." : "Staging or database could not be read unambiguously. No further days saved."
+            case .corrupt: return de ? "Importablage oder Checkpoint konnte nicht eindeutig geprüft werden (STG-01). Keine weiteren Tage gespeichert." : "Staging or checkpoint could not be verified (STG-01). No further days saved."
             }
         }
-        return de ? "Datei oder Speicherung fehlgeschlagen. Bereits gespeicherte Tage bleiben erhalten." : "File or database save failed. Previously saved days are retained."
+        let ns = error as NSError
+        // Only a numeric error code; localizedDescription/userInfo may contain private paths.
+        return de ? "Datei oder Speicherung fehlgeschlagen (IO-\(ns.code)). Bereits gespeicherte Tage bleiben erhalten." : "File or database save failed (IO-\(ns.code)). Previously saved days are retained."
     }
 }
 

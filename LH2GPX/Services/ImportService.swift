@@ -23,6 +23,9 @@ nonisolated struct ImportSnapshot: Sendable {
     var stagedBytes:Int64 = 0
     var preparedDays = 0
     var validatedDays = 0
+    var failedPhase:Phase?
+    var activeBatch:Int?
+    var isolatedPoints = 0
     var overallFraction = 0.0
     var summary = ImportSummary()
     var elapsed:Double = 0
@@ -53,7 +56,7 @@ nonisolated struct ImportSnapshot: Sendable {
 
 /// One user-initiated worker. No SwiftData models cross the worker boundary.
 nonisolated enum ImportService {
-    enum Failure:Error { case noRecords, invalidFile, unsafeReplacement, unsupportedSize, tooManyFiles, recoveryPending, memoryPressure }
+    enum Failure:Error { case noRecords, invalidFile, unsafeReplacement, unsupportedSize, tooManyFiles, recoveryPending, memoryPressure, duplicateDay }
     private struct DayResult:Sendable {
         var tracks = 0, visits = 0, points = 0, duplicates = 0, replaced = 0, similarVisits = 0
     }
@@ -128,7 +131,10 @@ nonisolated enum ImportService {
             if (state.preparedTracks+state.preparedVisits).isMultiple(of:128),
                ImportResourcePolicy.shouldSuspend(availableBytes:memoryHeadroom()) { throw Failure.memoryPressure }
             try staging.append(record)
-            if record.isTrack { state.preparedTracks += 1; state.preparedPoints += record.pointCount }
+            if record.isTrack {
+                state.preparedTracks += 1; state.preparedPoints += record.pointCount
+                if record.pointCount == 1 { state.isolatedPoints += 1 }
+            }
             else { state.preparedVisits += 1 }
             publish()
         }
@@ -211,6 +217,7 @@ nonisolated enum ImportService {
             state.phase = .validating; state.bytes = 0; state.totalBytes = 0
             publish(force:true)
             for batch in batches {
+                state.activeBatch = state.validatedDays+1
                 try Task.checkCancellation()
                 try await resourceGate { paused in state.memoryPaused = paused; publish(force:true) }
                 try autoreleasepool { try ImportStaging.validate(batch) }
@@ -219,6 +226,7 @@ nonisolated enum ImportService {
                 if state.validatedDays.isMultiple(of:8) { await Task.yield() }
             }
             var checkpoint = ImportCheckpoint(files:state.files,tracks:state.preparedTracks,visits:state.preparedVisits,points:state.preparedPoints,skipped:state.skipped,batches:batches)
+            state.activeBatch = nil
             state.phase = .preview
             publish(force:true)
             try await approve()
@@ -234,6 +242,7 @@ nonisolated enum ImportService {
             savingStarted = .now
             publish(force:true)
             for batch in batches {
+                state.activeBatch = state.summary.days+1
                 try Task.checkCancellation()
                 try await resourceGate { paused in state.memoryPaused = paused; publish(force:true) }
                 // Explicitly yield CPU and memory between short-lived contexts.
@@ -254,6 +263,7 @@ nonisolated enum ImportService {
                 if state.summary.days < state.preparedDays { try await resourceDelay() }
             }
             retain = false
+            state.activeBatch = nil
             state.phase = .indexing
             publish(force:true)
             return state.summary
@@ -262,6 +272,7 @@ nonisolated enum ImportService {
                 checkpoint.paused = true
                 try? checkpoint.write(in:staging.folder)
             }
+            state.failedPhase = state.phase
             state.phase = error is CancellationError ? .cancelled : .failed
             publish(force:true)
             throw error
@@ -359,6 +370,7 @@ nonisolated enum ImportService {
             state.validatedDays = job.counts.days
             publish(force:true)
             for batch in remaining {
+                state.activeBatch = state.validatedDays+1
                 try Task.checkCancellation()
                 try await resourceGate { paused in state.memoryPaused = paused; publish(force:true) }
                 try autoreleasepool { try ImportStaging.validate(batch) }
@@ -369,6 +381,7 @@ nonisolated enum ImportService {
             state.phase = .saving
             publish(force:true)
             for batch in remaining {
+                state.activeBatch = state.summary.days+1
                 try Task.checkCancellation()
                 try await resourceGate { paused in state.memoryPaused = paused; publish(force:true) }
                 let saved = try autoreleasepool { try commit(batch,replace:false,container:container) }
@@ -382,6 +395,7 @@ nonisolated enum ImportService {
                 if state.summary.days<state.preparedDays { try await resourceDelay() }
             }
             try FileManager.default.removeItem(at:folder)
+            state.activeBatch = nil
             state.phase = .indexing; state.overallFraction = 0.99
             publish(force:true)
             return state.summary
@@ -390,6 +404,7 @@ nonisolated enum ImportService {
                 persisted.paused = true
                 try? persisted.write(in:folder)
             }
+            state.failedPhase = state.phase
             state.phase = error is CancellationError ? .cancelled : .failed
             publish(force:true)
             throw error
@@ -466,7 +481,7 @@ nonisolated enum ImportService {
         var descriptor = FetchDescriptor<Day>(predicate:#Predicate { $0.date == date })
         descriptor.fetchLimit = 2
         let matches = try context.fetch(descriptor)
-        guard matches.count<=1 else { throw ImportStaging.Failure.corrupt }
+        guard matches.count<=1 else { throw Failure.duplicateDay }
         let day = matches.first ?? Day(date:date)
         if matches.isEmpty { context.insert(day) }
         var result = DayResult()
