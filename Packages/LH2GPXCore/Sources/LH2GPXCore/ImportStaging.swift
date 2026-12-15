@@ -146,5 +146,46 @@ public final class ImportStaging {
         }
         guard bytes==batch.bytes,(try handle.read(upToCount:1))?.isEmpty != false else { throw Failure.corrupt }
     }
+    /// Read all staged records before permitting any database mutation.
+    /// The caller can yield between days and report completed validations.
+    public static func validate(_ batch:DayBatch) throws {
+        try read(batch) { record in
+            guard record.date.timeIntervalSinceReferenceDate.isFinite,
+                  record.meters.isFinite,record.meters >= 0 else { throw Failure.corrupt }
+            switch record.kind {
+            case .googleTrack,.gpxTrack:
+                guard let blob = record.blob,record.pointCount >= 2,record.pointCount <= 20_000,
+                      let points = try? PointCodec.decode(blob),points.count == record.pointCount,
+                      points.allSatisfy({ $0.isValid }) else { throw Failure.corrupt }
+            case .googleVisit,.gpxWaypoint:
+                guard record.blob == nil,record.pointCount == 1,
+                      let lat = record.latitude,let lon = record.longitude,
+                      TrackPoint(latitude:lat,longitude:lon).isValid else { throw Failure.corrupt }
+            }
+        }
+    }
+
     public static func discard(_ batch:DayBatch) throws { try FileManager.default.removeItem(at:batch.url) }
+}
+
+/// Work-stage estimate, not elapsed-time prediction. Unknown phase offsets
+/// contribute zero; callers preserve the high-water mark across updates.
+public enum ImportWorkProgress {
+    public enum Phase: Sendable { case preparing, extracting, scanning, validating, saving, indexing, done }
+    public static func fraction(phase:Phase,file:Int,files:Int,phaseFraction:Double?) -> Double {
+        let f = phaseFraction.map { $0.isFinite ? max(0,min(1,$0)) : 0 } ?? 0
+        let n = max(1,files)
+        let completed = min(n-1,max(0,file-1))
+        let part:Double
+        switch phase {
+        case .preparing: part = f*0.25
+        case .extracting: part = 0.25+f*0.25
+        case .scanning: part = 0.5+f*0.5
+        case .validating: return 0.45+f*0.10
+        case .saving: return 0.55+f*0.44
+        case .indexing: return 0.99
+        case .done: return 1
+        }
+        return 0.45*(Double(completed)+part)/Double(n)
+    }
 }

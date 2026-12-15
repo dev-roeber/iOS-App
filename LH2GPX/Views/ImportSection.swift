@@ -100,6 +100,7 @@ struct ImportDashboard: View {
         case .preparing: de ? "Vorbereitung" : "Preparing"
         case .extracting: de ? "ZIP entpacken und prüfen" : "Extracting and verifying ZIP"
         case .scanning: de ? "Datei lesen und validieren" : "Reading and validating file"
+        case .validating: de ? "Zwischenablage prüfen" : "Validating staged data"
         case .saving: de ? "Tage speichern" : "Saving days"
         case .indexing: de ? "Suchindex" : "Search index"
         case .done: de ? "Abgeschlossen" : "Complete"
@@ -120,6 +121,15 @@ struct ImportDashboard: View {
                     VStack(alignment:.leading,spacing:10) {
                         Label(phase,systemImage:progress.phase == .done ? "checkmark.circle.fill" : "arrow.down.circle")
                             .font(.headline)
+                        if progress.files > 0 {
+                            HStack {
+                                Text(de ? "Gesamtfortschritt · gewichtet" : "Overall progress · weighted").font(.caption.weight(.medium))
+                                Spacer()
+                                Text(progress.overallFraction.formatted(.percent.precision(.fractionLength(0)))).font(.headline).monospacedDigit()
+                            }
+                            ProgressView(value:progress.overallFraction).tint(Theme.accent)
+                            Text(de ? "Arbeitsphasen, keine Zeitprognose" : "Work stages, not a time prediction").font(.caption2).foregroundStyle(.secondary)
+                        }
                         if let fraction = progress.fraction {
                             Text(fraction.formatted(.percent.precision(.fractionLength(0))))
                                 .font(.system(.largeTitle,design:.rounded).weight(.bold)).monospacedDigit()
@@ -128,6 +138,9 @@ struct ImportDashboard: View {
                         } else if importer.busy {
                             ProgressView()
                             Text(de ? "Laufende Verarbeitung · genaue Gesamtgröße noch unbekannt" : "Processing · exact total not yet known").font(.caption)
+                        }
+                        if progress.phase == .validating {
+                            LabeledContent(de ? "Geprüfte Tagesbatches" : "Validated day batches",value:"\(progress.validatedDays) / \(progress.preparedDays)")
                         }
                         LabeledContent(de ? "Datei" : "File",value:"\(progress.file) / \(progress.files)")
                         if !progress.filename.isEmpty { Text(progress.filename).font(.caption).lineLimit(2).foregroundStyle(.secondary) }

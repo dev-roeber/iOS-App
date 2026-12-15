@@ -13,7 +13,7 @@ nonisolated struct ImportSummary: Sendable {
 }
 
 nonisolated struct ImportSnapshot: Sendable {
-    enum Phase: Sendable { case preparing, extracting, scanning, saving, indexing, done, failed, cancelled }
+    enum Phase: Sendable { case preparing, extracting, scanning, validating, saving, indexing, done, failed, cancelled }
     var phase:Phase = .preparing
     var files = 0
     var file = 0
@@ -27,6 +27,8 @@ nonisolated struct ImportSnapshot: Sendable {
     var preparedPoints = 0
     var stagedBytes:Int64 = 0
     var preparedDays = 0
+    var validatedDays = 0
+    var overallFraction = 0.0
     var summary = ImportSummary()
     var elapsed:Double = 0
     var rate:Double = 0
@@ -41,7 +43,9 @@ nonisolated struct ImportSnapshot: Sendable {
         switch phase {
         case .preparing: totalBytes>0 ? min(1,Double(bytes)/Double(totalBytes)) : nil
         case .extracting,.scanning: totalBytes>0 ? min(1,Double(bytes)/Double(totalBytes)) : nil
-        case .saving,.indexing: preparedDays>0 ? Double(summary.days)/Double(preparedDays) : nil
+        case .validating: preparedDays>0 ? Double(validatedDays)/Double(preparedDays) : nil
+        case .saving: preparedDays>0 ? Double(summary.days)/Double(preparedDays) : nil
+        case .indexing: nil
         case .done: 1
         case .failed,.cancelled: nil
         }
@@ -96,6 +100,20 @@ nonisolated enum ImportService {
             state.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             state.stagedBytes = staging.totalBytes
             state.preparedDays = staging.dayCount
+            let phase:ImportWorkProgress.Phase?
+            switch state.phase {
+            case .preparing: phase = .preparing
+            case .extracting: phase = .extracting
+            case .scanning: phase = .scanning
+            case .validating: phase = .validating
+            case .saving: phase = .saving
+            case .indexing: phase = .indexing
+            case .done: phase = .done
+            case .failed,.cancelled: phase = nil
+            }
+            if let phase {
+                state.overallFraction = max(state.overallFraction,ImportWorkProgress.fraction(phase:phase,file:state.file,files:state.files,phaseFraction:state.fraction))
+            }
             report(state)
             lastReport = now; lastBytes = state.bytes; lastPhase = state.phase
         }
@@ -181,6 +199,15 @@ nonisolated enum ImportService {
             // Never replace existing days if entire source entries were unreadable.
             if replace && state.skipped>0 { throw Failure.unsafeReplacement }
             let batches = try staging.finish()
+            state.phase = .validating; state.bytes = 0; state.totalBytes = 0
+            publish(force:true)
+            for batch in batches {
+                try Task.checkCancellation()
+                try autoreleasepool { try ImportStaging.validate(batch) }
+                state.validatedDays += 1
+                publish()
+                if state.validatedDays.isMultiple(of:8) { await Task.yield() }
+            }
             state.phase = .saving; state.bytes = 0; state.totalBytes = 0
             savingStarted = .now
             publish(force:true)
@@ -200,7 +227,7 @@ nonisolated enum ImportService {
                 let delay = thermal == .critical ? 400 : thermal == .serious || ProcessInfo.processInfo.isLowPowerModeEnabled ? 100 : 15
                 try await Task.sleep(for:.milliseconds(delay))
             }
-            state.phase = .done
+            state.phase = .indexing
             publish(force:true)
             return state.summary
         } catch {

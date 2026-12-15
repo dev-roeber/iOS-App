@@ -264,3 +264,29 @@ struct GPXParserTests {
     #expect(try PointCodec.decode(encoded)==points)
     #expect(throws:PointCodec.DecodingError.self) { try PointCodec.decode(Data(encoded.dropLast())) }
 }
+
+@Test func importStageValidationAndProgress() throws {
+    let stage = try ImportStaging()
+    defer { stage.cleanup() }
+    let date = Date(timeIntervalSince1970:1_700_000_000)
+    try stage.append(StagedImportRecord(kind:.gpxTrack,date:date,name:"test",points:[
+        TrackPoint(latitude:53,longitude:8),TrackPoint(latitude:53.001,longitude:8)
+    ]))
+    let batches = try stage.finish()
+    let batch = try #require(batches.first)
+    try ImportStaging.validate(batch)
+    // Corrupt a staged file without relying on private filename properties.
+    let files = try FileManager.default.contentsOfDirectory(at:stage.folder,includingPropertiesForKeys:nil)
+    let file = try #require(files.first)
+    try Data([0,0,0,0]).write(to:file)
+    #expect(throws:ImportStaging.Failure.self) { try ImportStaging.validate(batch) }
+
+    let p = ImportWorkProgress.self
+    #expect(p.fraction(phase:.preparing,file:1,files:2,phaseFraction:0) == 0)
+    #expect(p.fraction(phase:.scanning,file:2,files:2,phaseFraction:1) == 0.45)
+    #expect(p.fraction(phase:.validating,file:2,files:2,phaseFraction:1) >= 0.55)
+    #expect(p.fraction(phase:.saving,file:2,files:2,phaseFraction:1) >= 0.99)
+    #expect(p.fraction(phase:.indexing,file:2,files:2,phaseFraction:nil) >= 0.99)
+    #expect(p.fraction(phase:.done,file:2,files:2,phaseFraction:nil) == 1)
+    #expect(p.fraction(phase:.scanning,file:1,files:1,phaseFraction:.nan) == 0.225)
+}

@@ -66,13 +66,14 @@ final class ImportCoordinator {
             do {
                 let summary = try await worker.value
                 snapshot.summary = summary
-                snapshot.phase = .done
+                snapshot.phase = .indexing
                 message = de ? "Import abgeschlossen. Alle angezeigten Speicherungen sind lokal bestätigt." : "Import complete. Reported saves are confirmed locally."
                 finishSystem(success:true)
                 // No parallel indexing during the write phase.
                 snapshot.phase = .indexing
                 await SpotlightService.reindexRecent()
                 snapshot.phase = .done
+                snapshot.overallFraction = 1
             } catch {
                 if error is CancellationError {
                     snapshot.phase = .cancelled
@@ -102,24 +103,7 @@ final class ImportCoordinator {
     }
     private func updateSystemProgress() {
         guard let systemTask else { return }
-        // File completion (first half) + locally committed days (second).
-        // A GPX stream has no exact byte offset; use completed files only.
-        let part:Double
-        switch snapshot.phase {
-        case .preparing: part = (snapshot.fraction ?? 0)*0.25
-        case .extracting: part = 0.25+(snapshot.fraction ?? 0)*0.25
-        case .scanning: part = 0.5+(snapshot.fraction ?? 0)*0.5
-        default: part = 1
-        }
-        let fileFraction = (Double(max(0,snapshot.file-1))+part)/Double(max(1,snapshot.files))
-        let progress:Double
-        switch snapshot.phase {
-        case .preparing,.extracting,.scanning: progress = min(0.5,fileFraction*0.5)
-        case .saving,.indexing: progress = 0.5+0.5*(snapshot.fraction ?? 0)
-        case .done: progress = 1
-        case .failed,.cancelled: return
-        }
-        systemTask.progress.completedUnitCount = max(systemTask.progress.completedUnitCount,Int64(progress*10_000))
+        systemTask.progress.completedUnitCount = max(systemTask.progress.completedUnitCount,Int64(snapshot.overallFraction*10_000))
     }
     private func finishSystem(success:Bool) {
         if success { systemTask?.progress.completedUnitCount = 10_000 }
