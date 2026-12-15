@@ -8,6 +8,33 @@ public struct StatsRollup: Sendable {
         public var id: Date { month }
     }
 
+    public struct HistoryMonth: Identifiable, Sendable {
+        public let month: Date
+        public let meters: Double
+        public let recordedDays: Int
+        public let movingDays: Int
+        public let cumulativeMeters: Double
+        public var id: Date { month }
+    }
+
+    /// Only recorded months; repeated observations of a day count once.
+    public var historyMonths: [HistoryMonth] {
+        var groups: [Date: (meters: Double, days: Int, moving: Int)] = [:]
+        for day in days {
+            guard let month = calendar.dateInterval(of: .month, for: day.date)?.start else { continue }
+            groups[month, default: (0, 0, 0)].meters += day.distanceMeters
+            groups[month, default: (0, 0, 0)].days += 1
+            if day.distanceMeters > 0 { groups[month, default: (0, 0, 0)].moving += 1 }
+        }
+        var cumulative = 0.0
+        return groups.keys.sorted().compactMap { month in
+            guard let group = groups[month] else { return nil }
+            cumulative += group.meters
+            return HistoryMonth(month: month, meters: group.meters, recordedDays: group.days,
+                                movingDays: group.moving, cumulativeMeters: cumulative)
+        }
+    }
+
     public struct ActivityValue: Identifiable, Sendable {
         public var name: String
         public var meters: Double

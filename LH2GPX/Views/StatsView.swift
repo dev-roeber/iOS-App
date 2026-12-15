@@ -14,6 +14,29 @@ struct StatsView: View {
     @State private var revision = 0
     @State private var failed = false
     @State private var years: [Int] = []
+    @State private var cache: [Int: StatsModel] = [:]
+    @State private var cacheOrder: [Int] = []
+    @State private var monthMetric: MonthMetric = .distance
+    @State private var selectedMonth: Date?
+    @State private var selectedWeekday: String?
+
+    private enum MonthMetric: String, CaseIterable {
+        case distance, cumulative, days, moving
+        var title: LocalizedStringKey {
+            switch self {
+            case .distance: "Strecke"
+            case .cumulative: "Kumulierte Strecke"
+            case .days: "Erfasste Tage"
+            case .moving: "Tage mit Strecke"
+            }
+        }
+        var isDistance: Bool { self == .distance || self == .cumulative }
+    }
+
+    private struct Request: Equatable {
+        let year: Int?
+        let revision: Int
+    }
 
     var body: some View {
         NavigationStack {
@@ -26,8 +49,8 @@ struct StatsView: View {
                         .padding(.top, Theme.Spacing.xxl)
                 } else if let stats = snapshot {
                     LazyVStack(spacing: Theme.Spacing.m) {
-                        ReviewCard()
                         overview(stats)
+                        ReviewCard()
                         monthsCard(stats)
                         yearComparisonCard(stats)
                         heatmapLink
@@ -37,10 +60,20 @@ struct StatsView: View {
                             Label(Locale.current.language.languageCode == .german ? "Datenqualität · alle Jahre" : "Data quality · all years", systemImage: "checkmark.shield")
                                 .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                         }
-                        activitiesCard(stats)
                         weekdayCard(stats)
                         recordsCard(stats)
-                        placesCard(stats)
+                        if stats.detailsReady {
+                            activitiesCard(stats)
+                            placesCard(stats)
+                        } else {
+                            HStack {
+                                ProgressView()
+                                Text("Orte und Wege werden ausgewertet …")
+                                    .foregroundStyle(Theme.ink2)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .cardStyle()
+                        }
                     }
                     .padding(Theme.Spacing.l)
                 }
@@ -54,19 +87,21 @@ struct StatsView: View {
                 }
             }
             .navigationTitle("Statistik")
-            .task(id: revision) { await reload() }
+            .task(id: Request(year: year, revision: revision)) { await reload() }
             .onChange(of: year) {
-                snapshot = nil
-                revision += 1
+                snapshot = cache[year ?? 0]
+                selectedMonth = nil
+                selectedWeekday = nil
+                failed = false
             }
-            .onChange(of: phase) { if phase == .active { revision += 1 } }
+            .onChange(of: phase) { if phase == .active { invalidate() } }
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
-                if !ImportCoordinator.shared.busy { revision += 1 }
+                if !ImportCoordinator.shared.busy { invalidate() }
             }
             .onChange(of:ImportCoordinator.shared.busy) { _, busy in
-                revision += 1
+                invalidate()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)) { _ in revision += 1 }
+            .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)) { _ in invalidate() }
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 StatsDayDestination(id: id)
             }
@@ -93,19 +128,43 @@ struct StatsView: View {
         }
     }
 
+    private func invalidate() {
+        cache.removeAll()
+        cacheOrder.removeAll()
+        snapshot = nil
+        revision += 1
+    }
+
     private func reload() async {
         guard !ImportCoordinator.shared.busy else { return }
+        let requested = Request(year: year, revision: revision)
+        let key = year ?? 0
         failed = false
+        if let cached = cache[key] {
+            snapshot = cached
+            return
+        }
         do {
-            // Coalesce bursts of saves during imports and CloudKit sync.
-            if snapshot != nil { try await Task.sleep(for: .milliseconds(300)) }
-            let result = try await StatsModel.load(container: context.container, year: year)
+            // Coalesce save bursts; publish scalar results before relationship scans.
+            try await Task.sleep(for: .milliseconds(100))
+            let prepared = try await StatsModel.prepare(container: context.container, year: requested.year)
+            let preview = prepared.preview
             try Task.checkCancellation()
-            years = result.years
+            guard requested == Request(year: year, revision: revision) else { return }
+            years = preview.years
+            if let year, !preview.years.contains(year) { self.year = nil; return }
+            snapshot = preview
+            guard !preview.years.isEmpty else { return }
+            let result = try await StatsModel.complete(container: context.container, prepared: prepared)
+            try Task.checkCancellation()
+            guard requested == Request(year: year, revision: revision) else { return }
             snapshot = result
-            if let year, !result.years.contains(year) { self.year = nil }
+            cache[key] = result
+            cacheOrder.removeAll { $0 == key }
+            cacheOrder.append(key)
+            if cacheOrder.count > 3 { cache.removeValue(forKey: cacheOrder.removeFirst()) }
         } catch {
-            if !Task.isCancelled { failed = true }
+            if !Task.isCancelled, requested == Request(year: year, revision: revision) { failed = true }
         }
     }
 
@@ -196,28 +255,66 @@ struct StatsView: View {
             tile("Strecke", Formatting.distance(stats.totalMeters), symbol: "point.topleft.down.to.point.bottomright.curvepath")
             tile("Tage", "\(stats.dayCount)", symbol: "calendar")
             tile("Ø pro Tag", Formatting.distance(stats.averageMeters), symbol: "divide")
-            tile("Orte", "\(stats.visitCount)", symbol: "mappin.and.ellipse")
+            tile("Orteinträge", stats.detailsReady ? stats.visitCount.formatted() : "…", symbol: "mappin.and.ellipse")
+            tile("Wege", stats.detailsReady ? stats.trackCount.formatted() : "…", symbol: "point.topleft.down.to.point.bottomright.curvepath")
+            tile("Routenpunkte", stats.detailsReady ? stats.pointCount.formatted() : "…", symbol: "location.fill")
+        }
+    }
+
+    private func monthValue(_ month: StatsRollup.HistoryMonth) -> Double {
+        switch monthMetric {
+        case .distance: Formatting.distanceValue(month.meters)
+        case .cumulative: Formatting.distanceValue(month.cumulativeMeters)
+        case .days: Double(month.recordedDays)
+        case .moving: Double(month.movingDays)
         }
     }
 
     private func monthsCard(_ stats: StatsModel) -> some View {
-        let months = stats.months
-        return card("Letzte 12 Monate", symbol: "chart.bar.fill") {
-            Chart(months) { month in
-                BarMark(
-                    x: .value("Monat", month.month, unit: .month),
-                    y: .value("Strecke", Formatting.distanceValue(month.meters))
-                )
-                .foregroundStyle(Theme.accent.gradient)
-                .cornerRadius(4)
-            }
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .month, count: 2)) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated))
+        let months = stats.historyMonths
+        let selected = selectedMonth.flatMap { date in months.first { Calendar.current.isDate($0.month, equalTo: date, toGranularity: .month) } }
+        return card("Monatsverlauf", symbol: "chart.bar.fill") {
+            Picker("Kennzahl", selection: $monthMetric) {
+                ForEach(MonthMetric.allCases, id: \.self) { metric in
+                    Text(metric.title).tag(metric)
                 }
             }
-            .chartYAxisLabel(Formatting.distanceUnitSymbol)
-            .frame(height: 180)
+            .pickerStyle(.menu)
+            Chart {
+                ForEach(months) { month in
+                    if monthMetric == .cumulative {
+                        LineMark(x: .value("Monat", month.month), y: .value("Strecke", monthValue(month)))
+                            .foregroundStyle(Theme.accent)
+                    } else {
+                        BarMark(x: .value("Monat", month.month, unit: .month), y: .value("Wert", monthValue(month)))
+                            .foregroundStyle(Theme.accent.opacity(selected == nil || selected?.id == month.id ? 1 : 0.35))
+                            .cornerRadius(3)
+                    }
+                }
+                if let selected {
+                    RuleMark(x: .value("Monat", selected.month)).foregroundStyle(Theme.ink2)
+                }
+            }
+            .chartXSelection(value: $selectedMonth)
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
+            .chartYAxisLabel(monthMetric.isDistance ? Formatting.distanceUnitSymbol : "Tage")
+            .frame(height: 200)
+            Picker("Monat auswählen", selection: $selectedMonth) {
+                Text("Monat auswählen").tag(Date?.none)
+                ForEach(months) { month in
+                    Text(month.month, format: .dateTime.month(.wide).year()).tag(Date?.some(month.month))
+                }
+            }
+            .pickerStyle(.menu)
+            if let selected {
+                record("Strecke", Formatting.distance(selected.meters), detail: nil)
+                record("Kumulierte Strecke", Formatting.distance(selected.cumulativeMeters), detail: nil)
+                record("Erfasste Tage", selected.recordedDays.formatted(), detail: nil)
+                record("Tage mit Strecke", selected.movingDays.formatted(), detail: nil)
+                NavigationLink {
+                    StatsMonthDestination(month: selected.month)
+                } label: { Label("Tage dieses Monats", systemImage: "calendar") }
+            }
         }
     }
 
@@ -255,8 +352,12 @@ struct StatsView: View {
                 .foregroundStyle(Theme.contour.gradient)
                 .cornerRadius(4)
             }
+            .chartXSelection(value: $selectedWeekday)
             .chartYAxisLabel(Formatting.distanceUnitSymbol)
             .frame(height: 140)
+            if let selected = stats.weekdays.first(where: { $0.label == selectedWeekday }) {
+                record("Ø pro Tag", Formatting.distance(selected.averageMeters), detail: selected.label)
+            }
         }
     }
 
@@ -403,6 +504,31 @@ private struct ReviewCard: View {
         } catch {
             failed = true
         }
+    }
+}
+
+private struct StatsMonthDestination: View {
+    @Query private var days: [Day]
+    private let month: Date
+
+    init(month: Date) {
+        self.month = month
+        let end = Calendar.current.date(byAdding: .month, value: 1, to: month) ?? month
+        _days = Query(filter: #Predicate<Day> { $0.date >= month && $0.date < end },
+                      sort: \Day.date, order: .reverse)
+    }
+
+    var body: some View {
+        List(days) { day in
+            NavigationLink(value: day.persistentModelID) {
+                HStack {
+                    Text(day.date, format: .dateTime.day().month().year())
+                    Spacer()
+                    Text(Formatting.distance(day.distanceMeters))
+                }
+            }
+        }
+        .navigationTitle(month.formatted(.dateTime.month(.wide).year()))
     }
 }
 

@@ -92,3 +92,22 @@ import LH2GPXCore
     #expect(index.search(nearby) == .ambiguous)
     #expect(VisitIndex.Request.parse("Wie oft war ich im Umkreis von -10 m um A?") == nil)
 }
+
+@Test func historyMonthsPreserveTotalsAndMissingMonths() throws {
+    let cal = Calendar(identifier: .gregorian)
+    var stats = StatsRollup(calendar: cal)
+    let feb = try #require(cal.date(from: DateComponents(year: 2024, month: 2, day: 29)))
+    let apr = try #require(cal.date(from: DateComponents(year: 2024, month: 4, day: 2)))
+    let aprNext = try #require(cal.date(byAdding: .day, value: 1, to: apr))
+    stats.addDay(date: apr, meters: 300)
+    stats.addDay(date: feb, meters: 200)
+    stats.addDay(date: apr, meters: 10)
+    stats.addDay(date: aprNext, meters: 0)
+    let months = stats.historyMonths
+    #expect(months.count == 2)
+    #expect(months.map(\.recordedDays) == [1, 2])
+    #expect(months.map(\.movingDays) == [1, 1])
+    #expect(months.map(\.meters) == [200, 310])
+    #expect(months.map(\.cumulativeMeters) == [200, 510])
+    #expect(months.last?.cumulativeMeters == stats.totalMeters)
+}

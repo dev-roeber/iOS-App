@@ -9,11 +9,14 @@ nonisolated struct StatsModel: Sendable {
     let dayCount: Int
     let totalMeters: Double
     let averageMeters: Double
+    let detailsReady: Bool
+    let trackCount: Int
+    let pointCount: Int
+    let historyMonths: [StatsRollup.HistoryMonth]
     let visitCount: Int
     let longestDay: StatsRollup.Row?
     let longestID: PersistentIdentifier?
     let longestTrack: (distanceMeters: Double, name: String)?
-    let months: [StatsRollup.MonthValue]
     let weekdays: [StatsRollup.WeekdayValue]
     let activities: [StatsRollup.ActivityValue]
     let places: [StatsRollup.PlaceValue]
@@ -25,17 +28,19 @@ nonisolated struct StatsModel: Sendable {
     let warmest: Double?
     let coldest: Double?
 
-    nonisolated struct Builder {
+    nonisolated struct Builder: Sendable {
         var all = StatsRollup()
         var selected = StatsRollup()
         var years = Set<Int>()
         var longestID: PersistentIdentifier?
         var longestTrack: (distanceMeters: Double, name: String)?
+        var trackCount = 0
+        var pointCount = 0
         var warmest: Double?
         var coldest: Double?
         let calendar = Calendar.current
 
-        mutating func add(_ day: Day, year: Int?) {
+        mutating func addBase(_ day: Day, year: Int?) {
             let date = day.date
             let y = calendar.component(.year, from: date)
             years.insert(y)
@@ -46,9 +51,16 @@ nonisolated struct StatsModel: Sendable {
             if previous != selected.longestDay?.distanceMeters { longestID = day.persistentModelID }
             if let t = day.temperatureMax, t.isFinite { warmest = max(warmest ?? t, t) }
             if let t = day.temperatureMin, t.isFinite { coldest = min(coldest ?? t, t) }
+        }
+
+        mutating func addDetails(_ day: Day) {
             selected.includeVisits(of: day)
             let tracks = day.tracks ?? []
             let real = tracks.contains { !$0.isGoogleActivity }
+            for track in tracks where !real || !track.isGoogleActivity {
+                trackCount += 1
+                pointCount += max(0, track.pointCount)
+            }
             for track in tracks {
                 let meters = track.distanceMeters
                 guard meters.isFinite, meters >= 0 else { continue }
@@ -67,14 +79,15 @@ nonisolated struct StatsModel: Sendable {
             }
         }
 
-        func finish(year: Int?) -> StatsModel {
+        func finish(year: Int?, detailsReady: Bool) -> StatsModel {
             let current = year ?? calendar.component(.year, from: .now)
             let curve = all.cumulative(year: current)
             return StatsModel(
                 years: years.sorted(by: >), dayCount: selected.days.count,
                 totalMeters: selected.totalMeters, averageMeters: selected.averageMeters,
-                visitCount: selected.visitCount, longestDay: selected.longestDay,
-                longestID: longestID, longestTrack: longestTrack, months: all.months(),
+                detailsReady: detailsReady, trackCount: trackCount, pointCount: pointCount,
+                historyMonths: selected.historyMonths, visitCount: selected.visitCount, longestDay: selected.longestDay,
+                longestID: longestID, longestTrack: longestTrack,
                 weekdays: selected.weekdays, activities: selected.activities, places: selected.topPlaces(),
                 streaks: selected.streaks, currentYear: current, thisYear: curve,
                 lastYear: all.cumulative(year: current - 1),
@@ -83,8 +96,15 @@ nonisolated struct StatsModel: Sendable {
         }
     }
 
+    nonisolated struct Prepared: Sendable {
+        let builder: Builder
+        let preview: StatsModel
+        let year: Int?
+        let interval: DateInterval?
+    }
+
     @concurrent
-    static func load(container: ModelContainer, year: Int?, interval: DateInterval? = nil) async throws -> StatsModel {
+    static func prepare(container: ModelContainer, year: Int?, interval: DateInterval? = nil) async throws -> Prepared {
         try Task.checkCancellation()
         let context = ModelContext(container)
         context.autosaveEnabled = false
@@ -93,14 +113,46 @@ nonisolated struct StatsModel: Sendable {
             let start = interval.start, end = interval.end
             descriptor.predicate = #Predicate { $0.date >= start && $0.date < end }
         }
-        descriptor.relationshipKeyPathsForPrefetching = [\Day.tracks, \Day.visits]
         var builder = Builder()
         try context.enumerate(descriptor, batchSize: 64) { day in
             try Task.checkCancellation()
-            builder.add(day, year: year)
+            builder.addBase(day, year: year)
         }
         try Task.checkCancellation()
-        return builder.finish(year: year)
+        return Prepared(builder: builder, preview: builder.finish(year: year, detailsReady: false),
+                        year: year, interval: interval)
+    }
+
+    @concurrent
+    static func complete(container: ModelContainer, prepared: Prepared) async throws -> StatsModel {
+        try Task.checkCancellation()
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        var descriptor = FetchDescriptor<Day>(sortBy: [SortDescriptor(\Day.date, order: .reverse)])
+        if let year = prepared.year,
+           let start = Calendar.current.date(from: DateComponents(year: year, month: 1, day: 1)),
+           let end = Calendar.current.date(byAdding: .year, value: 1, to: start) {
+            let lower = max(start, prepared.interval?.start ?? start)
+            let upper = min(end, prepared.interval?.end ?? end)
+            descriptor.predicate = #Predicate { $0.date >= lower && $0.date < upper }
+        } else if let interval = prepared.interval {
+            let start = interval.start, end = interval.end
+            descriptor.predicate = #Predicate { $0.date >= start && $0.date < end }
+        }
+        descriptor.relationshipKeyPathsForPrefetching = [\Day.tracks, \Day.visits]
+        var builder = prepared.builder
+        try context.enumerate(descriptor, batchSize: 64) { day in
+            try Task.checkCancellation()
+            builder.addDetails(day)
+        }
+        try Task.checkCancellation()
+        return builder.finish(year: prepared.year, detailsReady: true)
+    }
+
+    @concurrent
+    static func load(container: ModelContainer, year: Int?, interval: DateInterval? = nil) async throws -> StatsModel {
+        let prepared = try await prepare(container: container, year: year, interval: interval)
+        return try await complete(container: container, prepared: prepared)
     }
 }
 

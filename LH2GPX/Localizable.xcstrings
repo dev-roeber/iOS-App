@@ -1,6 +1,106 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "Kumulierte Strecke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cumulative distance"
+          }
+        }
+      }
+    },
+    "Erfasste Tage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded days"
+          }
+        }
+      }
+    },
+    "Tage mit Strecke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Days with distance"
+          }
+        }
+      }
+    },
+    "Orteinträge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Place entries"
+          }
+        }
+      }
+    },
+    "Routenpunkte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route points"
+          }
+        }
+      }
+    },
+    "Orte und Wege werden ausgewertet …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyzing places and routes…"
+          }
+        }
+      }
+    },
+    "Monatsverlauf": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monthly history"
+          }
+        }
+      }
+    },
+    "Kennzahl": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metric"
+          }
+        }
+      }
+    },
+    "Monat auswählen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select month"
+          }
+        }
+      }
+    },
+    "Tage dieses Monats": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Days in this month"
+          }
+        }
+      }
+    },
     "Abgebrochen – Antwort unvollständig.": {
       "localizations": {
         "en": {
