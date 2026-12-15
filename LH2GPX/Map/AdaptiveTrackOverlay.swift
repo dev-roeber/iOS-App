@@ -28,9 +28,11 @@ nonisolated final class AdaptiveTrackOverlay: NSObject, MKOverlay, @unchecked Se
 nonisolated final class AdaptiveTrackRenderer: MKOverlayRenderer, @unchecked Sendable {
     private let geometry:AdaptiveTrackOverlay
     private let ink:CGColor
-    init(geometry:AdaptiveTrackOverlay,ink:CGColor) {
+    private let casing:CGColor
+    init(geometry:AdaptiveTrackOverlay,ink:CGColor,casing:CGColor) {
         self.geometry = geometry
         self.ink = ink
+        self.casing = casing
         super.init(overlay:geometry)
     }
 
@@ -39,7 +41,8 @@ nonisolated final class AdaptiveTrackRenderer: MKOverlayRenderer, @unchecked Sen
         let world = MKMapRect.world.size.width
         let zoom = MapRenderProfile.zoom(scale:Double(zoomScale),worldWidth:world)
         let width = MapRenderProfile.lineWidth(zoom:zoom,estimated:geometry.estimated)
-        let pad = (width+2)/Double(zoomScale)
+        let outer = MapRenderProfile.casingWidth(zoom:zoom,estimated:geometry.estimated)
+        let pad = (outer+2)/Double(zoomScale)
         let visible = MapRenderBounds(left:(mapRect.minX-pad)/world,top:(mapRect.minY-pad)/world,
                                       right:(mapRect.maxX+pad)/world,bottom:(mapRect.maxY+pad)/world)
         let path = CGMutablePath()
@@ -52,15 +55,19 @@ nonisolated final class AdaptiveTrackRenderer: MKOverlayRenderer, @unchecked Sen
         guard !path.isEmpty else { return }
         context.saveGState()
         defer { context.restoreGState() }
-        context.setStrokeColor(ink)
-        context.setLineWidth(CGFloat(width)/zoomScale)
         context.setLineCap(.round)
         context.setLineJoin(.round)
         if geometry.estimated {
             context.setLineDash(phase:0,lengths:[4/zoomScale,5/zoomScale])
         }
-        // One stroke operation for each source type: overlapping routes do
-        // not become a solid opaque mass by repeatedly compositing alpha.
+        // One casing and one core stroke per source type. Avoid per-track
+        // compositing and preserve the original geometry.
+        context.setStrokeColor(casing)
+        context.setLineWidth(CGFloat(outer)/zoomScale)
+        context.addPath(path)
+        context.strokePath()
+        context.setStrokeColor(ink)
+        context.setLineWidth(CGFloat(width)/zoomScale)
         context.addPath(path)
         context.strokePath()
     }

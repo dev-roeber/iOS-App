@@ -1,9 +1,10 @@
 import SwiftData
 import SwiftUI
 
-/// Runder Aufnahme-Knopf auf der Karte (Liquid Glass) mit Live-Werten während der Aufnahme.
+/// Kontrastreicher Aufnahme-Knopf mit Live-Werten während der Aufnahme.
 struct RecordControl: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var scheme
     let recorder: LocationRecorder
     @State private var confirmStop = false
 
@@ -31,7 +32,7 @@ struct RecordControl: View {
                 .animation(.smooth, value: recorder.isPaused)
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.vertical, Theme.Spacing.m)
-                .glassEffect(.regular, in: .capsule)
+                .mapChrome(in:.capsule)
             }
 
             if recorder.isRecording {
@@ -41,7 +42,8 @@ struct RecordControl: View {
                     Image(systemName: "flag.fill")
                         .font(.headline)
                         .foregroundStyle(Theme.accent)
-                        .frame(width: 44, height: 44)
+                        .frame(width:48,height:48)
+                        .mapChrome(in:.circle)
                         .overlay(alignment: .topTrailing) {
                             if !recorder.waypoints.isEmpty {
                                 Text("\(recorder.waypoints.count)")
@@ -53,8 +55,7 @@ struct RecordControl: View {
                             }
                         }
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                .buttonStyle(.plain)
                 .accessibilityLabel(Text("Wegpunkt setzen"))
                 .sensoryFeedback(.impact, trigger: recorder.waypoints.count)
             }
@@ -68,11 +69,11 @@ struct RecordControl: View {
             } label: {
                 Image(systemName: recorder.isRecording ? "stop.fill" : "record.circle")
                     .font(.title2.weight(.semibold))
-                    .foregroundStyle(recorder.isRecording ? Color.red : Theme.accent)
-                    .frame(width: 60, height: 60)
+                    .foregroundStyle(recorder.isRecording ? Color.red : MapChrome.ink(scheme))
+                    .frame(width:56,height:56)
+                    .mapChrome(in:.circle)
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.plain)
             .accessibilityLabel(recorder.isRecording ? Text("Aufnahme beenden") : Text("Aufnahme starten"))
             .sensoryFeedback(.start, trigger: recorder.isRecording) { _, new in new }
             .sensoryFeedback(.stop, trigger: recorder.isRecording) { _, new in !new }

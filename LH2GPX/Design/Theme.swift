@@ -74,3 +74,40 @@ struct StatValue: View {
         }
     }
 }
+
+/// Map controls must remain readable above satellite imagery and the dark map.
+/// Keep the app's glass tab bar; use neutral, high-contrast map surfaces.
+enum MapChrome {
+    static func surface(_ scheme:ColorScheme) -> Color {
+        scheme == .dark ? Color(red:0.105,green:0.13,blue:0.16) : Color(red:0.98,green:0.985,blue:0.99)
+    }
+    static func ink(_ scheme:ColorScheme) -> Color { scheme == .dark ? .white : Color(red:0.09,green:0.13,blue:0.17) }
+    static func muted(_ scheme:ColorScheme) -> Color {
+        scheme == .dark ? Color(red:0.72,green:0.76,blue:0.8) : Color(red:0.32,green:0.37,blue:0.42)
+    }
+    static func action(_ scheme:ColorScheme) -> Color {
+        scheme == .dark ? Color(red:0.49,green:0.89,blue:0.73) : Color(red:0.04,green:0.34,blue:0.24)
+    }
+    static func actionInk(_ scheme:ColorScheme) -> Color {
+        scheme == .dark ? Color(red:0.04,green:0.16,blue:0.12) : .white
+    }
+    static func heat(_ scheme:ColorScheme) -> Color {
+        scheme == .dark ? Color(red:1,green:0.76,blue:0.36) : Color(red:0.63,green:0.29,blue:0.03)
+    }
+}
+
+extension View {
+    func mapChrome<S:InsettableShape>(in shape:S) -> some View {
+        modifier(MapChromeSurface(shape:shape))
+    }
+}
+private struct MapChromeSurface<S:InsettableShape>: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let shape:S
+    func body(content:Content) -> some View {
+        content
+            .background(MapChrome.surface(scheme),in:shape)
+            .overlay { shape.strokeBorder(MapChrome.ink(scheme).opacity(0.12),lineWidth:1) }
+            .shadow(color:.black.opacity(scheme == .dark ? 0.3 : 0.13),radius:7,x:0,y:3)
+    }
+}

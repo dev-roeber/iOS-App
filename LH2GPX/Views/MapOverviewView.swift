@@ -7,6 +7,7 @@ import SwiftUI
 struct MapOverviewView: View {
     @Query(sort: \Day.date, order: .reverse) private var days: [Day]
     @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(AppSettings.weatherEnabledKey) private var weatherEnabled = true
     @AppStorage(AppSettings.mapWeatherKey) private var showMapWeather = true
     @State private var weather = LiveWeatherModel()
@@ -29,6 +30,7 @@ struct MapOverviewView: View {
     @State private var period = 0
     @State private var anchor = Date.now
     @AppStorage("overview.tracks") private var showTracks = true
+    @AppStorage("overview.estimatedTracks") private var showEstimated = true
     @AppStorage("overview.visits") private var showVisits = true
     @AppStorage(AppSettings.mapStyleKey) private var style = MapStyle.terrain
     @AppStorage(AppSettings.contoursKey) private var contours = true
@@ -64,16 +66,16 @@ struct MapOverviewView: View {
         } : nil
         let layer = heatEnabled ? heat : nil
         // Only the map extends under the tab bar. Controls keep the safe layout.
-        GeometryReader { geometry in
+        GeometryReader { _ in
             TerrainMapView(
-                tracks: showTracks ? recent.flatMap(\.displayTracks) : [],
+                tracks: showTracks ? recent.flatMap(\.displayTracks).filter { showEstimated || !$0.isGoogleActivity } : [],
                 visits: showVisits ? recent.flatMap { $0.visits ?? [] } : [],
                 livePoints: recorder.points,
                 showsUserLocation: recorder.isRecording,
                 bottomPadding: controlsHeight + (recorder.isRecording ? 110 : 40),
                 heatmap: layer,
                 heatRevision: layer == nil ? nil : heatRevision,
-                attributionInset: geometry.safeAreaInsets.bottom + controlsHeight + (recorder.isRecording ? 108 : 30),
+                attributionInset: controlsHeight + (recorder.isRecording ? 98 : 20),
                 onRegionChange: { OfflineAreaStore.shared.visibleRect = $0 }
             )
             .ignoresSafeArea(.container, edges: .vertical)
@@ -106,12 +108,15 @@ struct MapOverviewView: View {
         .overlay(alignment: .topTrailing) {
             VStack(spacing:8) {
                 Button { options = true } label: {
-                    Image(systemName: "square.3.layers.3d").frame(width: 40, height: 40)
+                    Image(systemName:"square.3.layers.3d")
+                        .font(.system(size:19,weight:.semibold))
+                        .foregroundStyle(MapChrome.ink(colorScheme))
+                        .frame(width:48,height:48)
+                        .mapChrome(in:.circle)
                 }
                 .accessibilityLabel(de ? "Zeitraum und Ebenen" : "Period and layers")
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
+            .buttonStyle(.plain)
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.top, Theme.Spacing.s)
         }
@@ -123,21 +128,39 @@ struct MapOverviewView: View {
                     VStack(alignment:.leading,spacing:8) { mapChatButton; mapHeatButton }
                 }
                 Button { options = true } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        if heatEnabled {
-                            Label(heatMessage ?? (heat == nil ? (de ? "Heatmap lädt …" : "Loading heatmap …") : "Heatmap"),systemImage:"flame.fill").font(.caption.bold())
+                    VStack(alignment:.leading,spacing:7) {
+                        HStack(spacing:6) {
+                            Image(systemName:heatEnabled ? "flame.fill" : "calendar")
+                                .foregroundStyle(heatEnabled ? MapChrome.heat(colorScheme) : MapChrome.muted(colorScheme))
+                            Text(heatEnabled ? (heatMessage ?? (heat == nil ? (de ? "Heatmap lädt …" : "Loading heatmap …") : "Heatmap")) : (de ? "Zeitraum" : "Period"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(MapChrome.ink(colorScheme))
+                            Spacer(minLength:4)
+                            Image(systemName:"chevron.up.chevron.down")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(MapChrome.muted(colorScheme))
                         }
                         if heatEnabled, let heat, heat.count > 0 {
                             HeatmapLegend()
+                            Text(String(heat.count) + (de ? " GPS-Wege" : " GPS tracks"))
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(MapChrome.muted(colorScheme))
                         }
-                        Label(label, systemImage: "calendar").font(.caption.bold())
+                        Text(label)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(MapChrome.ink(colorScheme))
+                            .fixedSize(horizontal:false,vertical:true)
                         Text(String(totals.days.count) + (de ? " Tage · " : " days · ") + (totals.measuredMeters.map { Formatting.distance($0) } ?? "—"))
-                            .font(.caption).monospacedDigit()
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(MapChrome.ink(colorScheme))
                     }
-                    .padding(10)
+                    .frame(maxWidth:220,alignment:.leading)
+                    .padding(12)
+                    .mapChrome(in:.rect(cornerRadius:20))
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.roundedRectangle(radius: 18))
+                .buttonStyle(.plain)
+                .accessibilityHint(de ? "Zeitraum und Kartenebenen ändern" : "Change period and map layers")
             }
             .onGeometryChange(for:CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
             .padding(.leading, 14)
@@ -170,7 +193,11 @@ struct MapOverviewView: View {
                             ForEach(MapStyle.allCases) { item in Text(item.title).tag(item) }
                         }
                         Toggle("Heatmap",isOn:$heatEnabled)
-                        Toggle(de ? "Strecken" : "Tracks", isOn: $showTracks).disabled(heat != nil)
+                        Toggle(de ? "Strecken" : "Tracks", isOn: $showTracks).disabled(heatEnabled)
+                        Toggle(de ? "Start–Ziel-Verbindungen" : "Endpoint connections",isOn:$showEstimated)
+                            .disabled(heatEnabled || !showTracks)
+                        Text(de ? "Gestrichelte Verbindungen zeigen nur bekannte Start- und Zielpunkte, keine aufgezeichneten Straßenverläufe." : "Dashed connections only show known endpoints, not recorded road paths.")
+                            .font(.caption).foregroundStyle(.secondary)
                         Toggle(de ? "Aufenthalte und Wegpunkte" : "Visits and waypoints", isOn: $showVisits)
                         Toggle("Höhenlinien auf der Karte", isOn: $contours).disabled(heat != nil)
                         if weatherEnabled { Toggle(de ? "Aktuelles Wetter" : "Current weather", isOn: $showMapWeather) }
@@ -215,9 +242,12 @@ struct MapOverviewView: View {
         Button { AppNavigation.shared.ask() } label: {
             Label(de ? "KI-Chat" : "AI chat",systemImage:"sparkles")
                 .font(.subheadline.weight(.semibold))
-                .frame(minHeight:44)
+                .foregroundStyle(MapChrome.actionInk(colorScheme))
+                .padding(.horizontal,16)
+                .frame(minHeight:48)
+                .background(MapChrome.action(colorScheme),in:.capsule)
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.plain)
         .accessibilityLabel("Frag deine Wege")
     }
 
@@ -229,10 +259,14 @@ struct MapOverviewView: View {
                 Text("Heatmap")
             }
             .font(.subheadline.weight(.semibold))
-            .frame(minHeight:44)
+            .foregroundStyle(heatEnabled ? MapChrome.heat(colorScheme) : MapChrome.ink(colorScheme))
+            .padding(.horizontal,16)
+            .frame(minHeight:48)
+            .mapChrome(in:.capsule)
+            .overlay { Capsule().strokeBorder(heatEnabled ? MapChrome.heat(colorScheme).opacity(0.75) : .clear,lineWidth:1.5) }
         }
-        .buttonStyle(.glass)
-        .tint(heatEnabled ? Color.orange : Color.accentColor)
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection,trigger:heatEnabled)
         .accessibilityLabel("Heatmap")
         .accessibilityAddTraits(heatEnabled ? .isSelected : [])
     }

@@ -70,3 +70,5 @@ Qualität: CI mit Core-, Simulator- und statischen Konfigurationsprüfungen. Liv
 Regionale Streckenabfragen: Länder/Bundesländer, Zeit und klassifiziertes Verkehrsmittel kombinierbar; GPS-Teilwege und Google-Aktivitätswerte getrennt, Kartenbelege und optionale Ortsnamen nach Bestätigung. Siehe KI-Architektur für Grenzen der Berechnung.
 
 Karte: mehrstufige zoomabhängige GPS-Geometrie, dünne adaptive Linien, separate gestrichelte Aktivitätsverbindungen, Heatmap mit lokaler logarithmischer Routendichte und Zoomradius. Keine Veränderung der Originaldaten.
+
+Karten-Finish: neutrale kontrastreiche Bedienelemente, kompakte Dichteskala, kontrastierte Trackkontur, kompakte interaktive Besuchscluster und optional ausblendbare Start–Ziel-Verbindungen.

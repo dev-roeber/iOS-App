@@ -26,7 +26,7 @@ struct HeatmapView: View {
                             .monospacedDigit()
                             .padding(.horizontal, Theme.Spacing.l)
                             .padding(.vertical, Theme.Spacing.s)
-                            .glassEffect(.regular, in: .capsule)
+                            .mapChrome(in:.rect(cornerRadius:18))
                             .padding(.bottom, Theme.Spacing.l)
                     }
             } else if data == nil {
@@ -87,15 +87,21 @@ struct HeatmapLegend: View {
         VStack(alignment:.leading,spacing:3) {
             RoundedRectangle(cornerRadius:3)
                 .fill(LinearGradient(colors:colorScheme == .dark ?
-                    [Color(red:1,green:190/255,blue:75/255),Color(red:1,green:104/255,blue:30/255),Color(red:1,green:66/255,blue:133/255)] :
-                    [Color(red:208/255,green:133/255,blue:16/255),Color(red:222/255,green:66/255,blue:17/255),Color(red:163/255,green:19/255,blue:88/255)],
+                    [Color(red:1,green:204/255,blue:92/255),Color(red:1,green:112/255,blue:44/255),Color(red:1,green:68/255,blue:142/255)] :
+                    [Color(red:195/255,green:117/255,blue:0),Color(red:218/255,green:57/255,blue:19/255),Color(red:156/255,green:16/255,blue:86/255)],
                     startPoint:.leading,endPoint:.trailing))
-                .frame(width:112,height:5)
-            Text(de ? "1 – ≥64 Wege je Rasterzelle" : "1 – ≥64 tracks per cell")
-                .font(.caption2)
-            Text(de ? "Dichte je Zoomstufe · Übersicht ohne Besuchsmarker" : "Density per zoom level · overview hides visits")
-                .font(.caption2).foregroundStyle(.secondary)
+                .frame(height:5)
+            HStack(spacing:4) {
+                Text("1")
+                Spacer(minLength:2)
+                Text("8")
+                Spacer(minLength:2)
+                Text(de ? "≥64 Wege/Zelle" : "≥64 tracks/cell")
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(MapChrome.muted(colorScheme))
         }
-        .accessibilityElement(children:.combine)
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(de ? "Heatmap: ein bis mindestens 64 unterschiedliche Wege je Rasterzelle. Dichte abhängig von der Zoomstufe." : "Heatmap: one to at least 64 distinct tracks per cell. Density depends on zoom level.")
     }
 }

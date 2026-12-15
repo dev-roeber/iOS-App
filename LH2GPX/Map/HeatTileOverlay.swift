@@ -42,8 +42,8 @@ nonisolated final class HeatTileOverlay: MKTileOverlay, @unchecked Sendable {
     private func png(_ raster: HeatmapIndex.Raster) -> Data? {
         var pixels = [UInt8](repeating: 0, count: 256 * 256 * 4)
         // Fixed palette per appearance: amber → orange → red/magenta.
-        let palette: [(Double,Double,Double)] = dark ? [(255,190,75),(255,104,30),(255,66,133)] :
-            [(208,133,16),(222,66,17),(163,19,88)]
+        let palette: [(Double,Double,Double)] = dark ? [(255,204,92),(255,112,44),(255,68,142)] :
+            [(195,117,0),(218,57,19),(156,16,86)]
         for i in raster.alpha.indices where raster.alpha[i] != 0 {
             let offset = i * 4
             let t = Double(raster.intensity[i])/255*2

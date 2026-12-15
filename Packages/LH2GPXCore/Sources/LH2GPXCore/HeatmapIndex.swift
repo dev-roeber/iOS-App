@@ -158,7 +158,7 @@ public struct HeatmapIndex: Sendable {
         for i in hits.indices where hits[i]>0 {
             let x = i%side-padding,y = i/side-padding
             let strength = MapRenderProfile.heatStrength(count:Int(hits[i]))
-            let base = 125+Double(strength)*125/255
+            let base = Double(MapRenderProfile.heatOpacity(strength:strength))
             for (dx,dy,weight) in kernel where (0..<256).contains(x+dx) && (0..<256).contains(y+dy) {
                 let j = (y+dy)*256+x+dx
                 let opacity = UInt8((base*weight).rounded())

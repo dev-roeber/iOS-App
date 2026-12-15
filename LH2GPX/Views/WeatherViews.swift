@@ -212,8 +212,9 @@ struct DayWeatherCard: View {
 
 // MARK: - Karte: Wetter jetzt
 
-/// Glas-Knopf auf der Karte mit aktuellem Wetter.
+/// Kontrastreiche Kartenfläche mit aktuellem Wetter.
 struct MapWeatherChip: View {
+    @Environment(\.colorScheme) private var scheme
     let model: LiveWeatherModel
     let action: () -> Void
 
@@ -237,9 +238,11 @@ struct MapWeatherChip: View {
                 }
             }
             .padding(.horizontal, Theme.Spacing.m)
-            .padding(.vertical, Theme.Spacing.s)
+            .frame(minHeight:48)
+            .foregroundStyle(MapChrome.ink(scheme))
+            .mapChrome(in:.capsule)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.plain)
         .accessibilityLabel(Text("Wetter"))
     }
 }

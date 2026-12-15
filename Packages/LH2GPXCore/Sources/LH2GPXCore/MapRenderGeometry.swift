@@ -43,7 +43,16 @@ public enum MapRenderProfile {
     }
     /// Pins can completely obscure small density clusters at overview scales.
     public static func showVisitMarkers(heatmap:Bool,zoom:Double) -> Bool {
-        !heatmap || zoom >= 10
+        !heatmap || zoom >= 13
+    }
+    /// Slightly stronger opacity for isolated paths without saturating dense ones.
+    public static func heatOpacity(strength:UInt8) -> UInt8 {
+        guard strength > 0 else { return 0 }
+        return UInt8((175 + Double(strength)*75/255).rounded())
+    }
+    /// A restrained casing keeps lines readable over any basemap.
+    public static func casingWidth(zoom:Double,estimated:Bool) -> Double {
+        lineWidth(zoom:zoom,estimated:estimated) + (estimated ? 0.9 : 1.5)
     }
     public static func heatRadius(zoom:Int) -> Int {
         switch zoom { case ..<6: 5; case ..<10: 4; case ..<15: 3; default: 2 }

@@ -31,8 +31,8 @@ struct TerrainMapView: UIViewRepresentable {
         map.showsCompass = true
         map.showsScale = true
         map.delegate = context.coordinator
-        map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.visitID)
-        map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.clusterID)
+        map.register(MKAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.visitID)
+        map.register(MKAnnotationView.self, forAnnotationViewWithReuseIdentifier: Coordinator.clusterID)
         return map
     }
 
@@ -119,6 +119,10 @@ struct TerrainMapView: UIViewRepresentable {
                 map.preferredConfiguration = configuration
             case .satellite:
                 map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .realistic)
+            }
+            if normalVisible {
+                map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay })
+                map.addOverlays(prepared,level:.aboveRoads)
             }
         }
 
@@ -290,10 +294,14 @@ struct TerrainMapView: UIViewRepresentable {
                 return MKTileOverlayRenderer(tileOverlay: tiles)
             }
             if let path = overlay as? AdaptiveTrackOverlay {
-                let traits = UITraitCollection(userInterfaceStyle:dark ? .dark : .light)
-                let color = (UIColor(named:"AccentColor") ?? .systemGreen).resolvedColor(with:traits)
-                    .withAlphaComponent(path.estimated ? 0.62 : 0.85)
-                return AdaptiveTrackRenderer(geometry:path,ink:color.cgColor)
+                let highContrast = dark || style == .hybrid || style == .satellite
+                let color = highContrast
+                    ? UIColor(red:0.55,green:0.96,blue:0.80,alpha:path.estimated ? 0.88 : 1)
+                    : UIColor(red:0.02,green:0.37,blue:0.29,alpha:path.estimated ? 0.82 : 1)
+                let casing = highContrast
+                    ? UIColor(red:0.015,green:0.065,blue:0.09,alpha:0.85)
+                    : UIColor.white.withAlphaComponent(0.92)
+                return AdaptiveTrackRenderer(geometry:path,ink:color.cgColor,casing:casing.cgColor)
             }
             if let polyline = overlay as? TrackPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
@@ -336,35 +344,89 @@ struct TerrainMapView: UIViewRepresentable {
             onRegionChange?(mapView.visibleMapRect)
         }
 
-        func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+        private let markerCache = NSCache<NSString,UIImage>()
+
+        private func markerImage(symbol:String,count:Int? = nil,kind:String) -> UIImage {
+            let number = count.map { $0>999 ? "999+" : String($0) }
+            let key = (kind + "|" + (number ?? symbol)) as NSString
+            if let cached = markerCache.object(forKey:key) { return cached }
+            markerCache.countLimit = 160
+            let size:CGFloat = count == nil ? (kind == "visit" ? 24 : 28) : ((count ?? 0)>99 ? 36 : 32)
+            let fill:UIColor
+            switch kind {
+            case "waypoint": fill = UIColor(red:0.08,green:0.43,blue:0.32,alpha:1)
+            case "photo": fill = UIColor(red:0.19,green:0.39,blue:0.62,alpha:1)
+            case "cluster": fill = UIColor(red:0.14,green:0.23,blue:0.31,alpha:1)
+            default: fill = UIColor(red:0.60,green:0.34,blue:0.14,alpha:1)
+            }
+            let image = UIGraphicsImageRenderer(size:CGSize(width:size+6,height:size+6)).image { renderer in
+                let cg = renderer.cgContext
+                let rect = CGRect(x:3,y:2,width:size,height:size)
+                cg.setShadow(offset:CGSize(width:0,height:1),blur:2,color:UIColor.black.withAlphaComponent(0.45).cgColor)
+                fill.setFill()
+                UIBezierPath(ovalIn:rect).fill()
+                cg.setShadow(offset:.zero,blur:0,color:nil)
+                UIColor.white.withAlphaComponent(0.94).setStroke()
+                let outline = UIBezierPath(ovalIn:rect.insetBy(dx:0.75,dy:0.75))
+                outline.lineWidth = 1.5
+                outline.stroke()
+                if let number {
+                    let attributes:[NSAttributedString.Key:Any] = [.font:UIFont.monospacedDigitSystemFont(ofSize:(count ?? 0)>99 ? 10 : 12,weight:.semibold),.foregroundColor:UIColor.white]
+                    let text = number as NSString, measured = text.size(withAttributes:attributes)
+                    text.draw(at:CGPoint(x:rect.midX-measured.width/2,y:rect.midY-measured.height/2),withAttributes:attributes)
+                } else if let icon = UIImage(systemName:symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.semibold))?.withTintColor(.white,renderingMode:.alwaysOriginal) {
+                    icon.draw(at:CGPoint(x:rect.midX-icon.size.width/2,y:rect.midY-icon.size.height/2))
+                }
+            }
+            markerCache.setObject(image,forKey:key)
+            return image
+        }
+
+        func mapView(_ mapView:MKMapView,viewFor annotation:any MKAnnotation) -> MKAnnotationView? {
+            let de = Locale.current.language.languageCode == .german
             if let cluster = annotation as? MKClusterAnnotation {
-                let view = mapView.dequeueReusableAnnotationView(withIdentifier:Self.clusterID,for:cluster) as? MKMarkerAnnotationView
-                view?.markerTintColor = UIColor(named:"Contour")
-                view?.glyphText = String(cluster.memberAnnotations.count)
-                view?.displayPriority = .defaultHigh
-                view?.titleVisibility = .hidden
-                view?.subtitleVisibility = .hidden
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier:Self.clusterID,for:cluster)
+                let count = cluster.memberAnnotations.count
+                view.image = markerImage(symbol:"",count:count,kind:"cluster")
+                view.centerOffset = .zero
+                view.clusteringIdentifier = nil
+                view.displayPriority = .defaultHigh
+                view.collisionMode = .circle
+                view.canShowCallout = false
+                view.isAccessibilityElement = true
+                view.accessibilityLabel = String(count) + (de ? " Aufenthalte" : " visits")
+                view.accessibilityTraits = .button
                 return view
             }
-            if annotation is PhotoAnnotation {
-                let view = mapView.dequeueReusableAnnotationView(withIdentifier: Self.visitID, for: annotation) as? MKMarkerAnnotationView
-                view?.markerTintColor = UIColor(named: "Weather")
-                view?.glyphImage = UIImage(systemName: "camera.fill")
-                view?.displayPriority = .defaultLow
-                view?.clusteringIdentifier = nil
-                return view
-            }
-            guard annotation is MKPointAnnotation,
-                  let view = mapView.dequeueReusableAnnotationView(withIdentifier: Self.visitID, for: annotation) as? MKMarkerAnnotationView
-            else { return nil }
-            let isWaypoint = annotation is WaypointAnnotation
-            view.markerTintColor = isWaypoint ? UIColor(named: "AccentColor") : UIColor(named: "Contour")
-            view.glyphImage = UIImage(systemName:isWaypoint ? "flag.fill" : "mappin")
-            view.clusteringIdentifier = isWaypoint ? nil : "visits"
-            view.displayPriority = isWaypoint ? .defaultHigh : .defaultLow
-            view.titleVisibility = .adaptive
-            view.subtitleVisibility = .hidden
+            guard annotation is MKPointAnnotation else { return nil }
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier:Self.visitID,for:annotation)
+            let photo = annotation is PhotoAnnotation, waypoint = annotation is WaypointAnnotation
+            view.image = markerImage(symbol:photo ? "camera.fill" : waypoint ? "flag.fill" : "mappin",
+                                     kind:photo ? "photo" : waypoint ? "waypoint" : "visit")
+            view.centerOffset = .zero
+            view.clusteringIdentifier = photo || waypoint ? nil : "visits"
+            view.displayPriority = waypoint ? .defaultHigh : .defaultLow
+            view.collisionMode = .circle
+            let title = annotation.title ?? nil
+            view.canShowCallout = !(title ?? "").isEmpty
+            view.isAccessibilityElement = true
+            view.accessibilityLabel = title ?? (photo ? (de ? "Foto" : "Photo") : waypoint ? (de ? "Wegpunkt" : "Waypoint") : (de ? "Aufenthalt" : "Visit"))
+            view.accessibilityTraits = .button
             return view
+        }
+
+        func mapView(_ mapView:MKMapView,didSelect view:MKAnnotationView) {
+            guard let cluster = view.annotation as? MKClusterAnnotation else { return }
+            var rect = MKMapRect.null
+            for member in cluster.memberAnnotations {
+                let p = MKMapPoint(member.coordinate)
+                rect = rect.union(MKMapRect(x:p.x,y:p.y,width:1,height:1))
+            }
+            guard !rect.isNull else { return }
+            let minimum = 150*MKMapPointsPerMeterAtLatitude(cluster.coordinate.latitude)
+            rect = rect.insetBy(dx:-max(0,minimum-rect.size.width)/2,dy:-max(0,minimum-rect.size.height)/2)
+            mapView.deselectAnnotation(cluster,animated:false)
+            mapView.setVisibleMapRect(rect,edgePadding:UIEdgeInsets(top:80,left:45,bottom:min(bottomPadding,mapView.bounds.height*0.42),right:45),animated:true)
         }
     }
 }

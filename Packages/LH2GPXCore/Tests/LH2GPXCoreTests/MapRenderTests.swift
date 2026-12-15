@@ -20,7 +20,7 @@ import LH2GPXCore
     }
     #expect(MapRenderProfile.heatRadius(zoom:0) > MapRenderProfile.heatRadius(zoom:20))
     #expect(!MapRenderProfile.showVisitMarkers(heatmap:true,zoom:8))
-    #expect(MapRenderProfile.showVisitMarkers(heatmap:true,zoom:10))
+    #expect(MapRenderProfile.showVisitMarkers(heatmap:true,zoom:13))
     #expect(MapRenderProfile.showVisitMarkers(heatmap:false,zoom:0))
     #expect(MapRenderProfile.heatStrength(count:1) < MapRenderProfile.heatStrength(count:8))
     #expect(MapRenderProfile.heatStrength(count:64) == MapRenderProfile.heatStrength(count:1000))
@@ -94,4 +94,23 @@ import LH2GPXCore
     #expect(prior == filter)
     #expect(regional.scope.country.code == "NO")
     #expect(regional.output == .longest)
+}
+
+@Test func mapContrastAndDeclutterProfiles() {
+    #expect(MapRenderProfile.heatOpacity(strength:0) == 0)
+    #expect(MapRenderProfile.heatOpacity(strength:1) == 175)
+    #expect(MapRenderProfile.heatOpacity(strength:255) == 250)
+    for count in 1..<64 {
+        #expect(MapRenderProfile.heatOpacity(strength:MapRenderProfile.heatStrength(count:count)) <=
+                MapRenderProfile.heatOpacity(strength:MapRenderProfile.heatStrength(count:count+1)))
+    }
+    for zoom in 0...24 {
+        for estimated in [false,true] {
+            let inner = MapRenderProfile.lineWidth(zoom:Double(zoom),estimated:estimated)
+            let outer = MapRenderProfile.casingWidth(zoom:Double(zoom),estimated:estimated)
+            #expect(outer > inner && outer-inner <= 1.51)
+        }
+    }
+    #expect(!MapRenderProfile.showVisitMarkers(heatmap:true,zoom:12.99))
+    #expect(MapRenderProfile.showVisitMarkers(heatmap:true,zoom:13))
 }
