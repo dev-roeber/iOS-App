@@ -63,8 +63,12 @@ final class Track {
         pointData = PointCodec.encode(points)
         pointCount = points.count
         distanceMeters = TrackStats.totalDistance(points)
-        let times = points.compactMap(\.timestamp)
-        startDate = times.min()
-        endDate = times.max()
+        startDate = nil; endDate = nil
+        for point in points {
+            if let time = point.timestamp {
+                startDate = min(startDate ?? time,time)
+                endDate = max(endDate ?? time,time)
+            }
+        }
     }
 }

@@ -254,3 +254,13 @@ struct GPXParserTests {
     guard case .activity(let activity) = records[1] else { Issue.record("Missing activity"); return }
     #expect(activity.distanceMeters==1234)
 }
+
+@Test func pointCodecLargeBlobWithoutCopy() throws {
+    let count = 100_000
+    let points = (0..<count).map { TrackPoint(latitude:53,longitude:8+Double($0)*0.000001,
+        timestamp:Date(timeIntervalSince1970:1_700_000_000+Double($0)),elevation:15) }
+    let encoded = PointCodec.encode(points)
+    #expect(encoded.count==5+count*32)
+    #expect(try PointCodec.decode(encoded)==points)
+    #expect(throws:PointCodec.DecodingError.self) { try PointCodec.decode(Data(encoded.dropLast())) }
+}

@@ -29,29 +29,25 @@ public enum PointCodec {
     }
 
     public static func decode(_ data: Data) throws -> [TrackPoint] {
-        let bytes = [UInt8](data)
-        guard bytes.count >= 5 else { throw DecodingError.truncated }
-        guard bytes[0] == version else { throw DecodingError.unsupportedVersion(bytes[0]) }
-        let count = Int(readInteger(bytes, at: 1))
-        guard bytes.count >= 5 + count * bytesPerPoint else { throw DecodingError.truncated }
-
-        var points: [TrackPoint] = []
-        points.reserveCapacity(count)
-        var offset = 5
-        for _ in 0..<count {
-            let lat = readDouble(bytes, at: offset)
-            let lon = readDouble(bytes, at: offset + 8)
-            let time = readDouble(bytes, at: offset + 16)
-            let elevation = readDouble(bytes, at: offset + 24)
-            points.append(TrackPoint(
-                latitude: lat,
-                longitude: lon,
-                timestamp: time.isNaN ? nil : Date(timeIntervalSince1970: time),
-                elevation: elevation.isNaN ? nil : elevation
-            ))
-            offset += bytesPerPoint
+        try data.withUnsafeBytes { bytes in
+            guard bytes.count >= 5 else { throw DecodingError.truncated }
+            guard bytes[0] == version else { throw DecodingError.unsupportedVersion(bytes[0]) }
+            let count = Int(UInt32(littleEndian:bytes.loadUnaligned(fromByteOffset:1,as:UInt32.self)))
+            guard count <= (bytes.count-5)/bytesPerPoint else { throw DecodingError.truncated }
+            var points:[TrackPoint] = []
+            points.reserveCapacity(count)
+            func value(_ offset:Int) -> Double {
+                Double(bitPattern:UInt64(littleEndian:bytes.loadUnaligned(fromByteOffset:offset,as:UInt64.self)))
+            }
+            for i in 0..<count {
+                let offset = 5+i*bytesPerPoint
+                let time = value(offset+16),elevation = value(offset+24)
+                points.append(TrackPoint(latitude:value(offset),longitude:value(offset+8),
+                    timestamp:time.isNaN ? nil : Date(timeIntervalSince1970:time),
+                    elevation:elevation.isNaN ? nil : elevation))
+            }
+            return points
         }
-        return points
     }
 
     private static func append(_ value: Double, to data: inout Data) {
@@ -62,12 +58,4 @@ public enum PointCodec {
         withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
     }
 
-    private static func readInteger(_ bytes: [UInt8], at offset: Int) -> UInt32 {
-        (0..<4).reduce(UInt32(0)) { $0 | UInt32(bytes[offset + $1]) << (8 * UInt32($1)) }
-    }
-
-    private static func readDouble(_ bytes: [UInt8], at offset: Int) -> Double {
-        let bits = (0..<8).reduce(UInt64(0)) { $0 | UInt64(bytes[offset + $1]) << (8 * UInt64($1)) }
-        return Double(bitPattern: bits)
-    }
 }

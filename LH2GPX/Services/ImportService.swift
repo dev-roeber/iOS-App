@@ -30,6 +30,8 @@ nonisolated struct ImportSnapshot: Sendable {
     var summary = ImportSummary()
     var elapsed:Double = 0
     var rate:Double = 0
+    var thermal = "nominal"
+    var lowPower = false
     var savedDaysPerSecond:Double = 0
     var estimatedSaveSeconds:Double? {
         guard phase == .saving,summary.days>=3,savedDaysPerSecond>0 else { return nil }
@@ -84,6 +86,14 @@ nonisolated enum ImportService {
                 let seconds = Double(elapsed.components.seconds)+Double(elapsed.components.attoseconds)/1e18
                 state.savedDaysPerSecond = seconds>0 ? Double(state.summary.days)/seconds : 0
             }
+            switch ProcessInfo.processInfo.thermalState {
+            case .nominal: state.thermal = "nominal"
+            case .fair: state.thermal = "fair"
+            case .serious: state.thermal = "serious"
+            case .critical: state.thermal = "critical"
+            @unknown default: state.thermal = "unknown"
+            }
+            state.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             state.stagedBytes = staging.totalBytes
             state.preparedDays = staging.dayCount
             report(state)
@@ -141,6 +151,7 @@ nonisolated enum ImportService {
                                 }
                             }
                         }
+                        state.bytes = state.totalBytes
                     }
                     completedEntries = state.entries; completedSkipped = state.skipped
                 } else {
@@ -149,7 +160,10 @@ nonisolated enum ImportService {
                     state.bytes = 0; state.totalBytes = 0
                     publish(force:true)
                     let fallback = url.deletingPathExtension().lastPathComponent
-                    try GPXParser.stream(fileAt:local) { record in
+                    try GPXParser.stream(fileAt:local,progress:{ done,total in
+                        state.bytes = done; state.totalBytes = total
+                        publish()
+                    }) { record in
                         state.entries += 1
                         switch record {
                         case .track(let track):

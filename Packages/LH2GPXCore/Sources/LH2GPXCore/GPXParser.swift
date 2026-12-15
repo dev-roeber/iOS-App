@@ -81,9 +81,14 @@ extension GPXParser {
 
     /// Streams segments rather than concatenating separate trkseg elements.
     /// Long segments are split with one shared endpoint to preserve distance.
-    public static func stream(fileAt url:URL,onRecord:@escaping (StreamRecord)throws->Void) throws {
+    public static func stream(fileAt url:URL,progress:((Int64,Int64)->Void)? = nil,onRecord:@escaping (StreamRecord)throws->Void) throws {
         guard let input = InputStream(url:url) else { throw ParseError.invalidXML("file") }
-        let delegate = StreamDelegate(emit:onRecord)
+        let size = Int64((try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+        let delegate = StreamDelegate(emit:onRecord,readProgress:{
+            if size>0,let offset = input.property(forKey:.fileCurrentOffsetKey) as? NSNumber {
+                progress?(min(size,max(0,offset.int64Value)),size)
+            }
+        })
         let parser = XMLParser(stream:input)
         parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
@@ -92,10 +97,13 @@ extension GPXParser {
         try Task.checkCancellation()
         guard valid,delegate.root,delegate.closed else { throw ParseError.invalidXML("invalid GPX") }
         guard delegate.count>0 else { throw ParseError.noTracks }
+        if size>0 { progress?(size,size) }
     }
 
     private final class StreamDelegate:NSObject,XMLParserDelegate {
         let emit:(StreamRecord)throws->Void
+        let readProgress:()->Void
+        private var elements = 0
         var failure:Error?
         var root = false
         var closed:Bool { root && stack.isEmpty }
@@ -107,14 +115,18 @@ extension GPXParser {
         private var point:TrackPoint?
         private var text = ""
         private var chunked = false
-        init(emit:@escaping (StreamRecord)throws->Void) { self.emit = emit }
+        init(emit:@escaping (StreamRecord)throws->Void,readProgress:@escaping ()->Void) {
+            self.emit = emit; self.readProgress = readProgress
+        }
 
         func parser(_ parser:XMLParser,didStartElement name:String,namespaceURI:String?,qualifiedName:String?,attributes:[String:String] = [:]) {
             do {
                 try Task.checkCancellation()
+                elements += 1
+                if elements.isMultiple(of:1024) { readProgress() }
                 let n = name.split(separator:":").last.map(String.init) ?? name
                 if stack.isEmpty {
-                    guard n == "gpx" else { throw ParseError.invalidXML("root") }
+                    guard !root,n == "gpx" else { throw ParseError.invalidXML("root") }
                     root = true
                 }
                 stack.append(n)
@@ -152,7 +164,8 @@ extension GPXParser {
         }
         func parser(_ parser:XMLParser,didEndElement name:String,namespaceURI:String?,qualifiedName:String?) {
             do {
-                let n = stack.popLast() ?? ""
+                let actual = name.split(separator:":").last.map(String.init) ?? name
+                guard let n = stack.popLast(),n == actual else { throw ParseError.invalidXML("element mismatch") }
                 let parent = stack.last ?? ""
                 let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
                 switch n {

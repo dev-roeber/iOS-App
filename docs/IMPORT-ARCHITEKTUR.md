@@ -22,7 +22,7 @@
 | Staging gesamt | 4 GiB |
 | Datentage | 50.000 |
 
-Die Limits sind Schutzgrenzen, keine getesteten Geräteleistungsversprechen. Disk-Reserve beim Kopieren und Staging; ZIP-Entpacken prüft freien Platz. Mehrdeutige Mehrfach-JSON-ZIPs weiterhin ablehnen; entpackte Monatsdateien gemeinsam wählen. Legacy timelineObjects: Besuch und Aktivitätsendpunkte, keine inferierten waypointPath-Strecken als GPS. JSON-Einträge ohne erkannte Daten werden gezählt; ungültige Einzelfelder können weiterhin fehlen. GPX XML-Scan zeigt keine erfundene Byteposition; exakter Bytefortschritt für Kopie, ZIP, JSON, tageweiser Commit. iCloud-Sync nicht Teil des lokalen Fortschritts.
+Die Limits sind Schutzgrenzen, keine getesteten Geräteleistungsversprechen. Disk-Reserve beim Kopieren und Staging; ZIP-Entpacken prüft freien Platz. Mehrdeutige Mehrfach-JSON-ZIPs weiterhin ablehnen; entpackte Monatsdateien gemeinsam wählen. Legacy timelineObjects: Besuch und Aktivitätsendpunkte, keine inferierten waypointPath-Strecken als GPS. JSON-Einträge ohne erkannte Daten werden gezählt; ungültige Einzelfelder können weiterhin fehlen. GPX XML-Scan nutzt den Dateistream-Offset, falls geliefert (gelesene Bytes, ggf. vorausgelesen), sonst unbestimmt; exakter Bytefortschritt für Kopie, ZIP, JSON und tageweiser Commit. PointCodec dekodiert direkt aus dem Rohpuffer statt einer zusätzlichen Byte-Array-Kopie. Schonmodus bei Thermal-/Stromsparstatus sichtbar. iCloud-Sync nicht Teil des lokalen Fortschritts.
 
 ## Apple-Quellen (geprüft 15.12.2026)
 

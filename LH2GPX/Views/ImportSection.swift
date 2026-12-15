@@ -145,6 +145,10 @@ struct ImportDashboard: View {
                         }
                         LabeledContent(de ? "Gemessene Laufzeit" : "Measured elapsed time",value:elapsed)
                         if importer.busy {
+                            if progress.lowPower || ["serious","critical"].contains(progress.thermal) {
+                                Label(de ? "Schonmodus · reduzierte Schreiblast" : "Conservation mode · reduced write load",systemImage:"leaf")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                             Label(importer.backgroundSupported ? (de ? "iOS-Hintergrundauftrag angefragt" : "iOS background task requested") : (de ? "Hintergrundlauf nicht zugesichert" : "Background execution not guaranteed"),systemImage:"iphone")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
