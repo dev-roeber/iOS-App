@@ -90,7 +90,7 @@ extension GPXParser {
         let valid = parser.parse()
         if let error = delegate.failure { throw error }
         try Task.checkCancellation()
-        guard valid,delegate.root else { throw ParseError.invalidXML("invalid GPX") }
+        guard valid,delegate.root,delegate.closed else { throw ParseError.invalidXML("invalid GPX") }
         guard delegate.count>0 else { throw ParseError.noTracks }
     }
 
@@ -98,6 +98,7 @@ extension GPXParser {
         let emit:(StreamRecord)throws->Void
         var failure:Error?
         var root = false
+        var closed:Bool { root && stack.isEmpty }
         var count = 0
         private var stack:[String] = []
         private var trackName = ""

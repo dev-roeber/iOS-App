@@ -55,7 +55,7 @@ nonisolated enum ImportService {
 
     @concurrent
     static func run(urls:[URL],google:Bool,replace:Bool,container:ModelContainer,
-                    report:@Sendable (ImportSnapshot)->Void) async throws -> ImportSummary {
+                    report:@escaping @Sendable (ImportSnapshot)->Void) async throws -> ImportSummary {
         guard !urls.isEmpty,urls.count<=128 else { throw Failure.tooManyFiles }
         ImportStaging.removeAbandoned()
         let calendar = Calendar.current
