@@ -18,8 +18,8 @@ Apple Intelligence (Tagesrückblick, Frage-Suche) braucht ein iPhone 15 Pro oder
 
 | # | Was | Erwartung |
 |---|-----|-----------|
-| 1 | Mehr → Google-Zeitachse importieren (Timeline.json vom iPhone) | Meldung „… Tage, … Wege und … Orte importiert“ |
-| 2 | Gleiche Datei nochmal importieren | Keine doppelten Tage oder Wege |
+| 1 | Mehr → Google-Zeitachse importieren (Timeline.json vom iPhone) | Vorbereitung, Integritätsprüfung, Vorschau, explizite Freigabe, lokaler Abschluss mit gezählten Tagen/Tracks/Orten |
+| 2 | Gleiche Datei nochmal importieren | Bei unverändertem DB-Stand exakte Duplikate pro Tag übersprungen; keine Garantie für semantische/verschiedene Quellen |
 | 3 | GPX importieren | Weg erscheint im passenden Tag |
 | 4 | Karte | Wege der letzten 30 Tage, Gelände-Stil, orange Höhenlinien ab Zoom ~11 (Mehr → Höhenlinien schaltet sie aus) |
 | 5 | Tage → Tag öffnen | Karte, Strecke, Wetter (Temperatur), Ortsnamen statt Koordinaten |
@@ -29,7 +29,7 @@ Apple Intelligence (Tagesrückblick, Frage-Suche) braucht ein iPhone 15 Pro oder
 | 9 | Karte → Aufnahme starten, ein paar Minuten gehen, iPhone sperren | Linie wächst weiter, blauer Standort-Hinweis in der Statusleiste |
 | 10 | Aufnahme beenden und speichern | Neuer Weg im heutigen Tag |
 | 11 | App während der Aufnahme beenden (wegwischen), neu starten | Meldung „Eine unterbrochene Aufnahme wurde gespeichert.“ |
-| 12 | Zweites Gerät, gleiche Apple-ID | Daten erscheinen nach kurzer Zeit (iCloud-Sync an) |
+| 12 | Zweites Gerät, gleiche Apple-ID | Nach tatsächlichem Sync Datenbestand vergleichen (iCloud-Sync an, keine Zeitgarantie) |
 | 13 | Tag nach links wischen → Löschen; Mehr → Alle Daten löschen | Weg ist auch auf dem zweiten Gerät weg |
 | 14 | iPhone-Sprache Englisch | Oberfläche auf Englisch |
 | 15 | Dunkelmodus | Dunkle Gelände-Farben, Karte dunkel |
@@ -122,7 +122,7 @@ Verfügbares und nicht verfügbares Systemmodell prüfen; freie lokale Antwort s
 
 ### Kartenrenderer – Maßstab und Gerätetest
 - Welt-, Kontinent-, Regional-, Stadt-, Straßen- und maximalen Zoom prüfen, mit 30 Datentagen sowie Jahres-/Gesamtheatmap, hell/dunkel und Hybrid/Satellit.
-- Normale GPS-Tracks: neun Web-Mercator-Detailstufen 0/3/6/9/12/15/18/21/24; feinste Stufe aus Originalkoordinaten, Bildschirmbreite 1,15–2,85 pt, separate dünnere gestrichelte Google-Start–Ziel-Verbindungen. Aufbereitung im Hintergrund, sichtbarkeitsgeprüfte begrenzte Segmente, pro Datenart ein Stroke. Keine Verbindungen über ungültige Punkte, Zeitrücksprünge oder bekannte Zeitlücken >30 min; Datumsgrenze geteilt. Nicht als Map-Matching ausgeben.
+- Normale GPS-Tracks: neun Web-Mercator-Detailstufen 0/3/6/9/12/15/18/21/24; feinste Stufe aus Originalkoordinaten, Bildschirmbreite 1,15–2,85 pt, separate dünnere gestrichelte Google-Start–Ziel-Verbindungen. Aufbereitung im Hintergrund, sichtbarkeitsgeprüfte begrenzte Segmente, pro Datenart ein Kontur- und ein Kern-Stroke. Keine Verbindungen über ungültige Punkte, Zeitrücksprünge oder bekannte Zeitlücken >30 min; Datumsgrenze geteilt. Nicht als Map-Matching ausgeben.
 - Heatmap: pro Rasterpixel unterschiedliche Quellwege zählen (ein Weg einmal), feste logarithmische Skala 1–≥64, weicher Radius 5/4/3/2 px je Zoomgruppe, Kachelpadding und Weltwrap. Kacheln 256 px, begrenzter RAM-Cache, z0–24. Kein exakter Verkehrs-/Aufenthaltsdichtewert und keine Google-Endpunktlinien. Dichte je Zoomstufe, keine automatische Zeitraumänderung.
 - Beim Zoomen, Verschieben, Umschalten, neuer Aufnahme und Zeitraumwechsel: Kamera erhalten, keine veralteten asynchronen Ergebnisse, Cluster der Aufenthalte lösen sich beim Heranzoomen; Heatmap bei z<13 blendet normale Besuchsmarker aus (Wegpunkte bleiben), Kartenattribution sichtbar. Tatsächliche FPS, Speicher und Kachelzeiten am iPhone messen; CI prüft nur Core und Simulator-Kompilierung.
 - „Zeige mir die längste Strecke auf der Karte“ im leeren Chat, nach Zeitraum-/Verkehrsmittelfilter und Länderfrage: lokale Kartenbelege, keine externe API-Anfrage; gespeicherte GPS- und Aktivitätsdistanz getrennt, Datenqualitätswarnungen, kein Tagesgesamtwert.
@@ -135,7 +135,7 @@ Verfügbares und nicht verfügbares Systemmodell prüfen; freie lokale Antwort s
 
 ### Import 2.0 – Regression und Lastabnahme
 - JSON iPhone, semanticSegments, Records.json, monatliche timelineObjects (Aufenthalte und Aktivitätsendpunkte), ZIP CRC/mehrdeutige Archive und mehrere Dateien, GPX 1.0/1.1 mit mehreren Segmenten, Routen und Wegpunkten.
-- Mehr als 40.000 Punkte im einzelnen GPX-Segment und Legacy-Rohdaten, gemeinsame Chunk-Endpunkte, kein künstlicher Weg zwischen GPX-Segmenten; fehlerhaftes Ende und unbekannte Formate abweisen. Kein Datenbankzugriff vor Abschluss der Vorbereitung. Sicherheitsgrenzen und wenig Speicher prüfen.
+- Mehr als 40.000 Punkte im einzelnen GPX-Segment und Legacy-Rohdaten, gemeinsame Chunk-Endpunkte, kein künstlicher Weg zwischen GPX-Segmenten; fehlerhaftes Ende und unbekannte Formate abweisen. Keine durch den Import ausgelöste DB-Mutation vor Abschluss der Vorbereitung, Validierung und Freigabe. Sicherheitsgrenzen und wenig Speicher prüfen.
 - Merge: identische Datei zweimal, auch überlappende Quellen; exakte Duplikate zählen, eigene Aufnahmen/GPX behalten. Ersetzen nur nach Bestätigung, bei komplett übersprungenen JSON-Einträgen vor dem Schreiben abbrechen. Fehler/Abbruch bei Tag N: Tage davor bleiben lokal gespeichert, aktueller nicht vollständig gespeicherter Tag rollt zurück; kein globaler Rollback.
 - 100 MB/500 MB/1 GiB/2 GiB Testdateien (synthetisch, kein privater Verlauf), auf echten Geräten: Peak-RSS, CPU, Disk-Writes, Zeit, Frames/Hitches und Temperatur messen. Mit 128 Dateien, wenig Disk, iCloud-Dateiplatzhalter, App-Wechsel, Sperrbildschirm, Stromsparmodus, heißem Gerät, Systemabbruch und Force-Quit. Kein garantierter iOS-Hintergrundlauf und kein automatisches Wiederaufnehmen nach Force-Quit. Reimport im Merge-Modus.
 - Fortschritt Byte-Copy/ZIP/JSON, GPX-Scan mit tatsächlichem Stream-Offset soweit verfügbar, sonst unbestimmt, Speicherphase exakte Tage; lokale Speicherung und iCloud-Sync trennen. Systemfortschritt ist phasengewichtete Näherung. Karten- und Statistikdaten nach Import aktualisieren; keine wiederholten teuren Gesamtscans pro Save. Import während laufender Aufnahme und Aufnahmestart (auch Siri) während Import abweisen; CloudKit-Konflikte separat testen.
@@ -143,3 +143,13 @@ Verfügbares und nicht verfügbares Systemmodell prüfen; freie lokale Antwort s
 Import zusätzlich: beschädigten späteren Tagesbatch vor dem ersten Save erkennen; Abbruch während Validierung ohne DB-Mutation; gewichtetem Gesamtfortschritt folgen (monoton, 100 % erst nach lokaler Nachbearbeitung), Phasenfortschritt und tatsächliche Restzeit-Schätzung getrennt prüfen.
 
 Import-Recovery: Vorschau, Merge-Checkpoint, Pause/Resume nach Prozessende, Cursor-Korruption, Crashfenster DB-Save vor Cursor, Auto-Resume Opt-in, keine destruktive Wiederaufnahme, Speicherdruck und Kandidatenzählung prüfen. 2-Mio.-Punkte-Core-Benchmark separat von echter Geräteabnahme. Details in IMPORT-ARCHITEKTUR.
+
+
+### Nachweisstand zum Referenzcode 9ceaccb (15.12.2026)
+CI [49584888633](https://github.com/dev-roeber/iOS-App/actions/runs/49584888633): 94 Core-Tests/8 Suites, separater 2-Mio.-Punkte-Benchmark, statische Prüfungen und Simulator-Kompilierung bestanden. Diese Liste enthält weiterhin Testfälle, keine pauschalen PASS-Markierungen. Build 342 im Nutzer-Screenshot installiert, Commitzuordnung nicht bestätigt. Dark-Mode-Screenshots zeigen Karte/Heatmap/Cluster vor dem Karten-Finish; erneute Geräteabnahme nötig. Aktuelle Apple-Statusmomentaufnahme in XCODE-CLOUD.md.
+
+### Zusätzliche Recovery-/Diagnosefälle
+- Bestätigte Merge-Jobs: Crash vor Save, nach Save vor Cursor, nach Cursor vor Batchlöschung. Abgleich der tatsächlichen DB-Objekte, nicht nur der Zähler. Auto-Resume standardmäßig aus; einschalten und nach Neustart prüfen. Explizite Pause darf bei erfolgreicher Pausenmarkierung nicht automatisch fortgesetzt werden. Nicht lesbares Journal: kein Save; Verwerfen/Neuimport prüfen.
+- Vorbereitete Daten ablehnen, Ersetzen nur explizit freigeben; keine automatische Wiederholung von Replace. Wiederaufnahme bei laufender Aufnahme blockiert. Importhistorie (max. 30, löschbar) nach Neustart prüfen; harten Crash nicht als regulären Historieneintrag erwarten.
+- Prozessreserve und Thermal-Laststeuerung inkl. Abbruch nach maximal ca. 30 s bei anhaltender Reserve unter 128 MiB an Tagesgrenzen. Keine garantierte Obergrenze des Peak-RSS. Gerätebenchmark 100k/1m/2m/5m, Abbruch beim Hintergrundwechsel, keine SwiftData-Mutation. Tatsächliche Gerätewerte erfassen.
+- CloudKit-Ereignisanzeige bei Sync aus/an, Erfolg/Fehler, zweites Gerät und parallele Änderung. Appweites Ereignis ist kein Abschlussnachweis eines bestimmten Imports.

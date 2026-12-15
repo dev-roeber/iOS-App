@@ -1,4 +1,6 @@
-# LH2GPX 2.0 · Lokale Antworten · Recherche und Plan vom 14.12.2026
+# LH2GPX 2.0 · KI-Architektur und Entwicklungsverlauf
+
+**Leseregel:** Die Abschnitte vom 14.12. sind datierte Entwicklungsstände, keine aktuelle Funktionsmatrix. Neuere Pakete ersetzen ältere Einschränkungen (z. B. externe Nur-Klassifizierung, kein Kartenbeleg, keine Modellgrenzen, kein Streaming). Der aktuelle Abgleich steht am Ende.
 
 ## Entscheidung
 
@@ -155,3 +157,11 @@ P0: dynamische Modellgrenzen in der App, längere Gateway-Lasttests, umfassende 
 - Besuchsbelege können fehlende Ortsnamen auf ausdrückliche Bestätigung über Apple Karten abrufen (maximal acht Koordinaten pro Aktion, keine automatische Speicherung/Synchronisierung, temporär in der Trefferansicht). Keine Übermittlung an KI-Anbieter. Chat-Eingabe mit deckendem Hintergrund und Trennlinie; HTTP 400 beschreibt Anbieterablehnung und nennt mögliche Prüfstellen ohne unbestätigte Ursachenbehauptung. Unaufgelöster lokaler Fallback nennt keine berechnete Strecke.
 
 Kartenabsicht „Zeige mir die längste Strecke auf der Karte“ erhält einen lokalen Werkzeugpfad mit Kartenbeleg: weltweit bzw. im aktiven Zeitraum-/Aktivitätsfilter getrennte längste GPS- und Google-Einzelwege; im Landeskontext weiterhin regionale Teilwege. Keine stille Ausweitung von Reisefiltern oder externe Klassifizierung.
+
+## Aktueller Abgleich 15.12.2026 – Referenz 9ceaccb
+
+- Die genannten Pakete 1–6 sind als Code vorhanden, nicht als vollständig live-abgenommene Anbieterintegration. Lokales Routing: `ConversationContext`, `AssistantQueryPlan`, `RegionalDistanceQuery`, `RecordedEvidence`; explizite Länder/Bundesländer, lokale Zeit-/Aktivitätsfilter und längste Einzelwege. Nicht alle natürlichen Formulierungen und Kombinationen werden erkannt. Karten zeigen Quellwege, keine exakt abgeschnittenen Gebietslinien. Google-Aktivitäten und GPS-Daten getrennt; keine erfundenen Zahlen.
+- Aktuelle Provider-Pfade trennen Plan, Text und Probe; Modellbudget aus optional gemeldeten Gateway-Fähigkeiten, separate Freigaben, echte SSE-Deltas und lokale Apple-Snapshots. Freier externer Kontext nur explizit und begrenzt; kein automatischer Versand gespeicherter Standortfakten. Diagnostik, Archiv und Kosten sind lokal; Kosten nur Schätzung mit Nutzertarifen, Host-Diagnose nur manuell.
+- Live-Codeprüfung 15.12.: privater Ollama-Gateway-Dienst aktiv; Allowlist Llama 8192/16384 und Qwen 4096/8192, ein Slot und optionale Diagnostik. Live-Datei stimmt bytegenau mit Toolbox-Synchronisationsklon (238d409) überein. Kein erneuter Generierungs- oder Netzwerktest in diesem Dokuabgleich. Historische Live-Tests und Einschränkungen oben bleiben gültig als datierte Nachweise.
+- Nutzer meldete HTTP 400 und fehlenden Kartenbeleg zur längsten Strecke. Die globale Kartenabsicht wurde nachträglich als lokaler typisierter Pfad ergänzt, getrennte längste Einzelwege je Datenart, Qualitätswarnung. Die tatsächliche Ursache des früheren HTTP 400 ist nicht unabhängig belegt. Kein erneuter Gerätefunktionstest dieser Korrektur.
+- CI 49584888633 vollständig bestanden (94 Core-Tests inkl. Import/Karten/KI, Simulator, statische Checks). Externe Modellzugänge, echte lange Ausgabe, Qwen-Textabschluss, Apple-Intelligence-Verfügbarkeit, iPhone-TLS/Abbruch/Widerruf und PCC weiterhin nicht vollständig live-abgenommen. PCC nicht aktiviert; Datenschutzangaben vor Store-Freigabe prüfen. [Gerätetestplan](TESTEN-UND-TESTFLIGHT.md).
