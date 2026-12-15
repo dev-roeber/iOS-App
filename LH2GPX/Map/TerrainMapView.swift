@@ -52,6 +52,7 @@ struct TerrainMapView: UIViewRepresentable {
         let changed = coordinator.syncHeatmap(on: map, index: heatmap, revision: heatRevision, dark: colorScheme == .dark)
         coordinator.updateContent(on:map,tracks:tracks,visits:visits,fit:!changed && heatmap == nil && !showsUserLocation)
         coordinator.showNormalTracks(on:map,visible:heatmap == nil)
+        coordinator.updateVisitVisibility(on:map)
         coordinator.updatePhotos(on: map, locations: photoLocations)
         coordinator.updateLive(on: map, points: livePoints)
         if map.showsUserLocation != showsUserLocation {
@@ -86,6 +87,8 @@ struct TerrainMapView: UIViewRepresentable {
         }
         private var trackKey:[TrackKey]?
         private var visitKey:[PersistentIdentifier]?
+        private var visitAnnotations:[MKPointAnnotation] = []
+        private var visitsVisible:Bool?
         private var prepared:[AdaptiveTrackOverlay] = []
         private var prepareTask:Task<Void,Never>?
         private var prepareRevision = UUID()
@@ -216,15 +219,18 @@ struct TerrainMapView: UIViewRepresentable {
             let visitsChanged = nextVisits != visitKey
             if visitsChanged {
                 visitKey = nextVisits
-                map.removeAnnotations(map.annotations.filter { $0 is MKPointAnnotation && !($0 is PhotoAnnotation) })
+                map.removeAnnotations(visitAnnotations)
+                visitAnnotations = []
+                visitsVisible = nil
                 for visit in visits {
                     let p = TrackPoint(latitude:visit.latitude,longitude:visit.longitude)
                     guard p.isValid else { continue }
                     let annotation = visit.isWaypoint ? WaypointAnnotation() : MKPointAnnotation()
                     annotation.coordinate = CLLocationCoordinate2D(latitude:visit.latitude,longitude:visit.longitude)
                     annotation.title = visit.name
-                    map.addAnnotation(annotation)
+                    visitAnnotations.append(annotation)
                 }
+                updateVisitVisibility(on:map)
             }
             guard nextTracks != trackKey else {
                 if visitsChanged && fit { zoomToContent(map) }
@@ -301,6 +307,17 @@ struct TerrainMapView: UIViewRepresentable {
             return MKOverlayRenderer(overlay: overlay)
         }
 
+        func updateVisitVisibility(on map:MKMapView) {
+            let width = map.visibleMapRect.size.width
+            let zoom = MapRenderProfile.zoom(scale:width>0 ? Double(map.bounds.width)/width : 0,
+                                             worldWidth:MKMapRect.world.size.width)
+            let visible = MapRenderProfile.showVisitMarkers(heatmap:heatOverlay != nil,zoom:zoom)
+            guard visitsVisible != visible else { return }
+            visitsVisible = visible
+            map.removeAnnotations(visitAnnotations)
+            map.addAnnotations(visible ? visitAnnotations : visitAnnotations.filter { $0 is WaypointAnnotation })
+        }
+
         func cancelPreparation() {
             prepareTask?.cancel()
             prepareRevision = UUID()
@@ -315,6 +332,7 @@ struct TerrainMapView: UIViewRepresentable {
             if interacting(mapView) { cameraRevision += 1 }
         }
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            updateVisitVisibility(on:mapView)
             onRegionChange?(mapView.visibleMapRect)
         }
 

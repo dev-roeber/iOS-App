@@ -19,6 +19,9 @@ import LH2GPXCore
         #expect(MapRenderProfile.level(for:Double(z)) >= 0)
     }
     #expect(MapRenderProfile.heatRadius(zoom:0) > MapRenderProfile.heatRadius(zoom:20))
+    #expect(!MapRenderProfile.showVisitMarkers(heatmap:true,zoom:8))
+    #expect(MapRenderProfile.showVisitMarkers(heatmap:true,zoom:10))
+    #expect(MapRenderProfile.showVisitMarkers(heatmap:false,zoom:0))
     #expect(MapRenderProfile.heatStrength(count:1) < MapRenderProfile.heatStrength(count:8))
     #expect(MapRenderProfile.heatStrength(count:64) == MapRenderProfile.heatStrength(count:1000))
 }
@@ -43,7 +46,9 @@ import LH2GPXCore
     #expect(chunks.allSatisfy { $0.originalCount <= 256 })
     #expect(chunks[0].points(zoom:24).last == chunks[1].points(zoom:24).first)
     #expect(chunks[1].points(zoom:24).last == chunks[2].points(zoom:24).first)
-    let loop = try #require(MapRenderPath.build([a,b,a]).first)
+    var end = a
+    end.timestamp = t.addingTimeInterval(60)
+    let loop = try #require(MapRenderPath.build([a,b,end]).first)
     #expect(loop.points(zoom:0).count == 3)
 }
 

@@ -93,7 +93,7 @@ struct HeatmapLegend: View {
                 .frame(width:112,height:5)
             Text(de ? "1 – ≥64 Wege je Rasterzelle" : "1 – ≥64 tracks per cell")
                 .font(.caption2)
-            Text(de ? "Dichte je Zoomstufe" : "Density per zoom level")
+            Text(de ? "Dichte je Zoomstufe · Übersicht ohne Besuchsmarker" : "Density per zoom level · overview hides visits")
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .accessibilityElement(children:.combine)

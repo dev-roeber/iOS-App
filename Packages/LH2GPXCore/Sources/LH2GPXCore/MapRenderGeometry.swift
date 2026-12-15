@@ -41,6 +41,10 @@ public enum MapRenderProfile {
         let z = zoom.isFinite ? max(0,min(24,zoom)) : 0
         return estimated ? 0.9+min(1.0,z/20) : 1.15+min(1.7,z/13)
     }
+    /// Pins can completely obscure small density clusters at overview scales.
+    public static func showVisitMarkers(heatmap:Bool,zoom:Double) -> Bool {
+        !heatmap || zoom >= 10
+    }
     public static func heatRadius(zoom:Int) -> Int {
         switch zoom { case ..<6: 5; case ..<10: 4; case ..<15: 3; default: 2 }
     }
