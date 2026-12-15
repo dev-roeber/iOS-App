@@ -235,8 +235,8 @@ struct MapOverviewView: View {
         } message: {
             Text(recorder.message ?? "")
         }
-        .task {
-            recorder.recoverDraft(in: context)
+        .task(id:ImportCoordinator.shared.busy) {
+            if !ImportCoordinator.shared.busy { recorder.recoverDraft(in:context) }
         }
         .task(id: weatherEnabled && showMapWeather) {
             guard weatherEnabled && showMapWeather else { return }

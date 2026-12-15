@@ -46,6 +46,10 @@ final class LocationRecorder {
 
     func start() {
         guard !isRecording else { return }
+        guard !ImportCoordinator.shared.busy else {
+            message = String(localized:"Während des Imports kann keine neue Aufnahme gestartet werden.")
+            return
+        }
         isRecording = true
         points = []
         distanceMeters = 0
@@ -195,6 +199,7 @@ final class LocationRecorder {
 
     /// Nach einem Absturz: übrig gebliebene Aufnahme als Weg speichern.
     func recoverDraft(in context: ModelContext) {
+        guard !ImportCoordinator.shared.busy else { return }
         guard !isRecording,
               let data = try? Data(contentsOf: Self.draftURL),
               let points = try? PointCodec.decode(data) else { return }

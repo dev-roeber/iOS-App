@@ -51,7 +51,8 @@ struct DayDetailView: View {
                 .disabled(day.tracks?.isEmpty ?? true)
             }
         }
-        .task {
+        .task(id:ImportCoordinator.shared.busy) {
+            guard !ImportCoordinator.shared.busy else { return }
             photos = PhotoService.photos(for: day)
             await DayWeatherService.loadIfNeeded(for: day)
             weather = await WeatherDetailService.detail(for: day)
@@ -95,6 +96,7 @@ struct DayDetailView: View {
                     Image(systemName: "ellipsis.circle")
                         .foregroundStyle(Theme.ink2)
                 }
+                .disabled(ImportCoordinator.shared.busy)
                 .accessibilityLabel(Text("Titel bearbeiten"))
             }
         } else if isTitling {

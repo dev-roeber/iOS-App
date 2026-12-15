@@ -64,7 +64,7 @@ struct StatsView: View {
                 if !ImportCoordinator.shared.busy { revision += 1 }
             }
             .onChange(of:ImportCoordinator.shared.busy) { _, busy in
-                if !busy { revision += 1 }
+                revision += 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)) { _ in revision += 1 }
             .navigationDestination(for: PersistentIdentifier.self) { id in

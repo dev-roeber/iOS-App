@@ -14,6 +14,9 @@ nonisolated struct StartRecordingIntent: AppIntent {
         if recorder.isRecording {
             return .result(dialog: "Die Aufnahme läuft bereits.")
         }
+        guard !ImportCoordinator.shared.busy else {
+            return .result(dialog:"Während des Imports kann keine neue Aufnahme gestartet werden.")
+        }
         recorder.start()
         return .result(dialog: "Aufnahme gestartet.")
     }

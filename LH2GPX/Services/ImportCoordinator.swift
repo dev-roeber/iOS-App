@@ -21,6 +21,10 @@ final class ImportCoordinator {
 
     func start(urls:[URL],google:Bool,replace:Bool,container:ModelContainer) {
         guard !busy,!urls.isEmpty else { return }
+        guard !LocationRecorder.shared.isRecording else {
+            message = de ? "Bitte beende zuerst die laufende Aufnahme. Der Import wurde nicht gestartet." : "Finish the active recording first. The import did not start."
+            return
+        }
         busy = true; cancelling = false; message = nil
         snapshot = ImportSnapshot(files:urls.count)
         backgroundSupported = false
