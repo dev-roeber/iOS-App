@@ -67,25 +67,7 @@ struct ImportSection: View {
             Text(de ? "Nur zuvor bestätigte Zusammenführungen nach abgeschlossener Dateiprüfung. Kein automatisches Ersetzen, keine Wiederaufnahme vor der Prüfung." : "Only previously approved merge jobs after validation. No automatic replacement or resume before validation.")
                 .font(.caption).foregroundStyle(.secondary)
             if importer.busy || importer.message != nil || !importer.history.isEmpty {
-                Button { showDetails = true } label: {
-                    HStack {
-                        if importer.busy { ProgressView() }
-                        else { Image(systemName:importer.snapshot.phase == .done ? "checkmark.circle.fill" : "info.circle") }
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(importer.busy ? (de ? "Import-Fortschritt" : "Import progress") : (de ? "Letzter Import" : "Last import"))
-                                .font(.headline)
-                            if importer.snapshot.files > 0 {
-                                ProgressView(value:importer.snapshot.overallFraction)
-                                Text(importer.snapshot.summary.days.formatted() + " / " + importer.snapshot.preparedDays.formatted() + (de ? " Tage gespeichert" : " days saved"))
-                            } else if let last = importer.history.first {
-                                Text(last.date.formatted(date:.abbreviated,time:.shortened) + " · " + last.counts.days.formatted() + (de ? " Tage" : " days"))
-                            }
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName:"chevron.right").font(.caption)
-                    }
-                }
+                resultButton
             }
             Button { showDetails = true } label: {
                 Label(de ? "Import-Diagnose und Benchmark" : "Import diagnostics and benchmark",systemImage:"gauge.with.dots.needle.67percent")
@@ -116,6 +98,32 @@ struct ImportSection: View {
             ExportHelpView().presentationDetents([.medium,.large])
         }
     }
+    private var resultCaption:String {
+        let snapshot = importer.snapshot
+        if snapshot.files>0 {
+            return "\(snapshot.summary.days.formatted()) / \(snapshot.preparedDays.formatted())" + (de ? " Tage gespeichert" : " days saved")
+        }
+        if let last = importer.history.first {
+            return last.date.formatted(date:.abbreviated,time:.shortened) + " · " + last.counts.days.formatted() + (de ? " Tage" : " days")
+        }
+        return ""
+    }
+    private var resultButton:some View {
+        Button { showDetails = true } label: {
+            HStack {
+                if importer.busy { ProgressView() }
+                else { Image(systemName:importer.snapshot.phase == .done ? "checkmark.circle.fill" : "info.circle") }
+                VStack(alignment:.leading,spacing:4) {
+                    Text(importer.busy ? (de ? "Import-Fortschritt" : "Import progress") : (de ? "Letzter Import" : "Last import")).font(.headline)
+                    if importer.snapshot.files>0 { ProgressView(value:importer.snapshot.overallFraction) }
+                    Text(resultCaption).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName:"chevron.right").font(.caption)
+            }
+        }
+    }
+
 }
 
 struct ImportDashboard: View {
@@ -148,154 +156,13 @@ struct ImportDashboard: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
-                    VStack(alignment:.leading,spacing:10) {
-                        Label(phase,systemImage:progress.phase == .done ? "checkmark.circle.fill" : "arrow.down.circle")
-                            .font(.headline)
-                        if progress.files > 0 {
-                            HStack {
-                                Text(de ? "Gesamtfortschritt · gewichtet" : "Overall progress · weighted").font(.caption.weight(.medium))
-                                Spacer()
-                                Text(progress.overallFraction.formatted(.percent.precision(.fractionLength(0)))).font(.headline).monospacedDigit()
-                            }
-                            ProgressView(value:progress.overallFraction).tint(Theme.accent)
-                            Text(de ? "Arbeitsphasen, keine Zeitprognose" : "Work stages, not a time prediction").font(.caption2).foregroundStyle(.secondary)
-                        }
-                        if let fraction = progress.fraction {
-                            Text(fraction.formatted(.percent.precision(.fractionLength(0))))
-                                .font(.system(.largeTitle,design:.rounded).weight(.bold)).monospacedDigit()
-                            ProgressView(value:fraction).tint(Theme.accent)
-                            Text(de ? "Fortschritt der aktuellen Phase" : "Progress of current phase").font(.caption).foregroundStyle(.secondary)
-                        } else if importer.busy {
-                            ProgressView()
-                            Text(de ? "Laufende Verarbeitung · genaue Gesamtgröße noch unbekannt" : "Processing · exact total not yet known").font(.caption)
-                        }
-                        if progress.phase == .validating {
-                            LabeledContent(de ? "Geprüfte Tagesbatches" : "Validated day batches",value:"\(progress.validatedDays) / \(progress.preparedDays)")
-                        }
-                        LabeledContent(de ? "Datei" : "File",value:"\(progress.file) / \(progress.files)")
-                        if !progress.filename.isEmpty { Text(progress.filename).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
-                        if progress.totalBytes>0 {
-                            LabeledContent(de ? "Verarbeitet" : "Processed",value:bytes(progress.bytes)+" / "+bytes(progress.totalBytes))
-                            if progress.rate>0 && progress.rate.isFinite {
-                                LabeledContent(de ? "Leserate" : "Read rate",value:bytes(Int64(min(progress.rate,Double(Int64.max/2))))+"/s")
-                            }
-                        }
-                        if progress.phase == .saving,progress.savedDaysPerSecond>0 {
-                            LabeledContent(de ? "Speicherrate" : "Save rate",value:progress.savedDaysPerSecond.formatted(.number.precision(.fractionLength(1)))+(de ? " Tage/s" : " days/s"))
-                            if let eta = progress.estimatedSaveSeconds,eta.isFinite,eta<604800 {
-                                LabeledContent(de ? "Restzeit · Schätzung" : "Remaining · estimate",value:"~ "+String(Int(eta.rounded(.up)))+" s")
-                            }
-                        }
-                        LabeledContent(de ? "Gemessene Laufzeit" : "Measured elapsed time",value:elapsed)
-                        if importer.busy {
-                            if progress.lowPower || ["serious","critical"].contains(progress.thermal) {
-                                Label(de ? "Schonmodus · reduzierte Schreiblast" : "Conservation mode · reduced write load",systemImage:"leaf")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let available = progress.availableMemory {
-                                LabeledContent(de ? "Prozess-Speicherreserve" : "Process memory headroom",value:bytes(Int64(clamping:available)))
-                            }
-                            if progress.memoryPaused {
-                                Label(de ? "Warte auf Speicherreserve" : "Waiting for memory headroom",systemImage:"pause.circle")
-                                    .foregroundStyle(.orange)
-                            }
-                            if progress.recovery {
-                                Label(de ? "Wiederaufnahmepunkt vorhanden" : "Recovery checkpoint available",systemImage:"checkmark.shield")
-                                    .font(.caption)
-                            }
-                            Label(importer.backgroundSupported ? (de ? "iOS-Hintergrundauftrag angefragt" : "iOS background task requested") : (de ? "Hintergrundlauf nicht zugesichert" : "Background execution not guaranteed"),systemImage:"iphone")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.cardStyle()
-                    Text(de ? "Vorbereitet" : "Prepared").font(.headline)
-                    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
-                        metric(de ? "Datentage" : "Days",progress.preparedDays,"calendar")
-                        metric(de ? "Wege" : "Tracks",progress.preparedTracks,"point.topleft.down.to.point.bottomright.curvepath")
-                        metric(de ? "Trackpunkte*" : "Track points*",progress.preparedPoints,"location")
-                        metric(de ? "Orte / Wegpunkte" : "Places / waypoints",progress.preparedVisits,"mappin")
-                        metric(de ? "Gelesene Einträge" : "Read entries",progress.entries,"doc.text")
-                        metric(de ? "Leere JSON-Einträge" : "Empty JSON entries",progress.skipped,"exclamationmark.triangle")
-                    }
-                    Text((de ? "Erzeugte Ablagedaten: " : "Staged data written: ")+bytes(progress.stagedBytes))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if progress.phase == .preview {
-                        VStack(alignment:.leading,spacing:10) {
-                            Text(de ? "Importvorschau" : "Import preview").font(.headline)
-                            Text(de ? "Alle ausgewählten Dateien und Tagesbatches wurden geprüft. Noch keine Datenbankänderung. Duplikate werden erst beim Speichern ermittelt." : "All selected files and day batches have been validated. No database changes yet. Duplicates are identified during saving.")
-                            if progress.replace {
-                                Text(de ? "Ersetzen: Google-Daten betroffener Tage werden gelöscht. Keine automatische Wiederaufnahme." : "Replacement deletes Google data on affected days. No automatic resume.").foregroundStyle(.orange)
-                            }
-                            Button { importer.approvePreview() } label: {
-                                Label(de ? "Jetzt lokal speichern" : "Save locally now",systemImage:"checkmark.circle")
-                                    .frame(maxWidth:.infinity)
-                            }.buttonStyle(.borderedProminent).disabled(importer.previewApproved || importer.cancelling)
-                        }.cardStyle()
-                    }
-                    Text(de ? "Lokal gespeichert" : "Saved locally").font(.headline)
-                    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
-                        metric(de ? "Tage" : "Days",progress.summary.days,"calendar.badge.checkmark")
-                        metric(de ? "Neue Wege" : "New tracks",progress.summary.tracks,"checkmark.circle")
-                        metric(de ? "Neue Orte" : "New places",progress.summary.visits,"mappin.circle")
-                        metric(de ? "Trackpunkte*" : "Track points*",progress.summary.points,"location.circle")
-                        metric(de ? "Duplikate" : "Duplicates",progress.summary.duplicates,"square.on.square")
-                        metric(de ? "Ersetzte Objekte" : "Replaced objects",progress.summary.replaced,"arrow.triangle.2.circlepath")
-                        metric(de ? "Ähnliche Aufenthalte*" : "Similar visits*",progress.summary.similarVisits,"person.crop.circle.badge.questionmark")
-                    }
-                    Text(de ? "* Punkte innerhalb von Tracks, einschließlich Start–Ziel-Punkten und gemeinsamen Segmentenden. iCloud-Sync ist nicht Bestandteil des lokalen Fortschritts." : "* Track points, including endpoints and shared segment boundaries. Local progress does not measure iCloud sync.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text(de ? "Ähnliche Aufenthalte werden nur gezählt, nicht automatisch zusammengeführt. Nach einem Absturz kann ein bereits gespeicherter Tag als Duplikate erneut geprüft werden; die Summen sind dann keine exakte Gesamtrechnung." : "Similar visits are counted, never merged automatically. After a crash a saved day may be replayed as duplicates; totals may not exactly describe the full job.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    VStack(alignment:.leading,spacing:5) {
-                        Label("iCloud",systemImage:"icloud").font(.headline)
-                        Text(!AppSettings.iCloudSyncEnabled ? (de ? "Synchronisierung deaktiviert" : "Sync disabled") :
-                             importer.cloudStatus.isEmpty ? (de ? "Noch kein Exportereignis beobachtet" : "No export event observed") : importer.cloudStatus)
-                        if let date = importer.cloudUpdated { Text(date.formatted()).font(.caption) }
-                        Text(de ? "Appweites CloudKit-Ereignis, keine Bestätigung dieses Imports oder eines Synchronisierungs-Prozentwerts." : "App-wide CloudKit event, not confirmation or a percentage for this import.").font(.caption).foregroundStyle(.secondary)
-                    }.cardStyle()
-                    if !importer.history.isEmpty {
-                        VStack(alignment:.leading,spacing:8) {
-                            Text(de ? "Letzte 30 Importläufe" : "Last 30 import runs").font(.headline)
-                            ForEach(importer.history) { entry in
-                                VStack(alignment:.leading,spacing:3) {
-                                    Text(entry.date.formatted(date:.abbreviated,time:.shortened)).font(.subheadline.weight(.medium))
-                                    Text((entry.status == "done" ? (de ? "Abgeschlossen" : "Complete") : entry.status == "cancelled" ? (de ? "Abgebrochen" : "Cancelled") : (de ? "Fehlgeschlagen" : "Failed")) + " · " + String(entry.counts.days) + (de ? " Tage · " : " days · ") + String(entry.counts.tracks) + (de ? " Wege" : " tracks"))
-                                        .font(.caption)
-                                    if entry.resumed { Text(de ? "Fortgesetzt" : "Resumed").font(.caption2) }
-                                }
-                                Divider()
-                            }
-                            Button(de ? "Importhistorie löschen" : "Clear import history",role:.destructive) { importer.clearHistory() }.disabled(importer.busy)
-                        }.cardStyle()
-                    }
-                    VStack(alignment:.leading,spacing:8) {
-                        Label(de ? "Geräte-Benchmark" : "Device benchmark",systemImage:"gauge.with.dots.needle.67percent").font(.headline)
-                        Text(de ? "Synthetische Daten, keine Änderung am Standortverlauf. Misst Core-Zwischenablage und Prüfung auf diesem Gerät, nicht SwiftData, iCloud oder Bildrate." : "Synthetic data, no location-history changes. Measures Core staging and validation on this device, not SwiftData, iCloud or frame rate.").font(.caption).foregroundStyle(.secondary)
-                        Picker(de ? "Punktzahl" : "Points",selection:$benchmarkPoints) {
-                            Text("100.000").tag(100_000)
-                            Text("1 Mio.").tag(1_000_000)
-                            Text("2 Mio.").tag(2_000_000)
-                            Text("5 Mio.").tag(5_000_000)
-                        }.disabled(importer.benchmarkRunning)
-                        if importer.benchmarkRunning {
-                            if let sample = importer.benchmarkSample {
-                                ProgressView(value:Double(sample.points),total:Double(sample.total))
-                                Text((sample.validating ? (de ? "Prüfen" : "Validating") : (de ? "Vorbereiten" : "Staging")) + " · " + sample.points.formatted() + " / " + sample.total.formatted()).font(.caption)
-                            } else { ProgressView() }
-                            Button(de ? "Benchmark abbrechen" : "Cancel benchmark",role:.destructive) { importer.cancelBenchmark() }
-                        } else {
-                            Button(de ? "Benchmark starten" : "Run benchmark") { importer.runBenchmark(points:benchmarkPoints) }
-                                .buttonStyle(.bordered)
-                                .disabled(importer.busy || LocationRecorder.shared.isRecording)
-                        }
-                        if let result = importer.benchmarkResult {
-                            LabeledContent(de ? "Punkte" : "Points",value:result.points.formatted())
-                            LabeledContent(de ? "Zwischenablage" : "Staging",value:bytes(result.bytes))
-                            LabeledContent(de ? "Vorbereitungszeit" : "Staging time",value:result.stagingSeconds.formatted(.number.precision(.fractionLength(2)))+" s")
-                            LabeledContent(de ? "Gesamtzeit" : "Total time",value:result.totalSeconds.formatted(.number.precision(.fractionLength(2)))+" s")
-                            LabeledContent(de ? "Durchsatz · Core" : "Throughput · Core",value:result.pointsPerSecond.formatted(.number.precision(.fractionLength(0)))+(de ? " Punkte/s" : " points/s"))
-                        }
-                        if let message = importer.benchmarkMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
-                    }.cardStyle()
+                    progressCard
+                    preparedCard
+                    previewCard
+                    savedCard
+                    cloudCard
+                    historyCard
+                    benchmarkCard
                     if let message = importer.message { Text(message).font(.subheadline).cardStyle() }
                     if importer.busy && progress.phase != .indexing {
                         Button(role:.destructive) { importer.cancel() } label: {
@@ -311,6 +178,177 @@ struct ImportDashboard: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button(de ? "Schließen" : "Close") { dismiss() } } }
         }
+    }
+    @ViewBuilder private var progressCard:some View {
+        VStack(alignment:.leading,spacing:10) {
+            Label(phase,systemImage:progress.phase == .done ? "checkmark.circle.fill" : "arrow.down.circle")
+                .font(.headline)
+            if progress.files > 0 {
+                HStack {
+                    Text(de ? "Gesamtfortschritt · gewichtet" : "Overall progress · weighted").font(.caption.weight(.medium))
+                    Spacer()
+                    Text(progress.overallFraction.formatted(.percent.precision(.fractionLength(0)))).font(.headline).monospacedDigit()
+                }
+                ProgressView(value:progress.overallFraction).tint(Theme.accent)
+                Text(de ? "Arbeitsphasen, keine Zeitprognose" : "Work stages, not a time prediction").font(.caption2).foregroundStyle(.secondary)
+            }
+            if let fraction = progress.fraction {
+                Text(fraction.formatted(.percent.precision(.fractionLength(0))))
+                    .font(.system(.largeTitle,design:.rounded).weight(.bold)).monospacedDigit()
+                ProgressView(value:fraction).tint(Theme.accent)
+                Text(de ? "Fortschritt der aktuellen Phase" : "Progress of current phase").font(.caption).foregroundStyle(.secondary)
+            } else if importer.busy {
+                ProgressView()
+                Text(de ? "Laufende Verarbeitung · genaue Gesamtgröße noch unbekannt" : "Processing · exact total not yet known").font(.caption)
+            }
+            if progress.phase == .validating {
+                LabeledContent(de ? "Geprüfte Tagesbatches" : "Validated day batches",value:"\(progress.validatedDays) / \(progress.preparedDays)")
+            }
+            LabeledContent(de ? "Datei" : "File",value:"\(progress.file) / \(progress.files)")
+            if !progress.filename.isEmpty { Text(progress.filename).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
+            if progress.totalBytes>0 {
+                LabeledContent(de ? "Verarbeitet" : "Processed",value:bytes(progress.bytes)+" / "+bytes(progress.totalBytes))
+                if progress.rate>0 && progress.rate.isFinite {
+                    LabeledContent(de ? "Leserate" : "Read rate",value:bytes(Int64(min(progress.rate,Double(Int64.max/2))))+"/s")
+                }
+            }
+            if progress.phase == .saving,progress.savedDaysPerSecond>0 {
+                LabeledContent(de ? "Speicherrate" : "Save rate",value:progress.savedDaysPerSecond.formatted(.number.precision(.fractionLength(1)))+(de ? " Tage/s" : " days/s"))
+                if let eta = progress.estimatedSaveSeconds,eta.isFinite,eta<604800 {
+                    LabeledContent(de ? "Restzeit · Schätzung" : "Remaining · estimate",value:"~ "+String(Int(eta.rounded(.up)))+" s")
+                }
+            }
+            LabeledContent(de ? "Gemessene Laufzeit" : "Measured elapsed time",value:elapsed)
+            if importer.busy {
+                if progress.lowPower || ["serious","critical"].contains(progress.thermal) {
+                    Label(de ? "Schonmodus · reduzierte Schreiblast" : "Conservation mode · reduced write load",systemImage:"leaf")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let available = progress.availableMemory {
+                    LabeledContent(de ? "Prozess-Speicherreserve" : "Process memory headroom",value:bytes(Int64(clamping:available)))
+                }
+                if progress.memoryPaused {
+                    Label(de ? "Warte auf Speicherreserve" : "Waiting for memory headroom",systemImage:"pause.circle")
+                        .foregroundStyle(.orange)
+                }
+                if progress.recovery {
+                    Label(de ? "Wiederaufnahmepunkt vorhanden" : "Recovery checkpoint available",systemImage:"checkmark.shield")
+                        .font(.caption)
+                }
+                Label(importer.backgroundSupported ? (de ? "iOS-Hintergrundauftrag angefragt" : "iOS background task requested") : (de ? "Hintergrundlauf nicht zugesichert" : "Background execution not guaranteed"),systemImage:"iphone")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.cardStyle()
+    }
+    @ViewBuilder private var preparedCard:some View {
+        Text(de ? "Vorbereitet" : "Prepared").font(.headline)
+        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
+            metric(de ? "Datentage" : "Days",progress.preparedDays,"calendar")
+            metric(de ? "Wege" : "Tracks",progress.preparedTracks,"point.topleft.down.to.point.bottomright.curvepath")
+            metric(de ? "Trackpunkte*" : "Track points*",progress.preparedPoints,"location")
+            metric(de ? "Orte / Wegpunkte" : "Places / waypoints",progress.preparedVisits,"mappin")
+            metric(de ? "Gelesene Einträge" : "Read entries",progress.entries,"doc.text")
+            metric(de ? "Leere JSON-Einträge" : "Empty JSON entries",progress.skipped,"exclamationmark.triangle")
+        }
+        Text((de ? "Erzeugte Ablagedaten: " : "Staged data written: ")+bytes(progress.stagedBytes))
+            .font(.caption).foregroundStyle(.secondary)
+    }
+    @ViewBuilder private var previewCard:some View {
+        if progress.phase == .preview {
+            VStack(alignment:.leading,spacing:10) {
+                Text(de ? "Importvorschau" : "Import preview").font(.headline)
+                Text(de ? "Alle ausgewählten Dateien und Tagesbatches wurden geprüft. Noch keine Datenbankänderung. Duplikate werden erst beim Speichern ermittelt." : "All selected files and day batches have been validated. No database changes yet. Duplicates are identified during saving.")
+                if progress.replace {
+                    Text(de ? "Ersetzen: Google-Daten betroffener Tage werden gelöscht. Keine automatische Wiederaufnahme." : "Replacement deletes Google data on affected days. No automatic resume.").foregroundStyle(.orange)
+                }
+                Button { importer.approvePreview() } label: {
+                    Label(de ? "Jetzt lokal speichern" : "Save locally now",systemImage:"checkmark.circle")
+                        .frame(maxWidth:.infinity)
+                }.buttonStyle(.borderedProminent).disabled(importer.previewApproved || importer.cancelling)
+            }.cardStyle()
+        }
+    }
+    @ViewBuilder private var savedCard:some View {
+        Text(de ? "Lokal gespeichert" : "Saved locally").font(.headline)
+        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
+            metric(de ? "Tage" : "Days",progress.summary.days,"calendar.badge.checkmark")
+            metric(de ? "Neue Wege" : "New tracks",progress.summary.tracks,"checkmark.circle")
+            metric(de ? "Neue Orte" : "New places",progress.summary.visits,"mappin.circle")
+            metric(de ? "Trackpunkte*" : "Track points*",progress.summary.points,"location.circle")
+            metric(de ? "Duplikate" : "Duplicates",progress.summary.duplicates,"square.on.square")
+            metric(de ? "Ersetzte Objekte" : "Replaced objects",progress.summary.replaced,"arrow.triangle.2.circlepath")
+            metric(de ? "Ähnliche Aufenthalte*" : "Similar visits*",progress.summary.similarVisits,"person.crop.circle.badge.questionmark")
+        }
+        Text(de ? "* Punkte innerhalb von Tracks, einschließlich Start–Ziel-Punkten und gemeinsamen Segmentenden. iCloud-Sync ist nicht Bestandteil des lokalen Fortschritts." : "* Track points, including endpoints and shared segment boundaries. Local progress does not measure iCloud sync.")
+            .font(.caption).foregroundStyle(.secondary)
+        Text(de ? "Ähnliche Aufenthalte werden nur gezählt, nicht automatisch zusammengeführt. Nach einem Absturz kann ein bereits gespeicherter Tag als Duplikate erneut geprüft werden; die Summen sind dann keine exakte Gesamtrechnung." : "Similar visits are counted, never merged automatically. After a crash a saved day may be replayed as duplicates; totals may not exactly describe the full job.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+    @ViewBuilder private var cloudCard:some View {
+        VStack(alignment:.leading,spacing:5) {
+            Label("iCloud",systemImage:"icloud").font(.headline)
+            Text(!AppSettings.iCloudSyncEnabled ? (de ? "Synchronisierung deaktiviert" : "Sync disabled") :
+                 importer.cloudStatus.isEmpty ? (de ? "Noch kein Exportereignis beobachtet" : "No export event observed") : importer.cloudStatus)
+            if let date = importer.cloudUpdated { Text(date.formatted()).font(.caption) }
+            Text(de ? "Appweites CloudKit-Ereignis, keine Bestätigung dieses Imports oder eines Synchronisierungs-Prozentwerts." : "App-wide CloudKit event, not confirmation or a percentage for this import.").font(.caption).foregroundStyle(.secondary)
+        }.cardStyle()
+    }
+    @ViewBuilder private var historyCard:some View {
+        if !importer.history.isEmpty {
+            VStack(alignment:.leading,spacing:8) {
+                Text(de ? "Letzte 30 Importläufe" : "Last 30 import runs").font(.headline)
+                ForEach(importer.history) { entry in
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(entry.date.formatted(date:.abbreviated,time:.shortened)).font(.subheadline.weight(.medium))
+                        Text(historyCaption(entry))
+                            .font(.caption)
+                        if entry.resumed { Text(de ? "Fortgesetzt" : "Resumed").font(.caption2) }
+                    }
+                    Divider()
+                }
+                Button(de ? "Importhistorie löschen" : "Clear import history",role:.destructive) { importer.clearHistory() }.disabled(importer.busy)
+            }.cardStyle()
+        }
+    }
+    @ViewBuilder private var benchmarkCard:some View {
+        VStack(alignment:.leading,spacing:8) {
+            Label(de ? "Geräte-Benchmark" : "Device benchmark",systemImage:"gauge.with.dots.needle.67percent").font(.headline)
+            Text(de ? "Synthetische Daten, keine Änderung am Standortverlauf. Misst Core-Zwischenablage und Prüfung auf diesem Gerät, nicht SwiftData, iCloud oder Bildrate." : "Synthetic data, no location-history changes. Measures Core staging and validation on this device, not SwiftData, iCloud or frame rate.").font(.caption).foregroundStyle(.secondary)
+            Picker(de ? "Punktzahl" : "Points",selection:$benchmarkPoints) {
+                Text("100.000").tag(100_000)
+                Text("1 Mio.").tag(1_000_000)
+                Text("2 Mio.").tag(2_000_000)
+                Text("5 Mio.").tag(5_000_000)
+            }.disabled(importer.benchmarkRunning)
+            if importer.benchmarkRunning {
+                if let sample = importer.benchmarkSample {
+                    ProgressView(value:Double(sample.points),total:Double(sample.total))
+                    Text((sample.validating ? (de ? "Prüfen" : "Validating") : (de ? "Vorbereiten" : "Staging")) + " · " + sample.points.formatted() + " / " + sample.total.formatted()).font(.caption)
+                } else { ProgressView() }
+                Button(de ? "Benchmark abbrechen" : "Cancel benchmark",role:.destructive) { importer.cancelBenchmark() }
+            } else {
+                Button(de ? "Benchmark starten" : "Run benchmark") { importer.runBenchmark(points:benchmarkPoints) }
+                    .buttonStyle(.bordered)
+                    .disabled(importer.busy || LocationRecorder.shared.isRecording)
+            }
+            if let result = importer.benchmarkResult {
+                LabeledContent(de ? "Punkte" : "Points",value:result.points.formatted())
+                LabeledContent(de ? "Zwischenablage" : "Staging",value:bytes(result.bytes))
+                LabeledContent(de ? "Vorbereitungszeit" : "Staging time",value:result.stagingSeconds.formatted(.number.precision(.fractionLength(2)))+" s")
+                LabeledContent(de ? "Gesamtzeit" : "Total time",value:result.totalSeconds.formatted(.number.precision(.fractionLength(2)))+" s")
+                LabeledContent(de ? "Durchsatz · Core" : "Throughput · Core",value:result.pointsPerSecond.formatted(.number.precision(.fractionLength(0)))+(de ? " Punkte/s" : " points/s"))
+            }
+            if let message = importer.benchmarkMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+        }.cardStyle()
+    }
+    private func historyCaption(_ entry:ImportHistoryEntry)->String {
+        let status:String
+        switch entry.status {
+        case "done": status = de ? "Abgeschlossen" : "Complete"
+        case "cancelled": status = de ? "Abgebrochen" : "Cancelled"
+        default: status = de ? "Fehlgeschlagen" : "Failed"
+        }
+        return status + " · " + String(entry.counts.days) + (de ? " Tage · " : " days · ") + String(entry.counts.tracks) + (de ? " Wege" : " tracks")
     }
     private func metric(_ label:String,_ count:Int,_ symbol:String) -> some View {
         VStack(alignment:.leading,spacing:5) {
