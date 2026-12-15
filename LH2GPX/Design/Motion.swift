@@ -29,7 +29,6 @@ extension MotionPolicy {
 /// One scene-level observer. No timers, frame callbacks, database reads or GPU polling.
 struct MotionEnvironment: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityPrefersCrossFadeTransitions) private var crossFade
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(MotionKeys.preference) private var preference = MotionPreference.automatic
     @AppStorage(MotionKeys.haptics) private var haptics = true
@@ -48,7 +47,7 @@ struct MotionEnvironment: ViewModifier {
         case .critical: .critical
         @unknown default: .serious
         }
-        return MotionPolicy(preference: preference, reduceMotion: reduceMotion || crossFade,
+        return MotionPolicy(preference: preference, reduceMotion: reduceMotion,
                             active: scenePhase == .active, lowPower: lowPower, respectLowPower: respectLowPower,
                             thermal: state, busy: ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning,
                             memoryPressure: memoryPressure, hapticsEnabled: haptics, chartsEnabled: charts, cameraEnabled: camera)

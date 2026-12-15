@@ -1,3 +1,4 @@
+import LH2GPXCore
 import CoreLocation
 import SwiftUI
 

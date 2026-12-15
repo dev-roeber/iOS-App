@@ -20,7 +20,7 @@ MapKit bestimmt die tatsächliche Dauer seiner nativen Kamerabewegungen selbst. 
 
 ## Ressourcen und Bedienungshilfen
 
-Reduce Motion bzw. bevorzugte Cross-Fade-Übergänge, Import/Benchmark, Speicherwarnung, ernsthafte thermische Belastung und optional Stromsparmodus begrenzen das Niveau auf Minimal. Automatisch reduziert zusätzlich bei Thermalzustand fair. Inaktive Szene oder critical setzen es auf Aus. Speicherwarnung bleibt bis zur nächsten Aktivierung wirksam; Stromspar-/Thermalwerte werden über Benachrichtigungen und bei Aktivierung aktualisiert. Haptik ist unabhängig vom gewählten Motion-Modus, aber bei Import/Benchmark, inaktiver Szene und critical aus. Keine Timer, CPU-/FPS-Polling, eigene Renderloops oder DB-Abfragen. Keine Garantie über bereits laufende Systemanimationen oder gemessene Energieersparnis.
+Reduce Motion, Import/Benchmark, Speicherwarnung, ernsthafte thermische Belastung und optional Stromsparmodus begrenzen das Niveau auf Minimal. Automatisch reduziert zusätzlich bei Thermalzustand fair. Inaktive Szene oder critical setzen es auf Aus. Speicherwarnung bleibt bis zur nächsten Aktivierung wirksam; Stromspar-/Thermalwerte werden über Benachrichtigungen und bei Aktivierung aktualisiert. Haptik ist unabhängig vom gewählten Motion-Modus, aber bei Import/Benchmark, inaktiver Szene und critical aus. Keine Timer, CPU-/FPS-Polling, eigene Renderloops oder DB-Abfragen. Keine Garantie über bereits laufende Systemanimationen oder gemessene Energieersparnis.
 
 ## Anbindung in Paket 01
 

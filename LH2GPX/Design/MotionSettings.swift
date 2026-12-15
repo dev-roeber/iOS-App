@@ -4,7 +4,6 @@ import SwiftUI
 struct MotionSettings: View {
     @Environment(\.motionPolicy) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityPrefersCrossFadeTransitions) private var crossFade
     @AppStorage(MotionKeys.preference) private var preference = MotionPreference.automatic
     @AppStorage(MotionKeys.haptics) private var haptics = true
     @AppStorage(MotionKeys.charts) private var charts = true
@@ -30,7 +29,7 @@ struct MotionSettings: View {
                     case .expanded: Text("Erweitert")
                     }
                 }
-                if reduceMotion || crossFade { Label("iOS: Bewegungsreduktion ist aktiv", systemImage: "figure.walk") }
+                if reduceMotion { Label("iOS: Bewegungsreduktion ist aktiv", systemImage: "figure.walk") }
             } footer: {
                 Text("Geräteschutz und iOS-Bedienungshilfen haben Vorrang. Systemübergänge werden von iOS gesteuert.")
             }
