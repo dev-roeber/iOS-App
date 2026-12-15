@@ -290,3 +290,75 @@ struct GPXParserTests {
     #expect(p.fraction(phase:.done,file:2,files:2,phaseFraction:nil) == 1)
     #expect(p.fraction(phase:.scanning,file:1,files:1,phaseFraction:.nan) == 0.225)
 }
+
+@Test func persistentImportCheckpointAndReplayBoundary() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at:base,withIntermediateDirectories:false)
+    defer { try? FileManager.default.removeItem(at:base) }
+    var stage:ImportStaging? = try ImportStaging(base:base)
+    let date = Date(timeIntervalSince1970:1_700_000_000)
+    for i in 0..<3 {
+        try stage?.append(StagedImportRecord(kind:.gpxTrack,date:date.addingTimeInterval(Double(i)*86400),name:"synthetic",
+            points:[TrackPoint(latitude:53,longitude:8),TrackPoint(latitude:53.001,longitude:8)]))
+    }
+    let folder = try #require(stage?.folder)
+    let batches = try #require(stage?.finish())
+    var job = ImportCheckpoint(files:1,tracks:3,visits:0,points:6,skipped:0,batches:batches)
+    job.approved = true
+    try job.write(in:folder)
+    stage?.retainForRecovery()
+    stage = nil
+    let manifest = try Data(contentsOf:folder.appendingPathComponent("checkpoint.json"))
+    job.counts.days = 1; job.counts.tracks = 1; job.counts.points = 2
+    try job.write(in:folder)
+    try ImportStaging.discard(batches[0])
+    let restored = try ImportCheckpoint.load(from:folder)
+    #expect(restored.approved && !restored.paused)
+    #expect(restored.remaining == 2)
+    #expect(restored.counts.tracks == 1)
+    #expect(try Data(contentsOf:folder.appendingPathComponent("checkpoint.json")) == manifest)
+    for reference in restored.batches.dropFirst(restored.counts.days) {
+        try ImportStaging.validate(reference.resolve(in:folder))
+    }
+    // A corrupted cursor must fail closed instead of silently resuming at zero.
+    try Data("{}".utf8).write(to:folder.appendingPathComponent("cursor.json"))
+    do { _ = try ImportCheckpoint.load(from:folder); Issue.record("Corrupt cursor accepted") } catch { }
+}
+
+@Test func importMemoryAndSimilarityPolicies() {
+    #expect(ImportResourcePolicy.delayMilliseconds(availableBytes:1024*1024*1024,lowPower:false,thermal:0)==15)
+    #expect(ImportResourcePolicy.delayMilliseconds(availableBytes:300*1024*1024,lowPower:false,thermal:0)==150)
+    #expect(ImportResourcePolicy.delayMilliseconds(availableBytes:200*1024*1024,lowPower:false,thermal:0)==600)
+    #expect(ImportResourcePolicy.shouldSuspend(availableBytes:0))
+    #expect(ImportResourcePolicy.shouldSuspend(availableBytes:100*1024*1024))
+    #expect(!ImportResourcePolicy.shouldSuspend(availableBytes:nil))
+    let a = TrackPoint(latitude:53,longitude:8), b = TrackPoint(latitude:53.00001,longitude:8)
+    let date = Date(timeIntervalSince1970:1_700_000_000)
+    #expect(ImportSimilarity.visit(placeID:"synthetic",otherID:"synthetic",a:a,b:b,start:date,end:date.addingTimeInterval(300),otherStart:date.addingTimeInterval(30),otherEnd:date.addingTimeInterval(310)))
+    #expect(!ImportSimilarity.visit(placeID:"synthetic",otherID:"other",a:a,b:b,start:date,end:date,otherStart:date,otherEnd:date))
+    #expect(!ImportSimilarity.visit(placeID:"synthetic",otherID:"synthetic",a:a,b:b,start:nil,end:nil,otherStart:nil,otherEnd:nil))
+}
+
+@Test func importSyntheticMillionPointBenchmark() throws {
+    guard ProcessInfo.processInfo.environment["LH2GPX_IMPORT_BENCHMARK"] == "1" else { return }
+    let stage = try ImportStaging()
+    defer { stage.cleanup() }
+    let start = ContinuousClock.now
+    let date = Date(timeIntervalSince1970:1_700_000_000)
+    let count = 2_000_000
+    for offset in stride(from:0,to:count,by:20_000) {
+        let points = (offset..<min(count,offset+20_000)).map { i in
+            TrackPoint(latitude:53+Double(i%10000)*0.000001,longitude:8+Double(i%500)*0.000001,timestamp:date.addingTimeInterval(Double(i)))
+        }
+        try stage.append(StagedImportRecord(kind:.gpxTrack,date:date.addingTimeInterval(Double(offset)),name:"benchmark",points:points))
+    }
+    let staged = start.duration(to:.now)
+    let batches = try stage.finish()
+    var decoded = 0
+    for batch in batches {
+        try ImportStaging.validate(batch)
+        try ImportStaging.read(batch) { decoded += $0.pointCount }
+    }
+    #expect(decoded==count)
+    print("IMPORT_BENCHMARK points=\(decoded) staging_bytes=\(stage.totalBytes) stage_seconds=\(staged) total_seconds=\(start.duration(to:.now))")
+}

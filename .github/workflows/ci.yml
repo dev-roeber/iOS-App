@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Core-Tests (Linux)
         run: swift test --package-path Packages/LH2GPXCore
+      - name: Synthetic import benchmark (2 million points)
+        run: LH2GPX_IMPORT_BENCHMARK=1 swift test --package-path Packages/LH2GPXCore --filter importSyntheticMillionPointBenchmark
 
   app-build:
     # Gleiche Xcode-Version wie Xcode Cloud (Latest Release).

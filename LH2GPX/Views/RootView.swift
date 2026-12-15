@@ -1,9 +1,12 @@
 import SwiftUI
+import SwiftData
+import CoreData
 
 struct RootView: View {
     @Bindable private var navigation = AppNavigation.shared
     @AppStorage(AppSettings.onboardingDoneKey) private var onboardingDone = false
     @State private var showImport = false
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
         TabView(selection: $navigation.tab) {
@@ -21,10 +24,16 @@ struct RootView: View {
             }
         }
         .tint(Theme.accent)
+        .task(id:onboardingDone) {
+            if onboardingDone { await ImportCoordinator.shared.inspectOnLaunch(container:modelContext.container) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:NSPersistentCloudKitContainer.eventChangedNotification).receive(on:RunLoop.main)) { event in
+            ImportCoordinator.shared.cloudEvent(event)
+        }
         .overlay(alignment:.top) {
             if onboardingDone && ImportCoordinator.shared.busy && navigation.tab != .more {
                 Button { showImport = true } label: {
-                    Label("Import läuft · Details",systemImage:"arrow.down.circle")
+                    Label(ImportCoordinator.shared.snapshot.phase == .preview ? "Import · Freigabe nötig" : "Import läuft · Details",systemImage:"arrow.down.circle")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal,12).padding(.vertical,8)
                         .mapChrome(in:.capsule)

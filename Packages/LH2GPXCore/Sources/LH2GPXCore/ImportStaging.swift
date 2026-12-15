@@ -71,7 +71,9 @@ public final class ImportStaging {
         try FileManager.default.setAttributes([.protectionKey:FileProtectionType.completeUntilFirstUserAuthentication],ofItemAtPath:folder.path)
         #endif
     }
-    deinit { cleanup() }
+    private var retained = false
+    public func retainForRecovery() { retained = true }
+    deinit { if !retained { cleanup() } }
 
     public func cleanup() {
         try? output?.close()
@@ -162,6 +164,25 @@ public final class ImportStaging {
                       let lat = record.latitude,let lon = record.longitude,
                       TrackPoint(latitude:lat,longitude:lon).isValid else { throw Failure.corrupt }
             }
+        }
+    }
+
+    public struct BatchReference: Codable, Sendable {
+        public let date:Date
+        public let filename:String
+        public let bytes:Int64
+        public let records:Int
+        public init(_ batch:DayBatch) {
+            date = batch.date; filename = batch.url.lastPathComponent
+            bytes = batch.bytes; records = batch.records
+        }
+        public func resolve(in folder:URL) throws -> DayBatch {
+            guard UUID(uuidString:filename) != nil,date.timeIntervalSinceReferenceDate.isFinite,
+                  bytes>0,bytes<=ImportStaging.maxDayBytes,records>0,records<=ImportStaging.maxDayRecords else { throw Failure.corrupt }
+            let url = folder.appendingPathComponent(filename)
+            let values = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard values.isRegularFile == true,values.isSymbolicLink != true,Int64(values.fileSize ?? -1)==bytes else { throw Failure.corrupt }
+            return DayBatch(date:date,url:url,bytes:bytes,records:records)
         }
     }
 

@@ -1,5 +1,6 @@
 import BackgroundTasks
 import Foundation
+import CoreData
 import LH2GPXCore
 import Observation
 import SwiftData
@@ -13,6 +14,15 @@ final class ImportCoordinator {
     private(set) var snapshot = ImportSnapshot()
     private(set) var message:String?
     private(set) var backgroundSupported = false
+    private(set) var recoveryAvailable = false
+    private(set) var recoveryError = false
+    private(set) var previewApproved = false
+    private(set) var cloudStatus = ""
+    private(set) var cloudUpdated:Date?
+    private(set) var history:[ImportHistoryEntry] = []
+    @ObservationIgnored private var inspected = false
+    @ObservationIgnored private var historyLoaded = false
+    @ObservationIgnored private var resumeJob = false
     @ObservationIgnored private var worker:Task<ImportSummary,Error>?
     @ObservationIgnored private var systemTask:BGContinuedProcessingTask?
     @ObservationIgnored private var systemIdentifier:String?
@@ -21,11 +31,70 @@ final class ImportCoordinator {
 
     func start(urls:[URL],google:Bool,replace:Bool,container:ModelContainer) {
         guard !busy,!urls.isEmpty else { return }
+        refreshRecovery()
+        guard !recoveryAvailable,!recoveryError else {
+            message = de ? "Bitte setze den vorbereiteten Import fort oder verwirf ihn zuerst." : "Resume or discard the prepared import first."
+            return
+        }
+        launch(urls:urls,google:google,replace:replace,container:container,resume:false)
+    }
+
+    func inspectOnLaunch(container:ModelContainer) async {
+        guard !inspected else { return }
+        inspected = true
+        loadHistory()
+        refreshRecovery()
+        // Only a previously approved merge, interrupted without a recorded
+        // pause, may resume automatically. Off by default.
+        if UserDefaults.standard.bool(forKey:"import.autoResume"),!CloudKitSchema.isPending,
+           await ImportService.canAutoResume(),!busy {
+            resume(container:container)
+        }
+    }
+
+    func refreshRecovery() {
+        guard !busy else { return }
+        do {
+            recoveryAvailable = try ImportService.pendingFolder() != nil
+            recoveryError = false
+        } catch { recoveryAvailable = false; recoveryError = true }
+    }
+    func resume(container:ModelContainer) {
+        guard !busy else { return }
+        refreshRecovery()
+        guard recoveryAvailable else { return }
+        launch(urls:[],google:false,replace:false,container:container,resume:true)
+    }
+    func discardRecovery() {
+        guard !busy else { return }
+        do {
+            try ImportService.discardRecovery()
+            refreshRecovery()
+            message = de ? "Zwischenablage verworfen. Gespeicherte Daten bleiben erhalten." : "Staging discarded. Saved data is retained."
+        } catch { message = explain(error) }
+    }
+    func approvePreview() {
+        guard busy,snapshot.phase == .preview,!cancelling else { return }
+        previewApproved = true
+    }
+    private func waitForPreview(token:UUID) async throws {
+        while generation == token && !previewApproved {
+            try Task.checkCancellation()
+            try await Task.sleep(for:.milliseconds(150))
+        }
+        try Task.checkCancellation()
+        guard generation == token else { throw CancellationError() }
+    }
+
+    private func launch(urls:[URL],google:Bool,replace:Bool,container:ModelContainer,resume:Bool) {
+        guard !busy else { return }
+        loadHistory()
         guard !LocationRecorder.shared.isRecording else {
             message = de ? "Bitte beende zuerst die laufende Aufnahme. Der Import wurde nicht gestartet." : "Finish the active recording first. The import did not start."
             return
         }
         busy = true; cancelling = false; message = nil
+        previewApproved = false; resumeJob = resume
         snapshot = ImportSnapshot(files:urls.count)
         backgroundSupported = false
         let token = UUID()
@@ -52,9 +121,11 @@ final class ImportCoordinator {
         let (stream,continuation) = AsyncStream<ImportSnapshot>.makeStream(bufferingPolicy:.bufferingNewest(1))
         let worker = Task.detached(priority:.utility) {
             defer { continuation.finish() }
-            return try await ImportService.run(urls:urls,google:google,replace:replace,container:container) {
-                continuation.yield($0)
+            if resume {
+                return try await ImportService.resume(container:container) { continuation.yield($0) }
             }
+            return try await ImportService.run(urls:urls,google:google,replace:replace,container:container,
+                approve:{ try await Self.shared.waitForPreview(token:token) }) { continuation.yield($0) }
         }
         self.worker = worker
         Task {
@@ -77,7 +148,9 @@ final class ImportCoordinator {
             } catch {
                 if error is CancellationError {
                     snapshot.phase = .cancelled
-                    message = de ? "Import abgebrochen. Bereits gespeicherte Tage bleiben erhalten." : "Import cancelled. Previously saved days are retained."
+                    message = snapshot.recovery
+                        ? (de ? "Import angehalten. Wiederaufnahme möglich; gespeicherte Tage bleiben erhalten." : "Import paused. Resume is available; saved days are retained.")
+                        : (de ? "Import abgebrochen. Bereits gespeicherte Tage bleiben erhalten." : "Import cancelled. Previously saved days are retained.")
                 } else {
                     snapshot.phase = .failed
                     message = explain(error)
@@ -85,8 +158,40 @@ final class ImportCoordinator {
                 finishSystem(success:false)
             }
             self.worker = nil
+            let entry = ImportHistoryEntry(date:.now,status:snapshot.phase == .done ? "done" : snapshot.phase == .cancelled ? "cancelled" : "failed",
+                counts:snapshot.summary,files:snapshot.files,elapsed:snapshot.elapsed,resumed:resumeJob)
+            history.insert(entry,at:0)
+            history = Array(history.prefix(30))
+            saveHistory()
             busy = false; cancelling = false
+            refreshRecovery()
         }
+    }
+
+    private func loadHistory() {
+        guard !historyLoaded else { return }
+        historyLoaded = true
+        if let data = UserDefaults.standard.data(forKey:"import.history.v1"),data.count<256*1024,
+           let entries = try? JSONDecoder().decode([ImportHistoryEntry].self,from:data) {
+            history = Array(entries.prefix(30))
+        }
+    }
+    private func saveHistory() {
+        if let data = try? JSONEncoder().encode(history) { UserDefaults.standard.set(data,forKey:"import.history.v1") }
+    }
+    func clearHistory() {
+        guard !busy else { return }
+        history = []
+        UserDefaults.standard.removeObject(forKey:"import.history.v1")
+    }
+    func cloudEvent(_ notification:Notification) {
+        guard AppSettings.iCloudSyncEnabled,
+              let event = notification.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event,
+              event.type == .export else { return }
+        cloudUpdated = .now
+        if event.endDate == nil { cloudStatus = de ? "CloudKit-Export läuft" : "CloudKit export in progress" }
+        else if event.succeeded { cloudStatus = de ? "CloudKit-Exportereignis erfolgreich" : "CloudKit export event succeeded" }
+        else { cloudStatus = de ? "CloudKit-Exportereignis nicht erfolgreich" : "CloudKit export event failed" }
     }
 
     private func attach(_ task:BGContinuedProcessingTask,token:UUID) {
@@ -132,6 +237,8 @@ final class ImportCoordinator {
             case .unsafeReplacement: return de ? "Ersetzen abgebrochen: Einige Einträge konnten nicht gelesen werden. Vorhandene Daten bleiben unverändert." : "Replacement stopped: some entries were unreadable. Existing data remains unchanged."
             case .unsupportedSize: return de ? "Datei leer, nicht verfügbar oder über 2 GiB." : "File empty, unavailable or larger than 2 GiB."
             case .tooManyFiles: return de ? "Maximal 128 Dateien pro Import." : "At most 128 files per import."
+            case .recoveryPending: return de ? "Ein vorbereiteter Import ist noch vorhanden." : "A prepared import is pending."
+            case .memoryPressure: return de ? "Zu wenig verfügbarer Prozessspeicher. Import angehalten; vorhandener Checkpoint bleibt erhalten." : "Insufficient process memory. Import stopped; any existing checkpoint is retained."
             case .invalidFile: return de ? "Nicht unterstütztes Dateiformat." : "Unsupported file format."
             }
         }
@@ -144,4 +251,15 @@ final class ImportCoordinator {
         }
         return de ? "Datei oder Speicherung fehlgeschlagen. Bereits gespeicherte Tage bleiben erhalten." : "File or database save failed. Previously saved days are retained."
     }
+}
+
+
+nonisolated struct ImportHistoryEntry: Codable, Identifiable, Sendable {
+    var id = UUID()
+    let date:Date
+    let status:String
+    let counts:ImportSummary
+    let files:Int
+    let elapsed:Double
+    let resumed:Bool
 }

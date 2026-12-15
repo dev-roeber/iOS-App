@@ -14,6 +14,8 @@ struct ImportSection: View {
     @State private var confirmReplacement = false
     @State private var pendingURLs:[URL] = []
     @State private var showDetails = false
+    @State private var confirmDiscard = false
+    @AppStorage("import.autoResume") private var autoResume = false
     private var de:Bool { Locale.current.language.languageCode == .german }
 
     var body: some View {
@@ -21,7 +23,7 @@ struct ImportSection: View {
             Button { showingGoogleImporter = true } label: {
                 Label(de ? "Google-Zeitachse · JSON / ZIP" : "Google Timeline · JSON / ZIP",systemImage:"square.and.arrow.down")
             }
-            .disabled(importer.busy)
+            .disabled(importer.busy || importer.recoveryAvailable || importer.recoveryError)
             .fileImporter(isPresented:$showingGoogleImporter,allowedContentTypes:[.json,.zip],allowsMultipleSelection:true) { result in
                 switch result {
                 case .success(let urls):
@@ -34,7 +36,7 @@ struct ImportSection: View {
             Button { showingGPXImporter = true } label: {
                 Label(de ? "GPX · Tracks und Wegpunkte" : "GPX · tracks and waypoints",systemImage:"doc.badge.plus")
             }
-            .disabled(importer.busy)
+            .disabled(importer.busy || importer.recoveryAvailable || importer.recoveryError)
             .fileImporter(isPresented:$showingGPXImporter,allowedContentTypes:[.gpx],allowsMultipleSelection:true) { result in
                 switch result {
                 case .success(let urls):
@@ -49,7 +51,22 @@ struct ImportSection: View {
                  ? (de ? "Ersetzt Google-Daten aller betroffenen Tage erst nach Dateiprüfung. Eigene Aufnahmen und GPX bleiben erhalten." : "Replaces Google data for affected days after validation. Own recordings and GPX are retained.")
                  : (de ? "Zusammenführen: vorhandene Daten bleiben, exakte Duplikate werden übersprungen." : "Merge: existing data is retained, exact duplicates are skipped."))
                 .font(.caption).foregroundStyle(.secondary)
-            if importer.busy || importer.message != nil {
+            if importer.recoveryAvailable || importer.recoveryError {
+                Label(de ? "Unterbrochener Import vorhanden" : "Interrupted import available",systemImage:"arrow.clockwise.circle")
+                if importer.recoveryAvailable {
+                    Button(de ? "Import fortsetzen" : "Resume import") {
+                        importer.resume(container:context.container); showDetails = true
+                    }.disabled(importer.busy)
+                }
+                Button(de ? "Zwischenablage verwerfen" : "Discard staging",role:.destructive) {
+                    confirmDiscard = true
+                }.disabled(importer.busy)
+            }
+            Toggle(de ? "Nach Absturz automatisch fortsetzen" : "Resume automatically after crash",isOn:$autoResume)
+                .disabled(importer.busy)
+            Text(de ? "Nur zuvor bestätigte Zusammenführungen nach abgeschlossener Dateiprüfung. Kein automatisches Ersetzen, keine Wiederaufnahme vor der Prüfung." : "Only previously approved merge jobs after validation. No automatic replacement or resume before validation.")
+                .font(.caption).foregroundStyle(.secondary)
+            if importer.busy || importer.message != nil || !importer.history.isEmpty {
                 Button { showDetails = true } label: {
                     HStack {
                         if importer.busy { ProgressView() }
@@ -57,8 +74,12 @@ struct ImportSection: View {
                         VStack(alignment:.leading,spacing:4) {
                             Text(importer.busy ? (de ? "Import-Fortschritt" : "Import progress") : (de ? "Letzter Import" : "Last import"))
                                 .font(.headline)
-                            if let fraction = importer.snapshot.fraction { ProgressView(value:fraction) }
-                            Text(importer.snapshot.summary.days.formatted() + " / " + importer.snapshot.preparedDays.formatted() + (de ? " Tage gespeichert" : " days saved"))
+                            if importer.snapshot.files > 0 {
+                                ProgressView(value:importer.snapshot.overallFraction)
+                                Text(importer.snapshot.summary.days.formatted() + " / " + importer.snapshot.preparedDays.formatted() + (de ? " Tage gespeichert" : " days saved"))
+                            } else if let last = importer.history.first {
+                                Text(last.date.formatted(date:.abbreviated,time:.shortened) + " · " + last.counts.days.formatted() + (de ? " Tage" : " days"))
+                            }
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -79,6 +100,10 @@ struct ImportSection: View {
             }
             Button(de ? "Abbrechen" : "Cancel",role:.cancel) { pendingURLs = [] }
         } message: { Text(de ? "Alte Google-Daten der betroffenen Tage werden gelöscht, auch wenn sie in den gewählten Dateien fehlen. Bei einem Abbruch bleiben bereits gespeicherte Tage erhalten." : "Old Google data on affected days is deleted even if absent from the selected files. Already saved days remain if cancelled.") }
+        .confirmationDialog(de ? "Vorbereitete Daten verwerfen?" : "Discard prepared data?",isPresented:$confirmDiscard) {
+            Button(de ? "Verwerfen" : "Discard",role:.destructive) { importer.discardRecovery() }
+        } message: { Text(de ? "Bereits gespeicherte Tage werden nicht gelöscht." : "Already saved days are not deleted.") }
+        .onAppear { importer.refreshRecovery() }
         .sheet(isPresented:$showDetails) {
             ImportDashboard()
                 .presentationDetents([.large])
@@ -101,6 +126,7 @@ struct ImportDashboard: View {
         case .extracting: de ? "ZIP entpacken und prüfen" : "Extracting and verifying ZIP"
         case .scanning: de ? "Datei lesen und validieren" : "Reading and validating file"
         case .validating: de ? "Zwischenablage prüfen" : "Validating staged data"
+        case .preview: de ? "Geprüft · Freigabe erforderlich" : "Validated · approval required"
         case .saving: de ? "Tage speichern" : "Saving days"
         case .indexing: de ? "Suchindex" : "Search index"
         case .done: de ? "Abgeschlossen" : "Complete"
@@ -162,6 +188,17 @@ struct ImportDashboard: View {
                                 Label(de ? "Schonmodus · reduzierte Schreiblast" : "Conservation mode · reduced write load",systemImage:"leaf")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
+                            if let available = progress.availableMemory {
+                                LabeledContent(de ? "Prozess-Speicherreserve" : "Process memory headroom",value:bytes(Int64(clamping:available)))
+                            }
+                            if progress.memoryPaused {
+                                Label(de ? "Warte auf Speicherreserve" : "Waiting for memory headroom",systemImage:"pause.circle")
+                                    .foregroundStyle(.orange)
+                            }
+                            if progress.recovery {
+                                Label(de ? "Wiederaufnahmepunkt vorhanden" : "Recovery checkpoint available",systemImage:"checkmark.shield")
+                                    .font(.caption)
+                            }
                             Label(importer.backgroundSupported ? (de ? "iOS-Hintergrundauftrag angefragt" : "iOS background task requested") : (de ? "Hintergrundlauf nicht zugesichert" : "Background execution not guaranteed"),systemImage:"iphone")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
@@ -177,6 +214,19 @@ struct ImportDashboard: View {
                     }
                     Text((de ? "Erzeugte Ablagedaten: " : "Staged data written: ")+bytes(progress.stagedBytes))
                         .font(.caption).foregroundStyle(.secondary)
+                    if progress.phase == .preview {
+                        VStack(alignment:.leading,spacing:10) {
+                            Text(de ? "Importvorschau" : "Import preview").font(.headline)
+                            Text(de ? "Alle ausgewählten Dateien und Tagesbatches wurden geprüft. Noch keine Datenbankänderung. Duplikate werden erst beim Speichern ermittelt." : "All selected files and day batches have been validated. No database changes yet. Duplicates are identified during saving.")
+                            if progress.replace {
+                                Text(de ? "Ersetzen: Google-Daten betroffener Tage werden gelöscht. Keine automatische Wiederaufnahme." : "Replacement deletes Google data on affected days. No automatic resume.").foregroundStyle(.orange)
+                            }
+                            Button { importer.approvePreview() } label: {
+                                Label(de ? "Jetzt lokal speichern" : "Save locally now",systemImage:"checkmark.circle")
+                                    .frame(maxWidth:.infinity)
+                            }.buttonStyle(.borderedProminent).disabled(importer.previewApproved || importer.cancelling)
+                        }.cardStyle()
+                    }
                     Text(de ? "Lokal gespeichert" : "Saved locally").font(.headline)
                     LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
                         metric(de ? "Tage" : "Days",progress.summary.days,"calendar.badge.checkmark")
@@ -185,13 +235,38 @@ struct ImportDashboard: View {
                         metric(de ? "Trackpunkte*" : "Track points*",progress.summary.points,"location.circle")
                         metric(de ? "Duplikate" : "Duplicates",progress.summary.duplicates,"square.on.square")
                         metric(de ? "Ersetzte Objekte" : "Replaced objects",progress.summary.replaced,"arrow.triangle.2.circlepath")
+                        metric(de ? "Ähnliche Aufenthalte*" : "Similar visits*",progress.summary.similarVisits,"person.crop.circle.badge.questionmark")
                     }
                     Text(de ? "* Punkte innerhalb von Tracks, einschließlich Start–Ziel-Punkten und gemeinsamen Segmentenden. iCloud-Sync ist nicht Bestandteil des lokalen Fortschritts." : "* Track points, including endpoints and shared segment boundaries. Local progress does not measure iCloud sync.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Text(de ? "Ähnliche Aufenthalte werden nur gezählt, nicht automatisch zusammengeführt. Nach einem Absturz kann ein bereits gespeicherter Tag als Duplikate erneut geprüft werden; die Summen sind dann keine exakte Gesamtrechnung." : "Similar visits are counted, never merged automatically. After a crash a saved day may be replayed as duplicates; totals may not exactly describe the full job.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment:.leading,spacing:5) {
+                        Label("iCloud",systemImage:"icloud").font(.headline)
+                        Text(!AppSettings.iCloudSyncEnabled ? (de ? "Synchronisierung deaktiviert" : "Sync disabled") :
+                             importer.cloudStatus.isEmpty ? (de ? "Noch kein Exportereignis beobachtet" : "No export event observed") : importer.cloudStatus)
+                        if let date = importer.cloudUpdated { Text(date.formatted()).font(.caption) }
+                        Text(de ? "Appweites CloudKit-Ereignis, keine Bestätigung dieses Imports oder eines Synchronisierungs-Prozentwerts." : "App-wide CloudKit event, not confirmation or a percentage for this import.").font(.caption).foregroundStyle(.secondary)
+                    }.cardStyle()
+                    if !importer.history.isEmpty {
+                        VStack(alignment:.leading,spacing:8) {
+                            Text(de ? "Letzte 30 Importläufe" : "Last 30 import runs").font(.headline)
+                            ForEach(importer.history) { entry in
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(entry.date.formatted(date:.abbreviated,time:.shortened)).font(.subheadline.weight(.medium))
+                                    Text((entry.status == "done" ? (de ? "Abgeschlossen" : "Complete") : entry.status == "cancelled" ? (de ? "Abgebrochen" : "Cancelled") : (de ? "Fehlgeschlagen" : "Failed")) + " · " + String(entry.counts.days) + (de ? " Tage · " : " days · ") + String(entry.counts.tracks) + (de ? " Wege" : " tracks"))
+                                        .font(.caption)
+                                    if entry.resumed { Text(de ? "Fortgesetzt" : "Resumed").font(.caption2) }
+                                }
+                                Divider()
+                            }
+                            Button(de ? "Importhistorie löschen" : "Clear import history",role:.destructive) { importer.clearHistory() }.disabled(importer.busy)
+                        }.cardStyle()
+                    }
                     if let message = importer.message { Text(message).font(.subheadline).cardStyle() }
                     if importer.busy && progress.phase != .indexing {
                         Button(role:.destructive) { importer.cancel() } label: {
-                            Label(importer.cancelling ? (de ? "Abbruch läuft …" : "Cancelling …") : (de ? "Import abbrechen" : "Cancel import"),systemImage:"xmark.circle")
+                            Label(importer.cancelling ? (de ? "Abbruch läuft …" : "Cancelling …") : (progress.recovery ? (de ? "Import pausieren" : "Pause import") : (de ? "Import abbrechen" : "Cancel import")),systemImage:"xmark.circle")
                                 .frame(maxWidth:.infinity)
                         }
                         .buttonStyle(.bordered).disabled(importer.cancelling)

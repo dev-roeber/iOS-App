@@ -217,13 +217,15 @@ struct SettingsView: View {
                 ) {
                     Button("Alles löschen", role: .destructive) {
                         guard !ImportCoordinator.shared.busy else { return }
-                        do { try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
+                        do { try ImportService.discardRecovery(); try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
+                        ImportCoordinator.shared.refreshRecovery()
+                        ImportCoordinator.shared.clearHistory()
                         ProviderAccess.clearAll(); DataStore.deleteAll(in:context)
                     }
                 } message: {
-                    Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien werden ebenfalls entfernt.")
+                    Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien und Import-Zwischenablage werden ebenfalls entfernt.")
                 }
-                .alert("Gesprächsarchiv konnte nicht gelöscht werden",isPresented:$archiveDeletionFailed) { Button("OK") {} }
+                .alert("Lokales Archiv oder Import-Zwischenablage konnte nicht gelöscht werden",isPresented:$archiveDeletionFailed) { Button("OK") {} }
 
                 #if DEBUG
                 Section("Entwicklung") {

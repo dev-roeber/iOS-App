@@ -74,3 +74,5 @@ Karte: mehrstufige zoomabhängige GPS-Geometrie, dünne adaptive Linien, separat
 Karten-Finish: neutrale kontrastreiche Bedienelemente, kompakte Dichteskala, kontrastierte Trackkontur, kompakte interaktive Besuchscluster und optional ausblendbare Start–Ziel-Verbindungen.
 
 Import: mehrere JSON/ZIP- oder GPX-Dateien, geschützte zweiphasige Importablage, lokales Fortschrittscockpit, exakte Duplikaterkennung pro Tag, expliziter Google-Ersetzen-Modus und optional systemverwalteter iOS-26-Hintergrundauftrag. Geräte-/Lastabnahme offen; siehe Importarchitektur.
+
+Import: Vorschau vor Speicherung, lokale Merge-Checkpoints mit optionaler Wiederaufnahme, Importhistorie, speicherabhängige Laststeuerung und appweite CloudKit-Exportereignisse; tatsächliche Geräte- und Synchronisierungsabnahme offen. Details: [Import-Architektur](docs/IMPORT-ARCHITEKTUR.md).

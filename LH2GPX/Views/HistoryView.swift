@@ -56,10 +56,10 @@ struct HistoryView: View {
                                     NavigationLink(value: day) {
                                         DayRow(day: day)
                                     }
-                                    .deleteDisabled(ImportCoordinator.shared.busy)
+                                    .deleteDisabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.recoveryAvailable || ImportCoordinator.shared.recoveryError)
                                 }
                                 .onDelete { offsets in
-                                    guard !ImportCoordinator.shared.busy else { return }
+                                    guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.recoveryAvailable,!ImportCoordinator.shared.recoveryError else { return }
                                     for index in offsets { context.delete(month.days[index]) }
                                     try? context.save()
                                 }

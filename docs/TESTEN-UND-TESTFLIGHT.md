@@ -141,3 +141,5 @@ Verfügbares und nicht verfügbares Systemmodell prüfen; freie lokale Antwort s
 - Fortschritt Byte-Copy/ZIP/JSON, GPX-Scan mit tatsächlichem Stream-Offset soweit verfügbar, sonst unbestimmt, Speicherphase exakte Tage; lokale Speicherung und iCloud-Sync trennen. Systemfortschritt ist phasengewichtete Näherung. Karten- und Statistikdaten nach Import aktualisieren; keine wiederholten teuren Gesamtscans pro Save. Import während laufender Aufnahme und Aufnahmestart (auch Siri) während Import abweisen; CloudKit-Konflikte separat testen.
 
 Import zusätzlich: beschädigten späteren Tagesbatch vor dem ersten Save erkennen; Abbruch während Validierung ohne DB-Mutation; gewichtetem Gesamtfortschritt folgen (monoton, 100 % erst nach lokaler Nachbearbeitung), Phasenfortschritt und tatsächliche Restzeit-Schätzung getrennt prüfen.
+
+Import-Recovery: Vorschau, Merge-Checkpoint, Pause/Resume nach Prozessende, Cursor-Korruption, Crashfenster DB-Save vor Cursor, Auto-Resume Opt-in, keine destruktive Wiederaufnahme, Speicherdruck und Kandidatenzählung prüfen. 2-Mio.-Punkte-Core-Benchmark separat von echter Geräteabnahme. Details in IMPORT-ARCHITEKTUR.
