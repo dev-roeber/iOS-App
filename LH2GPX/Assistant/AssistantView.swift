@@ -6,6 +6,9 @@ import SwiftData
 struct AssistantView: View {
     @Environment(\.motionPolicy) private var motion
     @State private var model = AssistantModel()
+    @State private var autoFollow = true
+    @State private var nearBottom = true
+    @State private var userScrolling = false
     @State private var showWorld = false
     @State private var worldResult: RecordedEvidence?
     @State private var selection: HistoryFilter?
@@ -89,7 +92,7 @@ struct AssistantView: View {
                     }
                     ForEach(model.messages) { message in
                         VStack(alignment: .leading) {
-                            MessageBubble(message: message)
+                            MessageBubble(message: message, streaming: model.isStreaming && message.id == model.messages.last?.id)
                             if let route = message.route, message.role != .user {
                                 Label(AITraceLabels.route(route),systemImage:"info.circle")
                                     .font(.caption2).foregroundStyle(.secondary)
@@ -104,6 +107,8 @@ struct AssistantView: View {
                                           : (Locale.current.language.languageCode == .german ? "Weltkarte und Quellen" : "World map and sources"), systemImage: "map")
                                 }
                                 .buttonStyle(.bordered)
+                                Label(de ? "\(evidence.rows.count) Quellenbelege" : "\(evidence.rows.count) source results", systemImage: "checkmark.shield")
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                             if let range = message.interval {
                                 Button {
@@ -117,24 +122,43 @@ struct AssistantView: View {
                         .id(message.id)
                     }
                     if model.isResponding {
-                        HStack(spacing: Theme.Spacing.s) {
-                            ProgressView()
-                            Text(model.isStreaming ? LocalizedStringKey("KI antwortet live …") : LocalizedStringKey("Suche in deinen Wegen …"))
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.ink2)
-                        }
+                        MotionLoadingLabel(title: model.isStreaming ? "KI antwortet live …" : "Antwort wird vorbereitet …")
                         .id("thinking")
                     }
                 }
                 .padding(Theme.Spacing.l)
             }
             .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 80
+            } action: { _, value in
+                nearBottom = value
+                if userScrolling { autoFollow = value }
+            }
+            .onScrollPhaseChange { _, phase in
+                userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+                if phase == .idle, nearBottom { autoFollow = true }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !autoFollow {
+                    Button {
+                        autoFollow = true
+                        withAnimation(motion.animation(.navigation)) {
+                            if model.isResponding { proxy.scrollTo("thinking", anchor: .bottom) }
+                            else { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) }
+                        }
+                    } label: { Label("Zur neuesten Antwort", systemImage: "arrow.down.circle") }
+                    .buttonStyle(.glass)
+                    .padding(8)
+                }
+            }
             .onChange(of: model.messages) {
+                guard autoFollow, !userScrolling else { return }
                 if model.isStreaming { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) }
                 else { withAnimation(motion.animation(.navigation)) { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) } }
             }
             .onChange(of: model.isResponding) {
-                if model.isResponding { withAnimation(motion.animation(.navigation)) { proxy.scrollTo("thinking", anchor: .bottom) } }
+                if model.isResponding && autoFollow && !userScrolling { withAnimation(motion.animation(.navigation)) { proxy.scrollTo("thinking", anchor: .bottom) } }
             }
         }
         .safeAreaInset(edge: .bottom,spacing:0) {
@@ -238,8 +262,9 @@ struct AssistantView: View {
 
 private struct MessageBubble: View {
     let message: AssistantModel.Message
+    let streaming: Bool
     private var renderedText: AttributedString {
-        guard ["externalText","appleText","appleSummary"].contains(message.route ?? ""),
+        guard !streaming, ["externalText","appleText","appleSummary"].contains(message.route ?? ""),
               var markdown = try? AttributedString(markdown:message.text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else {
             return AttributedString(message.text)
         }

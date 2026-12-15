@@ -41,6 +41,26 @@ final class AssistantModel {
     private var activeTask: Task<Void, Never>?
     private var streamingID: UUID?
     var isStreaming: Bool { streamingID != nil }
+    @ObservationIgnored private var streamBuffer = StreamPresentationBuffer()
+    @ObservationIgnored private var streamStart = ContinuousClock.now
+
+    private func beginStream(_ id: UUID) {
+        streamBuffer = StreamPresentationBuffer()
+        streamStart = .now
+        streamingID = id
+    }
+
+    private func receiveStream(_ value: String, replaces: Bool, index: Int) {
+        let duration = streamStart.duration(to: .now).components
+        let time = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
+        if let text = streamBuffer.receive(value, replaces: replaces, time: time) {
+            messages[index].text = text
+        }
+    }
+
+    private func flushStream(_ index: Int) {
+        messages[index].text = streamBuffer.text
+    }
 
     func start(_ text: String, typed: Bool = false, freeText: Bool = false, includeHistory: Bool = false) {
         guard !isResponding, pending == nil, activeTask == nil else { return }
@@ -71,6 +91,7 @@ final class AssistantModel {
         generation = UUID()
         pending = nil
         if let id = streamingID, let index = messages.firstIndex(where: { $0.id == id }) {
+            flushStream(index)
             messages[index].text += "\n\n" + String(localized: "Abgebrochen – Antwort unvollständig.")
         }
         streamingID = nil
@@ -274,15 +295,16 @@ final class AssistantModel {
         if item.spec.mode == .text {
             let message = Message(role:.assistant,text:"",route:route)
             messages.append(message)
-            streamingID = message.id
+            beginStream(message.id)
             defer { if token == generation { streamingID = nil } }
             do {
                 let incomplete = try await ProviderAccess.stream(item.spec) { delta in
                     guard token == generation, current(item), let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
-                    messages[index].text += delta
+                    receiveStream(delta, replaces: false, index: index)
                 }
                 guard token == generation, current(item), !Task.isCancelled,
                       let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+                flushStream(index)
                 outcome = incomplete == nil ? "OK" : "Incomplete"
                 if incomplete == nil {
                     let raw = messages[index].text
@@ -297,6 +319,7 @@ final class AssistantModel {
             } catch {
                 guard token == generation, !Task.isCancelled,
                       let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+                flushStream(index)
                 outcome = ProviderAccess.explanation(error)
                 messages[index].text += "\n\n" + ProviderAccess.explanation(error) + "\n" + String(localized:"Antwort unvollständig.")
             }
@@ -338,15 +361,16 @@ final class AssistantModel {
         }
         let message = Message(role:.assistant,text:"",route:"appleText")
         messages.append(message)
-        streamingID = message.id
+        beginStream(message.id)
         defer { if token == generation { streamingID = nil } }
         do {
             try await LocalIntelligence.streamText(input) { snapshot in
                 guard token == generation, let index = messages.firstIndex(where:{ $0.id == message.id }) else { return }
-                messages[index].text = snapshot
+                receiveStream(snapshot, replaces: true, index: index)
             }
             guard token == generation, !Task.isCancelled,
                   let index = messages.firstIndex(where:{ $0.id == message.id }) else { return "Cancelled" }
+            flushStream(index)
             let raw = messages[index].text
             messages[index].completeFreeAnswer = raw
             freeHistory = FreeChatPair.bounded(freeHistory + [FreeChatPair(question:question,answer:raw)])
@@ -356,6 +380,7 @@ final class AssistantModel {
         } catch {
             guard token == generation, !Task.isCancelled,
                   let index = messages.firstIndex(where:{ $0.id == message.id }) else { return "Cancelled" }
+            flushStream(index)
             messages[index].text += "\n\n" + ProviderAccess.explanation(error) + "\n" + String(localized:"Antwort unvollständig.")
             return "Error"
         }
@@ -384,21 +409,23 @@ final class AssistantModel {
             let de = Locale.current.language.languageCode == .german
             let message = Message(role:.assistant,text:"",route:"appleSummary")
             messages.append(message)
-            streamingID = message.id
+            beginStream(message.id)
             do {
                 let instruction = de ? "Erkläre ausschließlich diese vorliegenden Fakten verständlich. Erfinde keine zusätzlichen Daten, Zeiten oder Orte. Fakten:\n" : "Explain only these supplied facts clearly. Do not invent extra values, dates or places. Facts:\n"
                 let input = try LocalTextInput(question:instruction + facts,limit:512)
                 try await LocalIntelligence.streamText(input) { snapshot in
                     guard token == generation,let index = messages.firstIndex(where:{ $0.id == message.id }) else { return }
-                    messages[index].text = snapshot
+                    receiveStream(snapshot, replaces: true, index: index)
                 }
                 guard token == generation,!Task.isCancelled,
                       let index = messages.firstIndex(where:{ $0.id == message.id }) else { return }
+                flushStream(index)
                 messages[index].text += de ? "\n\nKI-Erläuterung · lokal erzeugt, Originalfakten oben prüfen." : "\n\nAI explanation · on-device, check original facts above."
                 outcome = "OK"
             } catch {
                 guard token == generation,!Task.isCancelled,
                       let index = messages.firstIndex(where:{ $0.id == message.id }) else { return }
+                flushStream(index)
                 messages[index].text += "\n\n" + ProviderAccess.explanation(error)
                 outcome = "Error"
             }
