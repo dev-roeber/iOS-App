@@ -1,0 +1,189 @@
+import LH2GPXCore
+import MapKit
+import SwiftUI
+
+struct RouteReplayList: View {
+    let tracks: [Track]
+    var body: some View {
+        List {
+            ForEach(tracks.filter { !$0.isGoogleActivity && $0.pointCount >= 2 }) { track in
+                NavigationLink {
+                    RouteReplayView(track: track)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(track.name)
+                        Text(Formatting.distance(track.distanceMeters)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Streckenwiedergabe")
+    }
+}
+
+private struct RouteReplayView: View {
+    let track: Track
+    @Environment(\.motionPolicy) private var motion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var replay: RouteReplay?
+    @State private var failed = false
+    @State private var elapsed = 0.0
+    @State private var speed = 10.0
+    @State private var playing = false
+    @State private var focus = 0
+
+    var body: some View {
+        Group {
+            if let replay {
+                replayContent(replay)
+            } else if failed {
+                ContentUnavailableView("Wiedergabe nicht verfügbar", systemImage: "clock.badge.exclamationmark",
+                                       description: Text("Benötigt 2–50.000 gültige GPS-Punkte mit streng aufsteigenden Zeitstempeln."))
+            } else {
+                MotionLoadingLabel(title: "Strecke wird vorbereitet …")
+            }
+        }
+        .navigationTitle("Streckenwiedergabe")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard replay == nil, !track.isGoogleActivity, let data = track.pointData else { failed = replay == nil; return }
+            do {
+                let worker = Task.detached(priority: .userInitiated) { try RouteReplay(points: PointCodec.decode(data)) }
+                let result = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+                try Task.checkCancellation()
+                replay = result
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+        .task(id: playing) {
+            guard playing, let replay else { return }
+            var previous = ContinuousClock.now
+            while !Task.isCancelled && playing {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                guard !Task.isCancelled, playing else { return }
+                let now = ContinuousClock.now
+                let delta = previous.duration(to: now).components
+                previous = now
+                elapsed = min(replay.duration, elapsed + (Double(delta.seconds) + Double(delta.attoseconds) / 1e18) * speed)
+                if elapsed >= replay.duration { playing = false }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { playing = false } }
+        .onChange(of: ImportCoordinator.shared.busy) { _, busy in if busy { playing = false } }
+        .onChange(of: ImportCoordinator.shared.benchmarkRunning) { _, busy in if busy { playing = false } }
+        .onChange(of: motion.level) { _, level in if level == .off { playing = false } }
+        .onDisappear { playing = false }
+    }
+
+    private func replayContent(_ replay: RouteReplay) -> some View {
+        let sample = replay.sample(at: elapsed)
+        return VStack(spacing: Theme.Spacing.m) {
+            ReplayMap(replay: replay, sample: sample, focus: focus)
+                .clipShape(.rect(cornerRadius: Theme.Radius.card))
+                .frame(minHeight: 220)
+                .overlay(alignment: .topTrailing) {
+                    Button { focus += 1 } label: { Image(systemName: "location.viewfinder").padding(12) }
+                        .buttonStyle(.glass)
+                        .padding(8)
+                        .disabled(sample.point == nil)
+                        .accessibilityLabel("Position auf der Karte zeigen")
+                }
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                Text(sample.date.formatted(date: .abbreviated, time: .standard)).font(.headline).monospacedDigit()
+                Slider(value: Binding(get: { elapsed }, set: { playing = false; elapsed = $0 }), in: 0...replay.duration)
+                    .accessibilityLabel("Wiedergabezeit")
+                    .accessibilityValue(sample.date.formatted(date: .abbreviated, time: .standard))
+                HStack {
+                    StatValue(title: "Strecke", value: Formatting.distance(sample.meters))
+                    Spacer()
+                    StatValue(title: "Tempo", value: sample.speed.map { Formatting.speed($0) } ?? "—")
+                    Spacer()
+                    StatValue(title: "Höhe", value: sample.point?.elevation.map { String(format: "%.0f m", $0) } ?? "—")
+                }
+                if sample.point == nil {
+                    Label("Aufzeichnungslücke · keine Position", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(Theme.weather)
+                } else if sample.isInterpolated {
+                    Text("Zwischenposition und Tempo geschätzt").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Aufgezeichneter GPS-Punkt").font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button {
+                        if elapsed >= replay.duration { elapsed = 0 }
+                        playing.toggle()
+                    } label: {
+                        Label(playing ? "Pause" : "Abspielen", systemImage: playing ? "pause.fill" : "play.fill")
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(motion.level == .off || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
+                    Picker("Geschwindigkeit", selection: $speed) {
+                        Text("1×").tag(1.0); Text("10×").tag(10.0); Text("100×").tag(100.0)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Text("Lücken über 5 Minuten werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .cardStyle()
+        }
+        .padding(Theme.Spacing.m)
+        .background(Theme.background)
+    }
+}
+
+/// Static polylines are built once; only the marker changes during playback.
+private struct ReplayMap: UIViewRepresentable {
+    let replay: RouteReplay
+    let sample: RouteReplay.Sample
+    let focus: Int
+    @Environment(\.motionPolicy) private var motion
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        var rect = MKMapRect.null
+        for segment in replay.segments {
+            let coordinates = segment.map { index in
+                let p = replay.points[index]
+                return CLLocationCoordinate2D(latitude: p.latitude, longitude: p.longitude)
+            }
+            for coordinate in coordinates {
+                let p = MKMapPoint(coordinate)
+                rect = rect.union(MKMapRect(x: p.x, y: p.y, width: 1, height: 1))
+            }
+            if coordinates.count > 1 {
+                map.addOverlay(MKPolyline(coordinates: coordinates, count: coordinates.count))
+            }
+        }
+        if !rect.isNull {
+            let minWidth = 1000 * MKMapPointsPerMeterAtLatitude(rect.origin.coordinate.latitude)
+            rect = rect.insetBy(dx: -max(0, minWidth - rect.size.width)/2, dy: -max(0, minWidth - rect.size.height)/2)
+            map.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 32, left: 32, bottom: 32, right: 32), animated: false)
+        }
+        return map
+    }
+    func updateUIView(_ map: MKMapView, context: Context) {
+        let coordinator = context.coordinator
+        if let point = sample.point {
+            coordinator.marker.coordinate = CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+            if !coordinator.visible { map.addAnnotation(coordinator.marker); coordinator.visible = true }
+            if focus != coordinator.focus { map.setCenter(coordinator.marker.coordinate, animated: motion.camera) }
+        } else if coordinator.visible {
+            map.removeAnnotation(coordinator.marker); coordinator.visible = false
+        }
+        coordinator.focus = focus
+    }
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        let marker = MKPointAnnotation()
+        var visible = false
+        var focus = 0
+        func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+            guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
+            let renderer = MKPolylineRenderer(polyline: line)
+            renderer.strokeColor = .systemTeal
+            renderer.lineWidth = 3
+            return renderer
+        }
+    }
+}

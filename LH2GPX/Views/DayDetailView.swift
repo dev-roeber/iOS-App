@@ -33,6 +33,16 @@ struct DayDetailView: View {
                         .accessibilityLabel(mapExpanded ? Text("Karte verkleinern") : Text("Karte vergrößern"))
                     }
 
+                if day.displayTracks.contains(where: { !$0.isGoogleActivity && $0.pointCount >= 2 }) {
+                    NavigationLink {
+                        RouteReplayList(tracks: day.displayTracks)
+                    } label: {
+                        Label("Streckenwiedergabe", systemImage: "play.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(ImportCoordinator.shared.busy)
+                }
                 titleRow
                 summary
                 DaySummaryCard(day: day)
