@@ -67,6 +67,7 @@ public final class AppSessionContent {
     private static let dayDetailCacheLimit = 32
     private static let dayMapDataCacheLimit = 16
 
+    let insightsSourceID = UUID()
     public let export: AppExport
     public private(set) lazy var overview: ExportOverview = {
         AppExportQueries.overview(from: export, precomputedDays: cachedProjectedDays(for: nil))

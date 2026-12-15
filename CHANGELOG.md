@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-15 — Insights-Performance (Entwicklungsbranch)
+
+- Asynchrone Statistikabfrage, Wiederverwendung von Tageswerten, begrenzter Filtercache und interaktive Verlaufsdiagramme. iPhone-Zeitraumfilter und Drilldowns angebunden.
+- Validierungsgrenzen und Messplan: [Insights-Performance](docs/INSIGHTS_PERFORMANCE_2026-12-15.md). Kein verifizierter App-Build.
+
 ## 2026-12-12 — Test-Truth-Sync: SwiftPM-Suite wieder gruen, Tests nicht mehr auf GitHub
 
 ### Fixed (nur Tests, kein App-Code)

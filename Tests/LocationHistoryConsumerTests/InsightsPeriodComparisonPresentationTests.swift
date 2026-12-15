@@ -22,8 +22,8 @@ final class InsightsPeriodComparisonPresentationTests: XCTestCase {
         // Use a fixed custom date range so the test is timezone-independent.
         // Current range: 2025-04-01 to 2025-04-07 (7 days, all with content)
         // Prior range (equal-length preceding period): 2025-03-25 to 2025-03-31
-        let customStart = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: TimeZone(secondsFromGMT: 0), year: 2025, month: 4, day: 1).date!
-        let customEnd = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: TimeZone(secondsFromGMT: 0), year: 2025, month: 4, day: 7, hour: 23, minute: 59).date!
+        let customStart = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: .current, year: 2025, month: 4, day: 1).date!
+        let customEnd = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: .current, year: 2025, month: 4, day: 7, hour: 23, minute: 59).date!
         let filter = HistoryDateRangeFilter(preset: .custom, customStart: customStart, customEnd: customEnd)
         guard filter.isActive, filter.effectiveRange != nil else {
             XCTFail("Expected custom range to produce an active range")

@@ -51,6 +51,26 @@ public enum AppLanguagePreference: String, CaseIterable, Identifiable {
 
 enum AppGermanTranslations {
     static let values: [String: String] = [
+        "Show this day": "Diesen Tag anzeigen",
+        "Select a day": "Tag auswählen",
+        "Preparing charts": "Diagramme werden vorbereitet …",
+        "Preparing map": "Karte wird vorbereitet …",
+        "History statistics": "Verlaufsstatistik",
+        "Cumulative distance": "Kumulierte Strecke",
+        "Active days per month": "Aktive Tage pro Monat",
+        "Recorded route points": "Aufgezeichnete Routenpunkte",
+        "Monthly distance": "Monatliche Strecke",
+        "Days with routes": "Tage mit Routen",
+        "Active share of loaded days": "Anteil aktiver erfasster Tage",
+        "Metric": "Kennzahl",
+        "Tap a month to inspect its values. Missing days are not counted as recorded.": "Tippe auf einen Monat, um Details zu sehen. Fehlende Tage gelten nicht als erfasst.",
+        "Select a month": "Monat auswählen",
+        "Show this month": "Diesen Monat anzeigen",
+        "Long ranges are grouped by month. Select a month or narrow the date range.": "Lange Zeiträume werden nach Monaten gruppiert. Wähle einen Monat oder verkleinere den Zeitraum.",
+        "Show fewer months": "Weniger Monate anzeigen",
+        "Show all months": "Alle Monate anzeigen",
+        "Imported history only": "Nur importierter Standortverlauf",
+        "Reset statistics filter": "Statistikfilter zurücksetzen",
         // MARK: Train F.4 — Welcome (iCloud hint, source badge, drop)
         "JSON · ZIP · GPX · TCX — inside .zip too.":
             "JSON · ZIP · GPX · TCX — auch innerhalb von .zip-Archiven.",

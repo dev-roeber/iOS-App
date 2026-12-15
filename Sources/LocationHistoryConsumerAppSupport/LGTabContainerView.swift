@@ -58,15 +58,12 @@ public struct LGTabContainerView: View {
 
     private var filteredDaySummaries: [DaySummary] {
         DayListPresentation.filteredSummaries(
-            allDaySummaries,
+            InsightsDrilldownBridge.filteredSummaries(
+                allDaySummaries, applying: session.activeDrilldownFilter, favorites: favoritedDayIDs),
             query: searchText,
             filter: dayListFilter,
             favorites: favoritedDayIDs
         )
-    }
-
-    private var insights: ExportInsights? {
-        session.insights ?? session.content?.insights(applying: nil)
     }
 
     private var overview: ExportOverview? {
@@ -350,6 +347,21 @@ public struct LGTabContainerView: View {
                 onToggleFavorite: { toggleFavorite($0) },
                 searchText: $searchText
             )
+            .safeAreaInset(edge: .top) {
+                if let action = InsightsDrilldownBridge.dayListAction(from: session.activeDrilldownFilter),
+                   let description = InsightsDrilldownBridge.description(for: action, language: preferences.appLanguage) {
+                    HStack {
+                        Text(description).font(.caption)
+                        Spacer()
+                        Button(preferences.localized("Reset statistics filter")) {
+                            session.activeDrilldownFilter = nil
+                        }
+                        .font(.caption)
+                    }
+                    .padding(12)
+                    .background(.regularMaterial)
+                }
+            }
             .navigationTitle("Tage")
             .navigationDestination(for: String.self) { date in
                 AppDayDetailView(
@@ -384,22 +396,39 @@ public struct LGTabContainerView: View {
         }
     }
 
+    private func applyInsightsDrilldown(_ action: InsightsDrilldownAction) {
+        if let dayAction = InsightsDrilldownBridge.dayListAction(from: action) {
+            session.activeDrilldownFilter = dayAction
+            searchText = ""
+            dayListFilter = .empty
+            selectedDate = nil
+            daysNavigationPath = NavigationPath()
+            if case let .showDayOnMap(date) = dayAction {
+                session.selectDayForDisplay(date)
+                selectedDate = date
+                daysNavigationPath.append(date)
+            } else {
+                session.selectDay(nil)
+            }
+            selectedTab = .days
+        } else if let exportAction = InsightsDrilldownBridge.exportAction(from: action) {
+            session.activeDrilldownFilter = exportAction
+            session.exportSelection.clearAll()
+            let dates = InsightsDrilldownBridge.prefillDates(
+                for: exportAction, availableDates: session.daySummaries.map(\.date))
+            session.exportSelection.selectAll(from: dates.sorted())
+            isExportSheetPresented = true
+        }
+    }
+
     @ViewBuilder
     private var insightsTab: some View {
         NavigationStack {
             Group {
-                if let insights = insights {
-                    AppInsightsContentView(
-                        insights: insights,
-                        daySummaries: allDaySummaries,
-                        allDaySummaries: session.daySummaries,
-                        rangeFilter: $session.historyDateRangeFilter,
-                        activeFilterDescriptions: [],
-                        onDrilldown: nil,
-                        heroContent: session.content,
-                        heroQueryFilter: nil,
-                        heroEnabled: true
-                    )
+                if let content = session.content {
+                    AppInsightsQueryHost(content: content,
+                                         rangeFilter: $session.historyDateRangeFilter,
+                                         onDrilldown: applyInsightsDrilldown, heroEnabled: true)
                 } else {
                     ContentUnavailableView(
                         "Keine Insights",

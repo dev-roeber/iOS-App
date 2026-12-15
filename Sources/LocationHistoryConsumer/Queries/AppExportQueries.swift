@@ -187,6 +187,15 @@ public enum AppExportQueries {
         precomputedDays days: [Day],
         resolvedFilter queryFilter: AppExportQueryFilter
     ) -> ExportInsights {
+        insightsAndDaySummaries(from: export, precomputedDays: days, resolvedFilter: queryFilter).insights
+    }
+
+    /// Build both results from the same projection, evaluating route distances once.
+    public static func insightsAndDaySummaries(
+        from export: AppExport,
+        precomputedDays days: [Day],
+        resolvedFilter queryFilter: AppExportQueryFilter
+    ) -> (insights: ExportInsights, summaries: [DaySummary]) {
         let summaries = days.map(summary(for:))
         let dayCount = days.count
 
@@ -200,12 +209,12 @@ public enum AppExportQueries {
         let totalActivities = summaries.reduce(0) { $0 + $1.activityCount }
         let totalPaths = summaries.reduce(0) { $0 + $1.pathCount }
 
-        return ExportInsights(
+        let insights = ExportInsights(
             dateRange: dateRange,
             totalDistanceM: totalDistanceM,
             activityBreakdown: activityBreakdown(in: days),
             visitTypeBreakdown: visitTypeBreakdown(in: days),
-            periodBreakdown: periodBreakdown(in: days),
+            periodBreakdown: periodBreakdown(in: summaries),
             averagesPerDay: DayAverages(
                 avgVisitsPerDay: dayCount > 0 ? Double(totalVisits) / Double(dayCount) : 0,
                 avgActivitiesPerDay: dayCount > 0 ? Double(totalActivities) / Double(dayCount) : 0,
@@ -218,6 +227,7 @@ public enum AppExportQueries {
             longestDistanceDay: longestDistanceDay(in: summaries),
             activeFilterDescriptions: filterDescriptions(from: queryFilter)
         )
+        return (insights, summaries)
     }
 
     private static let dayFormatter: DateFormatter = {
@@ -276,7 +286,9 @@ public enum AppExportQueries {
         }
 
         let sortedDays = export.data.days.sorted { $0.date < $1.date }
-        let filteredDays = sortedDays.compactMap { projectedDay($0, applying: queryFilter) }
+        let filteredDays = queryFilter.hasContentConstraint
+            ? sortedDays.compactMap { projectedDay($0, applying: queryFilter) }
+            : sortedDays.filter { matchesDayMetadata($0.date, filter: queryFilter) }
 
         if let limit = queryFilter.limit, limit >= 0 {
             return Array(filteredDays.prefix(limit))
@@ -542,7 +554,7 @@ public enum AppExportQueries {
         }
     }
 
-    private static func periodBreakdown(in days: [Day]) -> [PeriodBreakdownItem] {
+    private static func periodBreakdown(in days: [DaySummary]) -> [PeriodBreakdownItem] {
         var aggregates: [String: PeriodAggregate] = [:]
 
         for day in days {
@@ -557,10 +569,10 @@ public enum AppExportQueries {
                 month: dateMonth(day.date)
             )
             aggregate.days += 1
-            aggregate.visits += day.visits.count
-            aggregate.activities += day.activities.count
-            aggregate.paths += day.paths.count
-            aggregate.distanceM += effectiveDistance(for: day)
+            aggregate.visits += day.visitCount
+            aggregate.activities += day.activityCount
+            aggregate.paths += day.pathCount
+            aggregate.distanceM += day.totalPathDistanceM
             aggregates[label] = aggregate
         }
 
