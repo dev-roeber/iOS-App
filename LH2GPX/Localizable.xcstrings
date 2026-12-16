@@ -5260,6 +5260,26 @@
           }
         }
       }
+    },
+    "Spotlight-Index konnte nicht aktualisiert werden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotlight index could not be updated"
+          }
+        }
+      }
+    },
+    "Mit iCloud werden deine Tage und Wege in deinem privaten iCloud-Container zwischen unterstützten Geräten synchronisiert. Die Einstellung wirkt nach einem Neustart der App.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With iCloud, your days and tracks sync between supported devices in your private iCloud container. This setting takes effect after restarting the app."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

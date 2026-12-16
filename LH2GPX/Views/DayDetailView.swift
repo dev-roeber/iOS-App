@@ -8,6 +8,7 @@ struct DayDetailView: View {
     @Environment(\.motionPolicy) private var motion
     let day: Day
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(AppSettings.weatherEnabledKey) private var weatherEnabled = true
     @Environment(\.modelContext) private var context
     @State private var weather: DayWeatherDetail?
     @State private var weatherInsight: String?
@@ -52,7 +53,7 @@ struct DayDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                 }
                 DaySummaryCard(day: day)
-                if let weather {
+                if weatherEnabled, let weather {
                     DayWeatherCard(detail: weather, insight: weatherInsight)
                 }
                 DayPhotosCard(photos: photos) { photos = PhotoService.photos(for: day) }
@@ -139,7 +140,7 @@ struct DayDetailView: View {
             StatValue(title: "Gespeichert", value: Formatting.distance(day.distanceMeters))
             StatValue(title: "Wege", value: day.displayTracks.count.formatted())
             StatValue(title: "Orteinträge", value: (day.visits ?? []).filter { !$0.isWaypoint }.count.formatted())
-            if AppSettings.weatherEnabled, let symbol = day.weatherSymbol {
+            if weatherEnabled, let symbol = day.weatherSymbol {
                 VStack(spacing: 2) {
                     Image(systemName: symbol)
                         .symbolRenderingMode(.multicolor)

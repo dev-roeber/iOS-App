@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.mapWeatherKey) private var showMapWeather = true
     @State private var cacheCleared = false
     @State private var cacheClearFailed = false
+    @State private var spotlightFailed = false
     @AppStorage(AppSettings.autoTitlesKey) private var autoTitles = true
     @AppStorage(AppSettings.weatherInsightKey) private var weatherInsight = true
     @AppStorage(AppSettings.spotlightKey) private var spotlightEnabled = true
@@ -200,7 +201,7 @@ struct SettingsView: View {
                     Toggle("In Spotlight zeigen", isOn: $spotlightEnabled)
                         .onChange(of: spotlightEnabled) {
                             Task {
-                                if spotlightEnabled { await SpotlightService.reindexRecent() } else { await SpotlightService.removeAll() }
+                                await updateSpotlight()
                             }
                         }
                     Toggle("Fotos in Tagen zeigen", isOn: $showPhotos)
@@ -223,6 +224,7 @@ struct SettingsView: View {
                 ) {
                     Button("Alles löschen", role: .destructive) {
                         guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
+                        titleTask?.cancel()
                         do { try ImportService.discardRecovery(); try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
                         ImportCoordinator.shared.refreshRecovery()
                         ImportCoordinator.shared.clearHistory()
@@ -262,6 +264,10 @@ struct SettingsView: View {
             }
             .screenBackground()
             .alert("Wetter-Cache konnte nicht gelöscht werden",isPresented:$cacheClearFailed) { Button("OK") {} }
+            .alert("Spotlight-Index konnte nicht aktualisiert werden", isPresented: $spotlightFailed) {
+                Button("Erneut versuchen") { Task { await updateSpotlight() } }
+                Button("OK", role: .cancel) {}
+            }
             .navigationTitle("Mehr")
             .task {
                 attribution = try? await WeatherService.shared.attribution
@@ -269,7 +275,22 @@ struct SettingsView: View {
         }
     }
 
-    private func awaitSpotlightCleanup() { Task { await SpotlightService.removeAll() } }
+    private func updateSpotlight() async {
+        if spotlightEnabled {
+            let success = await SpotlightService.reindexRecent()
+            if !success && spotlightEnabled { spotlightFailed = true }
+        } else {
+            do { try await SpotlightService.removeAll() }
+            catch { if !spotlightEnabled { spotlightFailed = true } }
+        }
+    }
+
+    private func awaitSpotlightCleanup() {
+        Task {
+            do { try await SpotlightService.removeAll() }
+            catch { archiveDeletionFailed = true }
+        }
+    }
 
     private var iCloudAvailable: Bool {
         FileManager.default.ubiquityIdentityToken != nil

@@ -78,7 +78,7 @@ struct OnboardingView: View {
     private var iCloudStep: some View {
         step(symbol: "icloud",
              title: "Auf allen Geräten",
-             text: "Mit iCloud landen deine Tage und Wege in deinem privaten iCloud und sind auf iPhone und iPad gleich. Niemand sonst sieht sie, auch wir nicht.") {
+             text: "Mit iCloud werden deine Tage und Wege in deinem privaten iCloud-Container zwischen unterstützten Geräten synchronisiert. Die Einstellung wirkt nach einem Neustart der App.") {
             VStack(spacing: Theme.Spacing.m) {
                 Toggle("iCloud-Sync", isOn: $iCloudSyncEnabled)
                     .padding(Theme.Spacing.m)

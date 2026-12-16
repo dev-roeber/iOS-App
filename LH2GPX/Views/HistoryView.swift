@@ -67,6 +67,7 @@ struct HistoryView: View {
                                             if let day = writer.model(for:month.days[index].persistentModelID) as? Day { writer.delete(day) }
                                         }
                                         try writer.save()
+                                        Task { await SpotlightService.reindexRecent() }
                                     } catch { writer.rollback(); deleteFailed = true }
                                 }
                             }

@@ -165,6 +165,8 @@ final class LocationRecorder {
                 if let day = track.day { await TitleService.titleIfNeeded(day) }
                 await SpotlightService.reindexRecent()
             }
+        } else {
+            Task { await SpotlightService.reindexRecent() }
         }
         return true
     }
@@ -309,6 +311,7 @@ final class LocationRecorder {
             recoveryPending = false; self.points = []; self.waypoints = []
             distanceMeters = 0; startDate = nil
             message = String(localized: "Eine unterbrochene Aufnahme wurde gespeichert.")
+            Task { await SpotlightService.reindexRecent() }
         } catch {
             recoveryPending = true
             message = String(localized: "Wiederherstellung fehlgeschlagen. Entwurf bleibt erhalten.")

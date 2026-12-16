@@ -93,12 +93,14 @@ enum TitleService {
                 city = await PlaceNameService.city(latitude: point.latitude, longitude: point.longitude)
             }
         }
-        guard !Task.isCancelled, day.modelContext != nil, day.aiTitle == old else { return false }
+        guard !Task.isCancelled, isEnabled,
+              let context = day.modelContext, !day.isDeleted, day.aiTitle == old else { return false }
         let title = DayHeading.make(city: city, moving: moving, german: german, fallback: fallback)
         guard title != old else { return false }
+        let previous = day.aiSummary
         day.aiTitle = title
-        try? day.modelContext?.save()
-        return true
+        do { try context.save(); return true }
+        catch { day.aiSummary = previous; return false }
     }
 
     /// Do not feed generated place names back into later summaries.
@@ -108,13 +110,15 @@ enum TitleService {
         guard let first = points.first, let last = points.last else { return }
         let from = DayHeading.locality(await PlaceNameService.city(latitude: first.latitude, longitude: first.longitude))
         let to = DayHeading.locality(await PlaceNameService.city(latitude: last.latitude, longitude: last.longitude))
-        guard !Task.isCancelled, track.modelContext != nil, isPlaceholder(track.name) else { return }
+        guard !Task.isCancelled, isEnabled, !ImportCoordinator.shared.busy,
+              let context = track.modelContext, !track.isDeleted, isPlaceholder(track.name) else { return }
+        let previous = track.name
         if let from, let to, from != to {
             track.name = from + " → " + to
         } else if let city = to ?? from {
             track.name = city + " · " + Formatting.distance(track.distanceMeters)
         } else { return }
-        try? track.modelContext?.save()
+        do { try context.save() } catch { track.name = previous }
     }
 
     /// Titel für die neuesten Tage ohne Titel, z. B. nach einem Import.

@@ -242,26 +242,59 @@ enum DataEntities {
 @MainActor
 enum SpotlightService {
     static var isEnabled: Bool {
-        UserDefaults.standard.object(forKey: AppSettings.spotlightKey) as? Bool ?? true
+        !AppSettings.uiTestMode && (UserDefaults.standard.object(forKey: AppSettings.spotlightKey) as? Bool ?? true)
     }
 
-    /// Neueste Tage und häufigste Orte in Spotlight bringen.
-    static func reindexRecent(dayLimit: Int = 365) async {
-        guard isEnabled else { return }
+    private static var job: Task<Void, Error>?
+    private static var generation = UUID()
+
+    /// Serialize index mutation, including an opt-out or data reset during indexing.
+    /// Always rebuild the derived index so deleted days and renamed places do not linger.
+    @discardableResult
+    static func reindexRecent(dayLimit: Int = 365) async -> Bool {
+        guard isEnabled else { return true }
         let days = DataEntities.fetchDays(limit: dayLimit).map(DataEntities.entity(for:))
         let places = Array(DataEntities.places().prefix(300))
-        await index(days: days, places: places)
+        let previous = job
+        previous?.cancel()
+        let token = UUID(); generation = token
+        let next = Task<Void, Error> {
+            _ = try? await previous?.value
+            try Task.checkCancellation()
+            guard isEnabled, token == generation else { return }
+            try await rebuild(days: days, places: places)
+        }
+        job = next
+        defer { if token == generation { job = nil } }
+        do { try await next.value; return true } catch { return false }
     }
 
-    /// Der Index wird pro Aufruf außerhalb des Main Actors erzeugt (CSSearchableIndex ist nicht Sendable).
-    private nonisolated static func index(days: [DayEntity], places: [PlaceEntity]) async {
-        let index = CSSearchableIndex(name: "LH2GPX")
-        try? await index.indexAppEntities(days)
-        try? await index.indexAppEntities(places)
+    static func removeAll() async throws {
+        guard !AppSettings.uiTestMode else { return }
+        let previous = job
+        previous?.cancel()
+        let token = UUID(); generation = token
+        let next = Task<Void, Error> {
+            _ = try? await previous?.value
+            try await erase()
+        }
+        job = next
+        defer { if token == generation { job = nil } }
+        try await next.value
     }
 
-    nonisolated static func removeAll() async {
+    /// The index is created inside the nonisolated operation.
+    private nonisolated static func rebuild(days: [DayEntity], places: [PlaceEntity]) async throws {
         let index = CSSearchableIndex(name: "LH2GPX")
-        try? await index.deleteAllSearchableItems()
+        try await index.deleteAllSearchableItems()
+        try Task.checkCancellation()
+        try await index.indexAppEntities(days)
+        try Task.checkCancellation()
+        try await index.indexAppEntities(places)
+    }
+
+    private nonisolated static func erase() async throws {
+        let index = CSSearchableIndex(name: "LH2GPX")
+        try await index.deleteAllSearchableItems()
     }
 }
