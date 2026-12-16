@@ -14,6 +14,11 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 @MainActor
 final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var tracking = false
+    @Published private(set) var recordingInterval = 10
+    func setRecordingInterval(_ seconds: Int) {
+        guard !tracking, !requestingPermission else { return }
+        recordingInterval = min(300, max(1, seconds))
+    }
     @Published private(set) var requestingPermission = false
     @Published private(set) var sending = false
     @Published private(set) var pending = 0
@@ -105,7 +110,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 horizontalAccuracy: item.horizontalAccuracy,
                 altitude: item.verticalAccuracy >= 0 && item.altitude.isFinite ? item.altitude : nil,
                 speed: item.speed >= 0 && item.speed.isFinite ? item.speed : nil)
-            guard TrackerPolicy.accepts(point, after: lastPoint, now: Date()) else { continue }
+            guard TrackerPolicy.accepts(point, after: lastPoint, now: Date(), interval: TimeInterval(recordingInterval)) else { continue }
             do {
                 try queue.append(point)
                 pending = try queue.count()

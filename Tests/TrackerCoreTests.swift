@@ -21,6 +21,13 @@ final class TrackerCoreTests: XCTestCase {
         XCTAssertFalse(TrackerPolicy.accepts(point(at: now), after: previous, now: now))
         XCTAssertTrue(TrackerPolicy.accepts(point(at: now), after: point(at: now.addingTimeInterval(-10)), now: now))
     }
+    func testCustomInterval() {
+        let previous = point(at: now.addingTimeInterval(-2))
+        XCTAssertTrue(TrackerPolicy.accepts(point(at: now), after: previous, now: now, interval: 1))
+        XCTAssertFalse(TrackerPolicy.accepts(point(at: now), after: previous, now: now, interval: 3))
+        XCTAssertFalse(TrackerPolicy.accepts(point(at: now), after: nil, now: now, interval: 0))
+        XCTAssertFalse(TrackerPolicy.accepts(point(at: now), after: nil, now: now, interval: 301))
+    }
     func testEndpoint() throws {
         XCTAssertEqual(try TrackerPolicy.endpoint("https://example.org/points").host, "example.org")
         for invalid in ["http://example.org", "https://u:p@example.org", "https://example.org?a=1", "https://example.org/#x", "https://", "file:///tmp/x"] {

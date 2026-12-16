@@ -1,7 +1,9 @@
 import SwiftUI
 import CoreLocation
+import MapKit
 
 @main
+@MainActor
 struct TrackerApp: App {
     @StateObject private var model = TrackerModel()
     var body: some Scene {
@@ -9,12 +11,14 @@ struct TrackerApp: App {
     }
 }
 
+@MainActor
 struct TrackerScreen: View {
     @ObservedObject var model: TrackerModel
     @State private var endpoint = ""
     @State private var token = ""
     @State private var confirmDelete = false
     @State private var confirmSend = false
+    @State private var mapPoint: GPSPoint?
 
     var body: some View {
         NavigationStack {
@@ -40,6 +44,13 @@ struct TrackerScreen: View {
                         .disabled(!model.storageReady || model.requestingPermission)
                         .accessibilityIdentifier("tracking.toggle")
                     }.trackerCard()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("GPS-Intervall", systemImage: "timer").font(.headline)
+                        Stepper(value: Binding(get: { model.recordingInterval }, set: { model.setRecordingInterval($0) }), in: 1...300) {
+                            Text("\(model.recordingInterval) Sekunden Mindestabstand")
+                        }.disabled(model.tracking || model.requestingPermission)
+                        Text("Die tatsächliche Messrate hängt von iOS, Bewegung und Signal ab.").font(.caption).foregroundStyle(.secondary)
+                    }.trackerCard()
                     HStack(spacing: 12) {
                         metric("PUNKTE", value: "\(model.acceptedThisSession)", icon: "location.circle")
                         metric("OFFEN", value: "\(model.pending)", icon: "tray")
@@ -53,6 +64,7 @@ struct TrackerScreen: View {
                             if let speed = point.speed { Text("\((speed * 3.6).formatted(.number.precision(.fractionLength(1)))) km/h") }
                             if let altitude = point.altitude { Text("\(altitude.formatted(.number.precision(.fractionLength(0)))) m Höhe") }
                             Text(point.recordedAt.formatted(date: .abbreviated, time: .standard))
+                            Button { mapPoint = point } label: { Label("Auf Apple Karten anzeigen", systemImage: "map") }
                         } else {
                             Text("Noch keine Messung in dieser Sitzung.").foregroundStyle(.secondary)
                         }
@@ -87,7 +99,10 @@ struct TrackerScreen: View {
                 }.padding()
             }
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("GPS Tracker")
+            .navigationTitle("LH2GPX Tracker")
+            .sheet(item: $mapPoint) { point in
+                TrackerMap(point: point)
+            }
             .confirmationDialog("GPS-Daten an die eingegebene Adresse übermitteln?",
                 isPresented: $confirmSend, titleVisibility: .visible) {
                 Button("Bis zu 100 Punkte senden") {
@@ -115,5 +130,23 @@ private extension View {
     func trackerCard() -> some View {
         padding(18).background(Color(uiColor: .secondarySystemGroupedBackground),
                                in: RoundedRectangle(cornerRadius: 22))
+    }
+}
+
+private struct TrackerMap: View {
+    let point: GPSPoint
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let coordinate = CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+        NavigationStack {
+            Map(initialPosition: .region(MKCoordinateRegion(center: coordinate,
+                    span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)))) {
+                Marker("Letzte Messung", coordinate: coordinate)
+            }
+            .mapControls { MapCompass(); MapScaleView() }
+            .navigationTitle("Apple Karten")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+        }
     }
 }

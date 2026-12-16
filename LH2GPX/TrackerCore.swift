@@ -62,10 +62,10 @@ enum TrackerPolicy {
               let url = c.url else { throw TrackerError.invalidEndpoint }
         return url
     }
-    static func accepts(_ point: GPSPoint, after previous: GPSPoint?, now: Date) -> Bool {
+    static func accepts(_ point: GPSPoint, after previous: GPSPoint?, now: Date, interval: TimeInterval = minimumInterval) -> Bool {
         let age = now.timeIntervalSince(point.recordedAt)
-        return point.isValid && age >= -5 && age <= 60 &&
-            (previous.map { point.recordedAt.timeIntervalSince($0.recordedAt) >= minimumInterval } ?? true)
+        return interval.isFinite && (1...300).contains(interval) && point.isValid && age >= -5 && age <= 60 &&
+            (previous.map { point.recordedAt.timeIntervalSince($0.recordedAt) >= interval } ?? true)
     }
     static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()

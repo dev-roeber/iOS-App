@@ -1,6 +1,6 @@
-# GitHub → Xcode Cloud · GPS Tracker
+# GitHub → Xcode Cloud · LH2GPX Tracker
 
-Nutzerentscheidung 16.12.2026: Die bestehende Pipeline bleibt erhalten. Der neue Tracker bewahrt Repository, Projektpfad LH2GPX.xcodeproj, Target LH2GPX mit bisheriger Target-ID, Shared Schemes LH2GPX und LH2GPXWrapper, Bundle-ID de.roeber.LH2GPXWrapper und Team XAGR3K7XDJ. Die Apple-Marketingversion 2.0 bleibt vorläufig erhalten, während die neue Codebasis als Entwicklungsstufe 0.1.0 bezeichnet wird. ci_scripts/ci_pre_xcodebuild.sh übernimmt CI_BUILD_NUMBER. Keine neuen Provisioning-Profile oder CloudKit-Entitlements.
+Nutzerentscheidung 16.12.2026: Die bestehende Pipeline bleibt erhalten. Der neue Tracker bewahrt Repository, Projektpfad LH2GPX.xcodeproj, Target LH2GPX mit bisheriger Target-ID, Shared Schemes LH2GPX und LH2GPXWrapper, Bundle-ID de.roeber.LH2GPXWrapper und Team XAGR3K7XDJ. Die Apple-Marketingversion 2.0 bleibt vorläufig erhalten, während die neue Codebasis als Entwicklungsstufe 0.1.0 bezeichnet wird. ci_scripts/ci_pre_xcodebuild.sh übernimmt CI_BUILD_NUMBER. Die bisherigen CloudKit-/Push-/WeatherKit-Entitlements wurden wieder in die Projektkonfiguration aufgenommen. Provisioning und tatsächliche signierte Entitlements in Xcode Cloud prüfen. Keine Schemaänderung oder CloudKit-Datenmigration.
 
 Die historische Workflow-Dokumentation im Archivbranch archive/lh2gpx-v2-2026-12-16 beschreibt Branch Changes auf claude/lh2gpx-v2 und Archive-Scheme LH2GPXWrapper. Die aktuelle Apple-Konfiguration ist nicht live bestätigt. Vor nächstem ausdrücklich angeforderten TestFlight-Build Workflow und Trigger auf den neuen Codezweig prüfen bzw. in App Store Connect umstellen; alte v2-Branches nicht automatisch verschieben. Alte Builds bleiben unverändert. Kein Store-Submit.
 

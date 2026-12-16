@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- iCloud / CloudKit: Container wie bisher; Tracker-Sync noch nicht implementiert. -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.de.roeber.LH2GPXWrapper</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<!-- Push (still) für CloudKit-Änderungen von anderen Geräten.
+	     Xcode setzt beim Export für TestFlight/App Store automatisch "production". -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<!-- WeatherKit-Capability; Wetteransicht noch nicht implementiert. -->
+	<key>com.apple.developer.weatherkit</key>
+	<true/>
+</dict>
+</plist>
