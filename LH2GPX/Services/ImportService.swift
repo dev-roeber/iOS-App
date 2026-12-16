@@ -17,6 +17,8 @@ nonisolated struct ImportSnapshot: Sendable {
     var totalBytes:Int64 = 0
     var entries = 0
     var skipped = 0
+    var metadataEntries = 0
+    var partialEntries = 0
     var preparedTracks = 0
     var preparedVisits = 0
     var preparedPoints = 0
@@ -82,7 +84,7 @@ nonisolated enum ImportService {
         var lastReport = began
         var lastBytes:Int64 = 0
         var lastPhase = state.phase
-        var completedEntries = 0,completedSkipped = 0
+        var completedEntries = 0,completedSkipped = 0,completedMetadata = 0,completedPartial = 0
         var savingStarted:ContinuousClock.Instant?
         let fallbackDate = Date.now
 
@@ -170,6 +172,8 @@ nonisolated enum ImportService {
                         _ = try GoogleTimelineParser.parse(fileAt:json,calendar:calendar,progress:{ scan in
                             state.bytes = Int64(scan.bytesRead); state.totalBytes = Int64(scan.totalBytes)
                             state.entries = completedEntries+scan.entries; state.skipped = completedSkipped+scan.skipped
+                            state.metadataEntries = completedMetadata+scan.metadata
+                            state.partialEntries = completedPartial+scan.partial
                             publish()
                         }) { record in
                             switch record {
@@ -194,6 +198,7 @@ nonisolated enum ImportService {
                         state.bytes = state.totalBytes
                     }
                     completedEntries = state.entries; completedSkipped = state.skipped
+                    completedMetadata = state.metadataEntries; completedPartial = state.partialEntries
                 } else {
                     guard url.pathExtension.lowercased()=="gpx" else { throw Failure.invalidFile }
                     state.phase = .scanning
@@ -219,7 +224,7 @@ nonisolated enum ImportService {
             }
             guard staging.dayCount>0 else { throw Failure.noRecords }
             // Never replace existing days if entire source entries were unreadable.
-            if replace && state.skipped>0 { throw Failure.unsafeReplacement }
+            if replace && (state.skipped>0 || state.partialEntries>0) { throw Failure.unsafeReplacement }
             let batches = try staging.finish()
             state.phase = .validating; state.bytes = 0; state.totalBytes = 0
             publish(force:true)

@@ -37,6 +37,7 @@ final class LocationRecorder {
     private static let pauseAfter: TimeInterval = 45
     private static let pauseSpeed: Double = 0.4
 
+    @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     @ObservationIgnored private var serviceSession: CLServiceSession?
     @ObservationIgnored private var backgroundSession: CLBackgroundActivitySession?
@@ -84,19 +85,38 @@ final class LocationRecorder {
 
         serviceSession = CLServiceSession(authorization: .whenInUse)
         backgroundSession = CLBackgroundActivitySession()
+        let token = UUID(); generation = token
         updatesTask = Task { [weak self] in
             do {
                 for try await update in CLLocationUpdate.liveUpdates(configuration) {
-                    guard let self, self.isRecording else { return }
+                    guard let self, self.isRecording, self.generation == token, !Task.isCancelled else { return }
                     if update.authorizationDenied || update.authorizationDeniedGlobally {
-                        self.message = String(localized: "Kein Zugriff auf den Standort. Erlaube ihn in den Einstellungen unter Datenschutz → Ortungsdienste.")
+                        self.suspendWithDraft(String(localized:"Kein Zugriff auf den Standort. Erlaube ihn in den Einstellungen unter Datenschutz → Ortungsdienste."))
+                        return
                     }
                     if let location = update.location { self.add(location) }
                 }
+                if let self, self.generation == token, self.isRecording, !Task.isCancelled {
+                    self.suspendWithDraft(String(localized:"Die Standortabfrage wurde beendet."))
+                }
             } catch {
-                self?.message = String(localized: "Die Standortabfrage wurde beendet.")
+                if let self, self.generation == token, self.isRecording, !Task.isCancelled {
+                    self.suspendWithDraft(String(localized:"Die Standortabfrage wurde beendet."))
+                }
             }
         }
+    }
+
+    private func suspendWithDraft(_ reason:String) {
+        if !points.isEmpty || !waypoints.isEmpty {
+            writeDraft(); recoveryPending = true
+        }
+        isRecording = false; generation = UUID()
+        updatesTask?.cancel(); updatesTask = nil
+        backgroundSession?.invalidate(); backgroundSession = nil
+        serviceSession?.invalidate(); serviceSession = nil
+        currentSpeed = nil; horizontalAccuracy = nil
+        message = reason
     }
 
     /// Beendet die Aufnahme und speichert den Weg. Gibt nil zurück, wenn zu wenig Punkte da sind.
@@ -104,6 +124,7 @@ final class LocationRecorder {
     func stop(in context: ModelContext) -> Track? {
         guard isRecording else { return nil }
         isRecording = false
+        generation = UUID()
         updatesTask?.cancel()
         updatesTask = nil
         backgroundSession?.invalidate()
@@ -114,7 +135,7 @@ final class LocationRecorder {
         guard points.count >= 2 else {
             message = String(localized: "Zu wenige Punkte – die Aufnahme wurde nicht gespeichert.")
             if !points.isEmpty || !waypoints.isEmpty { writeDraft() }
-            recoveryPending = Self.hasDraft
+            recoveryPending = Self.hasDraft || !points.isEmpty || !waypoints.isEmpty
             return nil
         }
         let track: Track
@@ -198,6 +219,7 @@ final class LocationRecorder {
             let maxSpeed:Double = switch AppSettings.recordingMode { case .fitness: 100; case .car: 300; case .other: 600; case .airborne: 1200 }
             guard step.isFinite, dt > 300 || step / dt <= maxSpeed / 3.6 else { return }
             if dt > 300 {
+                if !isPaused { pausedSeconds += dt }
                 lastLocation = location
                 points.append(point); unsavedCount += 1
                 updatePause(moving:true,at:location.timestamp); writeDraft()

@@ -50,6 +50,13 @@ struct PrivacySettings: View {
 
     var body: some View {
         Form {
+            Section("Datenverarbeitung") {
+                Text("Standortverlauf und Aufnahmen bleiben in deiner lokalen Datenbank; optional synchronisiert iCloud die Daten in deinem privaten Container.")
+                Text("Apple Karten und WeatherKit erhalten die für Karten, Ortsnamen und Wetter nötigen Ortsdaten. Höhenkacheln werden bei einem externen Kartenanbieter geladen.")
+                Text("Fotos werden aus der freigegebenen Mediathek gelesen. Bei aktivem Spotlight sind ausgewählte Daten auch außerhalb der App auffindbar.")
+                Text("Externe KI-Anbieter erhalten nur nach der dafür vorgesehenen Freigabe den angezeigten Anfrageinhalt. Schlüssel bleiben im Geräteschlüsselbund. Prüfe den gewählten Anbieter und seine Datenschutzbedingungen.")
+                Text("GPX-Export kann genaue Koordinaten enthalten. Kontrolliere die Privatzonen und die Vorschau vor dem Teilen.")
+            }.font(.subheadline)
             Section {
                 Toggle("App-Sperre", isOn: Binding(get: { lock }, set: changeLock))
                     .disabled(authenticating)

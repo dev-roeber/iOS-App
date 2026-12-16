@@ -52,6 +52,8 @@ public enum GoogleTimelineParser {
         public let totalBytes:Int
         public let entries:Int
         public let skipped:Int
+        public let metadata:Int
+        public let partial:Int
     }
 
     @discardableResult
@@ -66,17 +68,36 @@ public enum GoogleTimelineParser {
             let scanner = JSONElementScanner(raw)
             let decoder = JSONDecoder()
             let start = scanner.skipWhitespace(0)
-            var entries = 0, skipped = 0
-            func report(_ end:Int,valid:Bool) {
+            var entries = 0, skipped = 0, metadata = 0, partial = 0
+            func report(_ end:Int,valid:Bool,metadataOnly:Bool = false,partiallyInvalid:Bool = false) {
                 entries += 1
                 if !valid { skipped += 1 }
-                progress?(ScanProgress(bytesRead:end,totalBytes:raw.count,entries:entries,skipped:skipped))
+                if metadataOnly { metadata += 1 }
+                if partiallyInvalid { partial += 1 }
+                progress?(ScanProgress(bytesRead:end,totalBytes:raw.count,entries:entries,skipped:skipped,metadata:metadata,partial:partial))
             }
             func segment(_ range:Range<Int>) throws {
-                let entry = try decoder.decode(SegmentEntry.self,from:scanner.data(range))
+                let bytes = scanner.data(range)
+                let entry = try decoder.decode(SegmentEntry.self,from:bytes)
                 let records = entry.records()
+                var metadataOnly = false
+                if records.isEmpty, let object = try? JSONSerialization.jsonObject(with:bytes) as? [String:Any] {
+                    metadataOnly = object["timelineMemory"] != nil &&
+                        Set(object.keys).isSubset(of:["startTime","endTime","timelineMemory"])
+                }
+                var partial = false
+                if !records.isEmpty {
+                    if let path = entry.timelinePath {
+                        let decoded = records.compactMap { record -> TimelinePath? in
+                            if case .path(let value) = record { return value }; return nil
+                        }.first
+                        partial = decoded?.points.count != path.count
+                    }
+                    if entry.visit != nil && !records.contains(where:{ if case .visit = $0 { return true }; return false }) { partial = true }
+                    if entry.activity != nil && !records.contains(where:{ if case .activity = $0 { return true }; return false }) { partial = true }
+                }
                 try records.forEach(onRecord)
-                report(range.upperBound,valid:!records.isEmpty)
+                report(range.upperBound,valid:!records.isEmpty,metadataOnly:metadataOnly,partiallyInvalid:partial)
             }
 
             switch scanner.byte(at: start) {

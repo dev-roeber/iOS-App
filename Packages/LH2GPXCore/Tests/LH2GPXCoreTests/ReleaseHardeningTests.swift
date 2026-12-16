@@ -44,3 +44,18 @@ import Testing
     #expect(segments[0].points == [a])
     #expect(segments[1].points == [b,c])
 }
+
+@Test func timelineMetadataAndPartialPathsAreDistinguished() throws {
+    let source = Data("""
+    [{"startTime":"2026-01-01T10:00:00Z","endTime":"2026-01-01T10:05:00Z","timelineMemory":{}},
+     {"startTime":"2026-01-01T10:00:00Z","endTime":"2026-01-01T10:05:00Z","timelinePath":[{"point":"geo:53,8","time":"2026-01-01T10:00:00Z"},{"point":"invalid"}]}]
+    """.utf8)
+    var last: GoogleTimelineParser.ScanProgress?
+    var records = 0
+    _ = try GoogleTimelineParser.parse(source,progress:{last=$0}) {_ in records += 1}
+    #expect(last?.entries == 2)
+    #expect(last?.metadata == 1)
+    #expect(last?.skipped == 1)
+    #expect(last?.partial == 1)
+    #expect(records == 1)
+}

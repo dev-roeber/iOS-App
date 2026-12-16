@@ -10,7 +10,6 @@ enum DataStore {
     /// Ein Container für App und Kurzbefehle. Während einer angeforderten
     /// Schema-Einrichtung startet er ohne Sync.
     private static var opened: ModelContainer?
-    static var shared: ModelContainer? { opened }
 
     static func require() throws -> ModelContainer {
         if let opened { return opened }

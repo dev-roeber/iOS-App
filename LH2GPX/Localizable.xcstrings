@@ -4840,6 +4840,296 @@
           }
         }
       }
+    },
+    "Datenbank nicht verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Database unavailable"
+          }
+        }
+      }
+    },
+    "Die vorhandenen Daten werden nicht gelöscht oder durch eine leere Datenbank ersetzt. Prüfe den freien Speicher und versuche es erneut.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing data will not be deleted or replaced with an empty database. Check available storage and try again."
+          }
+        }
+      }
+    },
+    "Aufnahme konnte nicht gestartet werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording could not be started."
+          }
+        }
+      }
+    },
+    "Aufnahme nicht bestätigt. Prüfe den Entwurf in der App.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording not confirmed. Check the draft in the app."
+          }
+        }
+      }
+    },
+    "Bitte zuerst die unterbrochene Aufnahme wiederherstellen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore the interrupted recording first."
+          }
+        }
+      }
+    },
+    "Aufnahme nicht vollständig bestätigt. Entwurf bleibt zur Wiederherstellung erhalten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording not fully confirmed. Draft retained for recovery."
+          }
+        }
+      }
+    },
+    "Zwischenspeicherung fehlgeschlagen. Prüfe den freien Speicher.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint failed. Check available storage."
+          }
+        }
+      }
+    },
+    "Entwurf enthält zu wenige Punkte. Du kannst ihn ausdrücklich verwerfen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The draft has too few points. You can explicitly discard it."
+          }
+        }
+      }
+    },
+    "Wiederherstellung fehlgeschlagen. Entwurf bleibt erhalten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery failed. The draft is retained."
+          }
+        }
+      }
+    },
+    "Entwurf konnte nicht gelöscht werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft could not be deleted."
+          }
+        }
+      }
+    },
+    "Entwurf wiederherstellen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore draft"
+          }
+        }
+      }
+    },
+    "Entwurf verwerfen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard draft"
+          }
+        }
+      }
+    },
+    "Aufnahme-Entwurf": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording draft"
+          }
+        }
+      }
+    },
+    "Entwurf endgültig verwerfen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanently discard draft?"
+          }
+        }
+      }
+    },
+    "Offline-Index konnte nicht gespeichert werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline index could not be saved."
+          }
+        }
+      }
+    },
+    "Offline-Index beschädigt. Vorhandene Dateien bleiben erhalten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline index is corrupted. Existing files are retained."
+          }
+        }
+      }
+    },
+    "GPX wird erstellt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing GPX …"
+          }
+        }
+      }
+    },
+    "Tag konnte nicht gelöscht werden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day could not be deleted"
+          }
+        }
+      }
+    },
+    "Letzte Auswertung · wird überprüft …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last analysis · verifying …"
+          }
+        }
+      }
+    },
+    "Strecke · letzter Stand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance · last snapshot"
+          }
+        }
+      }
+    },
+    "Daten konnten nicht vollständig gelöscht werden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data could not be completely deleted"
+          }
+        }
+      }
+    },
+    "Wetter-Cache konnte nicht gelöscht werden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather cache could not be deleted"
+          }
+        }
+      }
+    },
+    "Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien, Aufnahme-Entwurf, Import-Zwischenablage und temporäre Exporte werden ebenfalls entfernt. Offline-Höhendaten und Privatzonen verwaltest du separat.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With iCloud sync, data will also be deleted on your other devices. Local chat copies, recording drafts, staged imports and temporary exports are removed as well. Manage offline elevation data and privacy zones separately."
+          }
+        }
+      }
+    },
+    "Datenverarbeitung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data processing"
+          }
+        }
+      }
+    },
+    "Standortverlauf und Aufnahmen bleiben in deiner lokalen Datenbank; optional synchronisiert iCloud die Daten in deinem privaten Container.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location history and recordings remain in your local database; optionally, iCloud syncs them to your private container."
+          }
+        }
+      }
+    },
+    "Apple Karten und WeatherKit erhalten die für Karten, Ortsnamen und Wetter nötigen Ortsdaten. Höhenkacheln werden bei einem externen Kartenanbieter geladen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Maps and WeatherKit receive location data required for maps, place names and weather. Elevation tiles are downloaded from an external map provider."
+          }
+        }
+      }
+    },
+    "Fotos werden aus der freigegebenen Mediathek gelesen. Bei aktivem Spotlight sind ausgewählte Daten auch außerhalb der App auffindbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos are read from your authorized photo library. With Spotlight enabled, selected data is discoverable outside the app."
+          }
+        }
+      }
+    },
+    "Externe KI-Anbieter erhalten nur nach der dafür vorgesehenen Freigabe den angezeigten Anfrageinhalt. Schlüssel bleiben im Geräteschlüsselbund. Prüfe den gewählten Anbieter und seine Datenschutzbedingungen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External AI providers receive the displayed request content only after the applicable consent. Keys remain in the device keychain. Review the selected provider and its privacy terms."
+          }
+        }
+      }
+    },
+    "GPX-Export kann genaue Koordinaten enthalten. Kontrolliere die Privatzonen und die Vorschau vor dem Teilen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPX exports may contain precise coordinates. Check privacy zones and the preview before sharing."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

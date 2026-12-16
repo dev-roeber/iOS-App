@@ -321,6 +321,8 @@ struct ImportDashboard: View {
             metric(de ? "Orte / Wegpunkte" : "Places / waypoints",progress.preparedVisits,"mappin")
             metric(de ? "Gelesene Einträge" : "Read entries",progress.entries,"doc.text")
             metric(de ? "JSON ohne nutzbare Datensätze" : "JSON without usable records",progress.skipped,"exclamationmark.triangle")
+            if progress.metadataEntries > 0 { metric(de ? "Davon reine Timeline-Metadaten" : "Of these: timeline metadata",progress.metadataEntries,"doc.text") }
+            if progress.partialEntries > 0 { metric(de ? "Teilweise ungültige Einträge" : "Partially invalid entries",progress.partialEntries,"exclamationmark.triangle") }
             if progress.extremeTracks > 0 { metric(de ? "Unplausible Wegstrecken" : "Implausible track distances",progress.extremeTracks,"exclamationmark.shield") }
             if progress.untimedTracks > 0 { metric(de ? "Wege ohne prüfbare Dauer" : "Tracks without verifiable duration",progress.untimedTracks,"clock.badge.questionmark") }
         }

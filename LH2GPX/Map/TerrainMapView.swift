@@ -454,7 +454,7 @@ struct TerrainMapView: UIViewRepresentable {
                 (view.gestureRecognizers ?? []).contains { $0.state == .began || $0.state == .changed } ||
                     view.subviews.contains(where:interacting)
             }
-            if interacting(mapView) { cameraRevision += 1 }
+            if interacting(mapView) { cameraRevision += 1; pendingExplicitFit = false }
         }
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
             updateVisitVisibility(on:mapView)
