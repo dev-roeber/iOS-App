@@ -110,6 +110,7 @@ struct TerrainMapView: UIViewRepresentable {
         private var dark = false
         private var cameraRevision = 0
         private var lastFitRequest = 0
+        private var pendingExplicitFit = false
         private var hasFittedContent = false
 
         private var contourOverlay: ContourTileOverlay?
@@ -334,6 +335,7 @@ struct TerrainMapView: UIViewRepresentable {
             }
             trackKey = nextTracks
             prepareTask?.cancel()
+            prepareTask = nil
             prepareRevision = UUID()
             let revision = prepareRevision, camera = cameraRevision
             let snapshots = tracks.map { TrackSnapshot(data:$0.pointData,estimated:$0.isGoogleActivity) }
@@ -361,7 +363,10 @@ struct TerrainMapView: UIViewRepresentable {
                 if !result.0.isEmpty { self.prepared.append(AdaptiveTrackOverlay(paths:result.0,estimated:false)) }
                 if self.normalVisible { map.addOverlays(self.prepared,level:.aboveRoads) }
                 // Do not jump the camera after the user has panned during an async load.
-                if fit && camera == self.cameraRevision && self.normalVisible { self.zoomToContent(map) }
+                self.prepareTask = nil
+                if self.pendingExplicitFit && self.normalVisible {
+                    self.pendingExplicitFit = false; self.zoomToContent(map,explicit:true)
+                } else if fit && camera == self.cameraRevision && self.normalVisible { self.zoomToContent(map) }
             }
         }
 
@@ -373,6 +378,7 @@ struct TerrainMapView: UIViewRepresentable {
                 // Heat tiles cover the world; use the actual heat bounds instead.
                 if let bounds = heatBounds { fitRect(bounds, on: map, animated: animateCamera) }
             } else {
+                pendingExplicitFit = prepareTask != nil
                 zoomToContent(map, explicit: true)
             }
         }

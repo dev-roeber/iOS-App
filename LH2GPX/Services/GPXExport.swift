@@ -21,6 +21,11 @@ struct GPXFile: Transferable, Sendable {
 }
 
 enum GPXExport {
+    static func clearTemporaryFiles() throws {
+        let directory = URL.cachesDirectory.appending(path:"GPX-Temporary",directoryHint:.isDirectory)
+        if FileManager.default.fileExists(atPath:directory.path) { try FileManager.default.removeItem(at:directory) }
+    }
+
     @concurrent
     static func file(container: ModelContainer, ids: Set<PersistentIdentifier>, range: ClosedRange<Date>,
                      policy: ExportPolicy, name: String) async throws -> GPXFile {

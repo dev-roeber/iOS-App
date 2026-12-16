@@ -28,7 +28,7 @@ struct OfflineAreasView: View {
                         } label: {
                             Label("Dieses Gebiet laden", systemImage: "arrow.down.circle")
                         }
-                        .disabled(count > OfflineTiles.maxTilesPerArea)
+                        .disabled(count > OfflineTiles.maxTilesPerArea || !store.indexValid)
                     }
                     if count > OfflineTiles.maxTilesPerArea {
                         Text("Das Gebiet ist zu groß. Zoome auf der Karte weiter hinein.")
@@ -48,6 +48,9 @@ struct OfflineAreasView: View {
             }
 
             Section {
+                if !store.indexValid, let error = store.lastError {
+                    Label(error,systemImage:"exclamationmark.triangle").foregroundStyle(.secondary)
+                }
                 if store.areas.isEmpty {
                     Text("Noch keine Gebiete gespeichert.")
                         .foregroundStyle(.secondary)

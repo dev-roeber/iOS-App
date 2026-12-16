@@ -1,4 +1,5 @@
 import CoreLocation
+import ImageIO
 import Foundation
 import MapKit
 import Observation
@@ -92,6 +93,7 @@ final class OfflineAreaStore {
 
     private(set) var areas: [OfflineArea] = []
     private(set) var progress: Double?
+    private(set) var indexValid = true
     private(set) var lastError: String?
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Zuletzt sichtbarer Kartenausschnitt.
@@ -102,7 +104,13 @@ final class OfflineAreaStore {
     }
 
     init() {
-        areas = (try? JSONDecoder().decode([OfflineArea].self, from: Data(contentsOf: Self.indexURL))) ?? []
+        if FileManager.default.fileExists(atPath:Self.indexURL.path) {
+            do {
+                let loaded = try JSONDecoder().decode([OfflineArea].self,from:Data(contentsOf:Self.indexURL))
+                guard loaded.allSatisfy({ OfflineTiles.count(minLat:$0.minLat,maxLat:$0.maxLat,minLon:$0.minLon,maxLon:$0.maxLon) <= OfflineTiles.maxTilesPerArea }) else { throw CocoaError(.fileReadCorruptFile) }
+                areas = loaded
+            } catch { lastError = String(localized:"Offline-Index beschädigt. Vorhandene Dateien bleiben erhalten."); indexValid = false }
+        }
     }
 
     var isDownloading: Bool { progress != nil }
@@ -120,7 +128,7 @@ final class OfflineAreaStore {
     }
 
     func download(rect: MKMapRect, name: String) {
-        guard task == nil else { return }
+        guard task == nil, indexValid else { return }
         let b = Self.bounds(of: rect)
         let tiles = OfflineTiles.tiles(minLat: b.minLat, maxLat: b.maxLat, minLon: b.minLon, maxLon: b.maxLon)
         guard !tiles.isEmpty else {
@@ -168,7 +176,7 @@ final class OfflineAreaStore {
 
     /// Löscht ein Gebiet. Kacheln, die ein anderes Gebiet noch braucht, bleiben.
     func delete(_ area: OfflineArea) {
-        guard task == nil else { return }
+        guard task == nil, indexValid else { return }
         let previous = areas
         areas.removeAll { $0.id == area.id }
         do { try save() } catch { areas = previous; lastError = String(localized: "Offline-Index konnte nicht gespeichert werden."); return }
@@ -185,7 +193,13 @@ final class OfflineAreaStore {
     }
 
     private nonisolated static func validPNG(_ data: Data) -> Bool {
-        data.count >= 33 && data.count <= 4_194_304 && data.prefix(8).elementsEqual([137,80,78,71,13,10,26,10])
+        guard data.count >= 33, data.count <= 4_194_304,
+              data.prefix(8).elementsEqual([137,80,78,71,13,10,26,10]),
+              let source = CGImageSourceCreateWithData(data as CFData,nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              properties[kCGImagePropertyPixelWidth] as? Int == 256,
+              properties[kCGImagePropertyPixelHeight] as? Int == 256 else { return false }
+        return CGImageSourceCreateImageAtIndex(source,0,nil) != nil
     }
 
     /// Lädt eine Kachel, falls sie noch fehlt. Gibt die Größe zurück oder nil bei Fehler.

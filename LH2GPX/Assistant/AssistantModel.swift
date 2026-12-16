@@ -298,7 +298,7 @@ final class AssistantModel {
             beginStream(message.id)
             defer { if token == generation { streamingID = nil } }
             do {
-                let incomplete = try await ProviderAccess.stream(item.spec) { delta in
+                let incomplete = try await ProviderAccess.stream(item.spec) { [self] delta in
                     guard token == generation, current(item), let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
                     receiveStream(delta, replaces: false, index: index)
                 }

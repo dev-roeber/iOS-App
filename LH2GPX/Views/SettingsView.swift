@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.weatherEnabledKey) private var weatherEnabled = true
     @AppStorage(AppSettings.mapWeatherKey) private var showMapWeather = true
     @State private var cacheCleared = false
+    @State private var cacheClearFailed = false
     @AppStorage(AppSettings.autoTitlesKey) private var autoTitles = true
     @AppStorage(AppSettings.weatherInsightKey) private var weatherInsight = true
     @AppStorage(AppSettings.spotlightKey) private var spotlightEnabled = true
@@ -131,9 +132,11 @@ struct SettingsView: View {
                     }
                     .disabled(!weatherEnabled)
                     Button {
-                        WeatherDetailService.clearCache()
-                        WeatherInsightService.clear()
-                        cacheCleared = true
+                        do {
+                            try WeatherDetailService.clearCache()
+                            WeatherInsightService.clear()
+                            cacheCleared = true
+                        } catch { cacheClearFailed = true }
                     } label: {
                         Label(cacheCleared ? LocalizedStringKey("Wetter-Cache geleert") : "Wetter-Cache leeren", systemImage: "trash")
                     }
@@ -223,10 +226,10 @@ struct SettingsView: View {
                         do { try ImportService.discardRecovery(); try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
                         ImportCoordinator.shared.refreshRecovery()
                         ImportCoordinator.shared.clearHistory()
-                        do { try StatsModel.CachedTotals.clear(); try LocationRecorder.shared.deleteDraftForDataReset(); try ProviderAccess.clearAll(); try DataStore.deleteAll(in:context); awaitSpotlightCleanup() } catch { archiveDeletionFailed = true }
+                        do { try StatsModel.CachedTotals.clear(); try WeatherDetailService.clearCache(); try GPXExport.clearTemporaryFiles(); try LocationRecorder.shared.deleteDraftForDataReset(); try ProviderAccess.clearAll(); try DataStore.deleteAll(in:context); awaitSpotlightCleanup() } catch { archiveDeletionFailed = true }
                     }
                 } message: {
-                    Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien und Import-Zwischenablage werden ebenfalls entfernt.")
+                    Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien, Aufnahme-Entwurf, Import-Zwischenablage und temporäre Exporte werden ebenfalls entfernt. Offline-Höhendaten und Privatzonen verwaltest du separat.")
                 }
                 .alert("Daten konnten nicht vollständig gelöscht werden",isPresented:$archiveDeletionFailed) { Button("OK") {} }
 
@@ -258,6 +261,7 @@ struct SettingsView: View {
                 }
             }
             .screenBackground()
+            .alert("Wetter-Cache konnte nicht gelöscht werden",isPresented:$cacheClearFailed) { Button("OK") {} }
             .navigationTitle("Mehr")
             .task {
                 attribution = try? await WeatherService.shared.attribution

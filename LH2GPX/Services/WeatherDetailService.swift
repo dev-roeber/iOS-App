@@ -74,8 +74,8 @@ enum WeatherDetailService {
         return parts.joined(separator: ", ")
     }
 
-    static func clearCache() {
-        try? FileManager.default.removeItem(at: cacheDirectory)
+    static func clearCache() throws {
+        if FileManager.default.fileExists(atPath:cacheDirectory.path) { try FileManager.default.removeItem(at:cacheDirectory) }
     }
 
     private static var cacheDirectory: URL {

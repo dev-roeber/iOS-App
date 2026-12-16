@@ -389,8 +389,10 @@ nonisolated extension HistoryFilter {
     }
 
     func meters(_ day: Day) -> Double {
-        guard activity != nil else { return day.distanceMeters }
-        let values = tracks(for: day).map(\.distanceMeters).filter { $0.isFinite && $0 >= 0 }
+        guard activity != nil else { return StatsModel.checkedDistance(for:day) }
+        let values = tracks(for: day).filter {
+            DashboardDistance.assess(meters:$0.distanceMeters,start:$0.startDate,end:$0.endDate) != .excluded
+        }.map(\.distanceMeters).filter { $0.isFinite && $0 >= 0 }
         return values.isEmpty ? .nan : values.reduce(0, +)
     }
 

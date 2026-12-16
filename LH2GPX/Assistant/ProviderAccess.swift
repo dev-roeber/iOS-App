@@ -244,6 +244,7 @@ enum ProviderAccess {
             metric.result = "OK"
             return result
         } catch {
+            metric = runtime.active[metric.id] ?? metric
             metric.result = explanation(error)
             throw error
         }
@@ -337,6 +338,7 @@ enum ProviderAccess {
             metric.result = incomplete ? "Incomplete" : "OK"
             return incomplete ? metric.finishReason : nil
         } catch {
+            metric = runtime.active[metric.id] ?? metric
             metric.result = explanation(error)
             throw error
         }

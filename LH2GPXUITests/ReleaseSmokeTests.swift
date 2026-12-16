@@ -28,7 +28,17 @@ final class ReleaseSmokeTests: XCTestCase {
         let stats = app.tabBars.buttons["Statistik"]
         XCTAssertTrue(stats.waitForExistence(timeout:15)); stats.tap()
         let wrapped = app.descendants(matching:.any)["stats.wrapped"].firstMatch
+        let checked = app.descendants(matching:.any)["stats.checked"].firstMatch
+        for _ in 0..<4 {
+            if checked.exists || wrapped.isHittable { break }
+            app.swipeUp()
+        }
+        for _ in 0..<6 {
+            if wrapped.isHittable { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(wrapped.waitForExistence(timeout:20))
+        XCTAssertTrue(wrapped.isHittable)
         wrapped.tap()
         let create = app.buttons["wrapped.create"]
         XCTAssertTrue(create.waitForExistence(timeout:15)); create.tap()
