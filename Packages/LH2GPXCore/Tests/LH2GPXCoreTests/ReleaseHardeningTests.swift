@@ -89,3 +89,30 @@ import Testing
     let point = TrackPoint(latitude:53,longitude:8,timestamp:Date(timeIntervalSince1970:.infinity))
     #expect(throws: CocoaError.self) { try RecordingSegments.split([point],fallback:.now) }
 }
+
+@Test func recordingJournalCommitsOnlyNewBlocksAndRecovers() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:dir) }
+    let start = Date(timeIntervalSince1970:1_700_000_000)
+    let points = (0..<300).map { TrackPoint(latitude:53,longitude:8+Double($0)*0.00001,timestamp:start.addingTimeInterval(Double($0))) }
+    try RecordingJournal.append(folder:dir,start:start,points:Array(points.prefix(10)),waypoints:[])
+    let first = try Data(contentsOf:dir.appendingPathComponent("block-0.json"))
+    try RecordingJournal.append(folder:dir,start:start,points:points,waypoints:[points[0]])
+    #expect(try Data(contentsOf:dir.appendingPathComponent("block-0.json")) == first)
+    let recovered = try RecordingJournal.load(folder:dir)
+    #expect(recovered.points == points)
+    #expect(recovered.waypoints == [points[0]])
+    #expect(recovered.start == start)
+    try Data("invalid".utf8).write(to:dir.appendingPathComponent("block-1.json"))
+    #expect(throws: (any Error).self) { try RecordingJournal.load(folder:dir) }
+}
+
+@Test func mapJoinRejectsLongGapsAndImpossibleSpeed() {
+    let t = Date(timeIntervalSince1970:1_700_000_000)
+    let a = TrackPoint(latitude:53,longitude:8,timestamp:t)
+    let b = TrackPoint(latitude:53,longitude:8.001,timestamp:t.addingTimeInterval(301))
+    let c = TrackPoint(latitude:53,longitude:40,timestamp:t.addingTimeInterval(10))
+    #expect(!MapRenderProfile.joins(a,b))
+    #expect(!MapRenderProfile.joins(a,c))
+    #expect(MapRenderProfile.joins(a,c,estimated:true))
+}

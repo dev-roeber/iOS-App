@@ -216,7 +216,7 @@ enum DataEntities {
             id: day.date.formatted(DayQuery.identifierStyle),
             date: day.date,
             title: day.aiTitle,
-            distanceText: Formatting.distance(day.distanceMeters),
+            distanceText: Formatting.distance(StatsModel.checkedDistance(for:day)),
             places: Array(Set((day.visits ?? []).compactMap(\.name))).sorted(),
             activities: Array(Set((day.tracks ?? []).compactMap(\.activityType).map { ActivityName.display(for: $0) })).sorted()
         )

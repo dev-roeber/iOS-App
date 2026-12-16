@@ -137,7 +137,7 @@ struct DayDetailView: View {
     private var summary: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
                                  count: typeSize.isAccessibilitySize ? 1 : 2), spacing: Theme.Spacing.m) {
-            StatValue(title: "Gespeichert", value: Formatting.distance(day.distanceMeters))
+            StatValue(title: "Geprüfte Strecke", value: Formatting.distance(StatsModel.checkedDistance(for:day)))
             StatValue(title: "Wege", value: day.displayTracks.count.formatted())
             StatValue(title: "Orteinträge", value: (day.visits ?? []).filter { !$0.isWaypoint }.count.formatted())
             if weatherEnabled, let symbol = day.weatherSymbol {

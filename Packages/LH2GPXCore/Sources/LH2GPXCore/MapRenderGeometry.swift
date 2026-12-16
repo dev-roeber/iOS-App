@@ -67,7 +67,9 @@ public enum MapRenderProfile {
         if estimated { return true }
         if let start = a.timestamp,let end = b.timestamp {
             let dt = end.timeIntervalSince(start)
-            if dt < 0 || dt > 1800 { return false }
+            guard dt.isFinite, dt > 0, dt <= 300 else { return false }
+            let step = TrackStats.distance(a,b)
+            if !step.isFinite || step / dt > 1200 / 3.6 { return false }
         }
         return true
     }

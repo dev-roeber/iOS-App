@@ -71,6 +71,32 @@ nonisolated struct StatsModel: Sendable {
     }
 
     static func checkedDistance(for day: Day) -> Double { CheckedDay([day]).meters }
+    static func checkedDistance(for days: [Day]) -> Double {
+        Dictionary(grouping:days,by:{Calendar.current.startOfDay(for:$0.date)})
+            .values.reduce(0) { $0 + CheckedDay($1).meters }
+    }
+
+    @concurrent
+    static func checkedSelection(container: ModelContainer, ids: Set<PersistentIdentifier>) async throws -> StatsRollup {
+        var rollup = StatsRollup()
+        guard !ids.isEmpty else { return rollup }
+        let context = ModelContext(container)
+        let descriptor = FetchDescriptor<Day>(sortBy:[SortDescriptor(\Day.date)])
+        var group:[Day] = []
+        var date:Date?
+        try context.enumerate(descriptor,batchSize:64) { day in
+            try Task.checkCancellation()
+            guard ids.contains(day.persistentModelID) else { return }
+            let key = Calendar.current.startOfDay(for:day.date)
+            if let date, date != key, !group.isEmpty {
+                rollup.addDay(date:date,meters:CheckedDay(group).meters)
+                group.removeAll()
+            }
+            date = key; group.append(day)
+        }
+        if let date, !group.isEmpty { rollup.addDay(date:date,meters:CheckedDay(group).meters) }
+        return rollup
+    }
 
     fileprivate nonisolated struct CheckedDay: Sendable {
         let date: Date
@@ -99,7 +125,7 @@ nonisolated struct StatsModel: Sendable {
             }
         }
 
-        init(_ records: [Day]) {
+        init(_ records: [Day], trackFilter: ((Track) -> Bool)? = nil) {
             let first = records[0]
             date = first.date; id = records.count == 1 ? first.persistentModelID : nil
             rawMeters = records.reduce(0) { total, day in
@@ -119,6 +145,7 @@ nonisolated struct StatsModel: Sendable {
                 }
                 for track in record.tracks ?? [] {
                     identifiers.insert(track.persistentModelID)
+                    if let trackFilter, !trackFilter(track) { continue }
                     let key = TrackKey(track)
                     if let matches = byKey[key], let blob = track.pointData,
                        matches.contains(where: { $0.pointData == blob }) {
@@ -391,10 +418,8 @@ nonisolated extension HistoryFilter {
 
     func meters(_ day: Day) -> Double {
         guard activity != nil else { return StatsModel.checkedDistance(for:day) }
-        let values = tracks(for: day).filter {
-            DashboardDistance.assess(meters:$0.distanceMeters,start:$0.startDate,end:$0.endDate) != .excluded
-        }.map(\.distanceMeters).filter { $0.isFinite && $0 >= 0 }
-        return values.isEmpty ? .nan : values.reduce(0, +)
+        let checked = StatsModel.CheckedDay([day],trackFilter:{ matches(activity:$0.activityType) })
+        return checked.tracks == 0 ? .nan : checked.meters
     }
 
     var caption: String {

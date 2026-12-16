@@ -1,5 +1,6 @@
 import LH2GPXCore
 import CoreLocation
+import CoreData
 import SwiftData
 import SwiftUI
 
@@ -16,11 +17,19 @@ struct MapOverviewView: View {
     private let recorder = LocationRecorder.shared
 
     @State private var heatEnabled = false
+    @State private var totals: StatsRollup?
+    @State private var dataRevision = UUID()
+    private struct SelectionKey: Equatable {
+        let ids: [PersistentIdentifier]
+        let revision: UUID
+        let busy: Bool
+    }
     @State private var fitRequest = 0
     @State private var heat: HeatmapIndex?
     @State private var heatRevision: UUID?
     @State private var heatMessage: String?
     @State private var controlsHeight: CGFloat = 155
+    private struct HeatRequest: Equatable { let keys:[HeatSourceKey]; let revision:UUID }
     private struct HeatSourceKey: Equatable {
         let id:PersistentIdentifier
         let count:Int
@@ -57,7 +66,7 @@ struct MapOverviewView: View {
         let actual = range ?? recent.last.flatMap { first in
             Calendar.current.date(byAdding: .day, value: 1, to: recent.first?.date ?? first.date).map { first.date..<$0 }
         }
-        let totals = recent.reduce(into: StatsRollup()) { $0.addDay(date: $1.date, meters: $1.distanceMeters) }
+        let selection = SelectionKey(ids:recent.map(\.persistentModelID),revision:dataRevision,busy:ImportCoordinator.shared.busy)
         let label = actual.map { HistoryFilter(interval: $0).caption } ?? (de ? "Keine Daten" : "No data")
         let heatDays = heatEnabled ? recent.map(\.persistentModelID) : nil
         let heatKey = heatEnabled && !ImportCoordinator.shared.busy ? recent.flatMap { day in
@@ -85,7 +94,20 @@ struct MapOverviewView: View {
             )
             .ignoresSafeArea(.container, edges: .vertical)
         }
-        .task(id:heatKey) {
+        .onReceive(NotificationCenter.default.publisher(for:ModelContext.didSave).receive(on:RunLoop.main)) { _ in
+            if !ImportCoordinator.shared.busy { dataRevision = UUID() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.NSPersistentStoreRemoteChange).receive(on:RunLoop.main)) { _ in dataRevision = UUID() }
+        .task(id:selection) {
+            totals = nil
+            guard !selection.busy else { return }
+            do {
+                let value = try await StatsModel.checkedSelection(container:context.container,ids:Set(selection.ids))
+                try Task.checkCancellation()
+                totals = value
+            } catch { }
+        }
+        .task(id:heatKey.map { HeatRequest(keys:$0,revision:dataRevision) }) {
             if ImportCoordinator.shared.busy && heatEnabled { return }
             heat = nil
             heatMessage = nil
@@ -167,11 +189,11 @@ struct MapOverviewView: View {
                             .foregroundStyle(MapChrome.ink(colorScheme))
                             .fixedSize(horizontal:false,vertical:true)
                         if importing { Text(de ? "Kartendaten nach Import aktualisiert" : "Map data refreshes after import").font(.caption2).foregroundStyle(MapChrome.muted(colorScheme)) }
-                        Text(String(totals.days.count) + (de ? " Tage · " : " days · ") + (totals.measuredMeters.map { Formatting.distance($0) } ?? "—"))
+                        Text(String(totals?.days.count ?? recent.count) + (de ? " Tage · " : " days · ") + (totals?.measuredMeters.map { Formatting.distance($0) } ?? "—"))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(MapChrome.ink(colorScheme))
-                        Text("Gespeicherte Tagessummen").font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))
+                        Text(totals == nil ? "Strecke wird geprüft" : "Geprüfte Streckensumme").font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))
                     }
                     .frame(maxWidth:220,alignment:.leading)
                     .padding(12)

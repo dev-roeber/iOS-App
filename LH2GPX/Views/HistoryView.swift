@@ -172,8 +172,8 @@ struct HistoryView: View {
             let place = interpretation.place ?? ""
             return interpreted ? String(localized: "Für \(scope) habe ich nichts gefunden.") : String(localized: "Keine Tage mit „\(place)“ gefunden.")
         }
-        let distance = Formatting.distance(days.reduce(0) { $0 + $1.distanceMeters })
-        return String(localized: "\(scope): \(days.count) Tage mit Daten, gespeicherte Tagessummen: \(distance).")
+        let distance = Formatting.distance(StatsModel.checkedDistance(for:days))
+        return String(localized: "\(scope): \(days.count) Tage mit Daten, geprüfte Strecke: \(distance).")
     }
 
     private var months: [MonthGroup] {
@@ -215,13 +215,13 @@ private struct DayRow: View {
                         .font(.body)
                         .foregroundStyle(Theme.ink)
                 }
-                Text(Formatting.distance(day.distanceMeters))
+                Text(Formatting.distance(StatsModel.checkedDistance(for:day)))
                     .font(.display(.subheadline, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.ink2)
             }
             Spacer()
-            if let symbol = day.weatherSymbol {
+            if weatherEnabled, let symbol = day.weatherSymbol {
                 Image(systemName: symbol)
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(Theme.weather)

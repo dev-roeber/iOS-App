@@ -208,9 +208,7 @@ final class AssistantModel {
                     return
                 }
             case .travel(let trip):
-                let index: TravelKnowledge
-                if !trip.fresh, let knowledge { index = knowledge }
-                else { index = try await TravelKnowledge.load(DataStore.require()) }
+                let index = try await TravelKnowledge.load(DataStore.require())
                 guard token == generation, !Task.isCancelled else { return }
                 let result = try await index.evaluate(trip)
                 guard token == generation, !Task.isCancelled else { return }

@@ -527,8 +527,8 @@ extension RecordedEvidence {
         var totals = StatsRollup(calendar:calendar)
         try ModelContext(container).enumerate(FetchDescriptor<Day>(),batchSize:128) { day in
             try Task.checkCancellation()
-            if dates.contains(calendar.startOfDay(for:day.date)), day.distanceMeters.isFinite, day.distanceMeters >= 0 {
-                totals.addDay(date:day.date,meters:day.distanceMeters)
+            if dates.contains(calendar.startOfDay(for:day.date)) {
+                totals.addDay(date:day.date,meters:StatsModel.checkedDistance(for:day))
             }
         }
         return totals.longestDay

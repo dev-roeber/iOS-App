@@ -224,7 +224,7 @@ nonisolated enum ImportService {
             }
             guard staging.dayCount>0 else { throw Failure.noRecords }
             // Never replace existing days if entire source entries were unreadable.
-            if replace && (state.skipped>0 || state.partialEntries>0) { throw Failure.unsafeReplacement }
+            if replace && (state.skipped > state.metadataEntries || state.partialEntries > 0) { throw Failure.unsafeReplacement }
             let batches = try staging.finish()
             state.phase = .validating; state.bytes = 0; state.totalBytes = 0
             publish(force:true)

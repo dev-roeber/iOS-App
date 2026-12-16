@@ -112,6 +112,9 @@ final class LocationRecorder {
             writeDraft(); recoveryPending = true
         }
         isRecording = false; generation = UUID()
+        if points.isEmpty && waypoints.isEmpty {
+            do { try Self.clearDraft() } catch { recoveryPending = true }
+        }
         updatesTask?.cancel(); updatesTask = nil
         backgroundSession?.invalidate(); backgroundSession = nil
         serviceSession?.invalidate(); serviceSession = nil
@@ -265,15 +268,14 @@ final class LocationRecorder {
         let waypoints: Data
     }
     private static var envelopeURL: URL { draftURL.deletingLastPathComponent().appending(path: "recording-draft-v2.json") }
+    private static var journalURL: URL { URL.applicationSupportDirectory.appending(path:"recording-journal-v3",directoryHint:.isDirectory) }
     static var hasDraft: Bool {
-        FileManager.default.fileExists(atPath: envelopeURL.path) || FileManager.default.fileExists(atPath: draftURL.path)
+        FileManager.default.fileExists(atPath: journalURL.path) || FileManager.default.fileExists(atPath: envelopeURL.path) || FileManager.default.fileExists(atPath: draftURL.path)
     }
     func checkpoint() { if isRecording { writeDraft() } }
     private func persistDraft() throws {
-        let url = Self.envelopeURL
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let draft = Draft(start: startDate ?? .now, points: PointCodec.encode(points), waypoints: PointCodec.encode(waypoints))
-        try JSONEncoder().encode(draft).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard let startDate else { throw CocoaError(.fileWriteUnknown) }
+        try RecordingJournal.append(folder:Self.journalURL,start:startDate,points:points,waypoints:waypoints)
         unsavedCount = 0; lastDraftWrite = .now
     }
     private func writeDraft() {
@@ -281,7 +283,7 @@ final class LocationRecorder {
         catch { message = String(localized: "Zwischenspeicherung fehlgeschlagen. Prüfe den freien Speicher.") }
     }
     private static func clearDraft() throws {
-        for url in [draftURL, envelopeURL] where FileManager.default.fileExists(atPath: url.path) {
+        for url in [draftURL, envelopeURL, journalURL] where FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
         UserDefaults.standard.removeObject(forKey: draftStartKey)
@@ -292,7 +294,10 @@ final class LocationRecorder {
         do {
             if recoveryPending, !self.points.isEmpty || !self.waypoints.isEmpty { try persistDraft() }
             let draft: Draft
-            if FileManager.default.fileExists(atPath: Self.envelopeURL.path) {
+            if FileManager.default.fileExists(atPath: Self.journalURL.path) {
+                let snapshot = try RecordingJournal.load(folder:Self.journalURL)
+                draft = Draft(start:snapshot.start,points:PointCodec.encode(snapshot.points),waypoints:PointCodec.encode(snapshot.waypoints))
+            } else if FileManager.default.fileExists(atPath: Self.envelopeURL.path) {
                 draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: Self.envelopeURL))
             } else {
                 let blob = try Data(contentsOf: Self.draftURL)
