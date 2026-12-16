@@ -36,7 +36,7 @@ enum WeatherDetailService {
     private static var cacheGeneration = UUID()
     /// Liefert das Wetter eines Tages, aus dem Cache oder frisch von WeatherKit.
     static func detail(for day: Day) async -> DayWeatherDetail? {
-        guard AppSettings.weatherEnabled,
+        guard !DataResetCoordinator.shared.busy, AppSettings.weatherEnabled,
               let location = DayWeatherService.representativeLocation(of: day),
               let end = Calendar.current.date(byAdding: .day, value: 1, to: day.date) else { return nil }
         let generation = cacheGeneration
@@ -52,11 +52,11 @@ enum WeatherDetailService {
                 .hourly(startDate: day.date, endDate: end)
             )
             let detail = DayWeatherDetail(day: daily.first, hours: Array(hourly), fetchedAt: .now)
-            guard !Task.isCancelled, AppSettings.weatherEnabled, generation == cacheGeneration else { return nil }
+            guard !Task.isCancelled,!DataResetCoordinator.shared.busy, AppSettings.weatherEnabled, generation == cacheGeneration else { return nil }
             write(detail, to: url)
             return detail
         } catch {
-            guard !Task.isCancelled, AppSettings.weatherEnabled, generation == cacheGeneration else { return nil }
+            guard !Task.isCancelled,!DataResetCoordinator.shared.busy, AppSettings.weatherEnabled, generation == cacheGeneration else { return nil }
             return read(url)
         }
     }
@@ -119,7 +119,7 @@ final class LiveWeatherModel {
 
     /// Lädt höchstens alle 15 Minuten neu.
     func refresh(fallback: CLLocation?, force: Bool = false) async {
-        guard AppSettings.weatherEnabled else { return }
+        guard !DataResetCoordinator.shared.busy, AppSettings.weatherEnabled else { return }
         guard !isLoading else { return }
         let manager = CLLocationManager()
         let authorized = [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus)
@@ -133,7 +133,7 @@ final class LiveWeatherModel {
         defer { isLoading = false }
         do {
             let result = try await WeatherService.shared.weather(for: target)
-            guard !Task.isCancelled, AppSettings.weatherEnabled else { return }
+            guard !Task.isCancelled,!DataResetCoordinator.shared.busy, AppSettings.weatherEnabled else { return }
             weather = result
             location = target
             lastLoad = .now

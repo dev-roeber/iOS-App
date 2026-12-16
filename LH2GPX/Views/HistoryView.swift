@@ -59,7 +59,7 @@ struct HistoryView: View {
                                     .deleteDisabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.recoveryAvailable || ImportCoordinator.shared.recoveryError)
                                 }
                                 .onDelete { offsets in
-                                    guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.recoveryAvailable,!ImportCoordinator.shared.recoveryError else { return }
+                                    guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy,!ImportCoordinator.shared.recoveryAvailable,!ImportCoordinator.shared.recoveryError else { return }
                                     let writer = ModelContext(context.container)
                                     writer.autosaveEnabled = false
                                     do {
@@ -110,6 +110,9 @@ struct HistoryView: View {
                 DayDetailView(day: day)
             }
             .onDisappear { searchTask?.cancel(); searchGeneration = UUID(); isAsking = false }
+            .onChange(of: DataResetCoordinator.shared.busy) { _, busy in
+                if busy { searchTask?.cancel(); searchGeneration = UUID(); answer = nil; path = []; isAsking = false }
+            }
             .onChange(of: ImportCoordinator.shared.busy) { _, busy in
                 if busy { searchTask?.cancel(); searchGeneration = UUID(); answer = nil; isAsking = false }
             }

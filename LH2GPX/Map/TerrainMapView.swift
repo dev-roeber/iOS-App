@@ -337,6 +337,10 @@ struct TerrainMapView: UIViewRepresentable {
                 if visitsChanged && fit { zoomToContent(map) }
                 return
             }
+            if trackKey?.map(\.id) != nextTracks.map(\.id) {
+                map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay })
+                prepared = []
+            }
             trackKey = nextTracks; contentRevision = revision
             prepareTask?.cancel()
             prepareTask = nil
@@ -365,7 +369,6 @@ struct TerrainMapView: UIViewRepresentable {
                 guard let self,let map,!Task.isCancelled,revision == self.prepareRevision else { return }
                 self.prepareTask = nil
                 guard let result else {
-                    self.trackKey = nil
                     onIssue?(snapshots.count)
                     return
                 }

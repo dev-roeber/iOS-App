@@ -12,8 +12,8 @@ enum WeatherInsightService {
         return WeatherDetailService.cachedFacts(for: day)
     }
 
-    static func clear() {
-        // Also remove legacy generated sentences on explicit cache reset.
-        try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "weather-insights.json"))
+    static func clear() throws {
+        let url = URL.cachesDirectory.appending(path:"weather-insights.json")
+        if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) }
     }
 }

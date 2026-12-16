@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftData
 
 /// Baut den SwiftData-Container. Mit aktivem Sync landen alle Daten
@@ -10,6 +11,7 @@ enum DataStore {
     /// Ein Container für App und Kurzbefehle. Während einer angeforderten
     /// Schema-Einrichtung startet er ohne Sync.
     private static var opened: ModelContainer?
+    private(set) static var activeSyncEnabled = false
 
     static func require() throws -> ModelContainer {
         if let opened { return opened }
@@ -22,7 +24,9 @@ enum DataStore {
             return container
         }
         #endif
-        let container = try makeContainer(syncEnabled: AppSettings.iCloudSyncEnabled && !CloudKitSchema.isPending)
+        let sync = AppSettings.iCloudSyncEnabled && !CloudKitSchema.isPending
+        let container = try makeContainer(syncEnabled:sync)
+        activeSyncEnabled = sync
         opened = container
         return container
     }
@@ -33,16 +37,113 @@ enum DataStore {
         return try ModelContainer(for: schema, configurations: configuration)
     }
 
-    /// No implicit fallback store or destructive repair. Report every error.
-    static func deleteAll(in context: ModelContext) throws {
-        let writer = ModelContext(context.container)
-        writer.autosaveEnabled = false
+    nonisolated struct DeleteResult: Sendable {
+        var days = 0
+        var orphanTracks = 0
+        var orphanVisits = 0
+        var errorCode: Int?
+    }
+
+    /// Small independently committed batches, not one huge MainActor transaction.
+    /// A failed batch is rolled back; the returned counters describe committed work.
+    @concurrent
+    static func deleteAll(container: ModelContainer) async -> DeleteResult {
+        var result = DeleteResult()
         do {
-            for day in try writer.fetch(FetchDescriptor<Day>()) { writer.delete(day) }
-            for track in try writer.fetch(FetchDescriptor<Track>(predicate: #Predicate { $0.day == nil })) { writer.delete(track) }
-            for visit in try writer.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.day == nil })) { writer.delete(visit) }
-            try writer.save()
-        } catch { writer.rollback(); throw error }
+            while true {
+                try Task.checkCancellation()
+                let writer = ModelContext(container)
+                writer.autosaveEnabled = false
+                var descriptor = FetchDescriptor<Day>()
+                descriptor.fetchLimit = 64
+                let days = try writer.fetch(descriptor)
+                if days.isEmpty { break }
+                do {
+                    for day in days { writer.delete(day) }
+                    try writer.save()
+                    result.days += days.count
+                } catch { writer.rollback(); throw error }
+                await Task.yield()
+            }
+            while true {
+                try Task.checkCancellation()
+                let writer = ModelContext(container)
+                writer.autosaveEnabled = false
+                var descriptor = FetchDescriptor<Track>(predicate:#Predicate { $0.day == nil })
+                descriptor.fetchLimit = 128
+                let tracks = try writer.fetch(descriptor)
+                if tracks.isEmpty { break }
+                do {
+                    for track in tracks { writer.delete(track) }
+                    try writer.save(); result.orphanTracks += tracks.count
+                } catch { writer.rollback(); throw error }
+                await Task.yield()
+            }
+            while true {
+                try Task.checkCancellation()
+                let writer = ModelContext(container)
+                writer.autosaveEnabled = false
+                var descriptor = FetchDescriptor<Visit>(predicate:#Predicate { $0.day == nil })
+                descriptor.fetchLimit = 128
+                let visits = try writer.fetch(descriptor)
+                if visits.isEmpty { break }
+                do {
+                    for visit in visits { writer.delete(visit) }
+                    try writer.save(); result.orphanVisits += visits.count
+                } catch { writer.rollback(); throw error }
+                await Task.yield()
+            }
+            // Remote sync may have added records while deleting. Do not claim
+            // an empty store unless it has actually been checked.
+            let check = ModelContext(container)
+            if try check.fetchCount(FetchDescriptor<Day>()) != 0 ||
+                check.fetchCount(FetchDescriptor<Track>()) != 0 ||
+                check.fetchCount(FetchDescriptor<Visit>()) != 0 { throw CocoaError(.fileWriteUnknown) }
+        } catch { result.errorCode = (error as NSError).code }
+        return result
+    }
+}
+
+/// Explicit user-authorized reset, with separate results for independent stores.
+@Observable
+final class DataResetCoordinator {
+    static let shared = DataResetCoordinator()
+    private(set) var busy = false
+    var report: String?
+    @ObservationIgnored private var worker: Task<Void,Never>?
+
+    func start(container:ModelContainer) {
+        guard !busy,!ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,
+              !LocationRecorder.shared.isRecording else { return }
+        busy = true; report = nil
+        AppNavigation.shared.showAssistant = false
+        if !AppSettings.uiTestMode { ProviderAccess.revoke() }
+        worker = Task {
+            var results:[String] = []
+            func attempt(_ name:String,_ body:() throws -> Void) {
+                do { try body(); results.append("✓ " + name) }
+                catch { results.append("✗ " + name + " (IO-" + String((error as NSError).code) + ")") }
+            }
+            let database = await DataStore.deleteAll(container:container)
+            let dayLabel = String(localized:"Datenbank · \(database.days) Tage gelöscht")
+            results.append((database.errorCode == nil ? "✓ " : "✗ ") + dayLabel +
+                (database.errorCode.map { " (IO-\($0))" } ?? ""))
+            if !AppSettings.uiTestMode {
+                attempt(String(localized:"Import-Zwischenablage")) { try ImportService.discardRecovery() }
+                ImportCoordinator.shared.refreshRecovery()
+                ImportCoordinator.shared.clearHistory()
+                attempt(String(localized:"Gesprächsarchiv")) { try ChatArchive.clear() }
+                attempt(String(localized:"Statistik-Cache")) { try StatsModel.CachedTotals.clear() }
+                attempt(String(localized:"Wetter-Cache")) { try WeatherDetailService.clearCache(); try WeatherInsightService.clear() }
+                attempt(String(localized:"Temporäre GPX-Dateien")) { try GPXExport.clearTemporaryFiles() }
+                attempt(String(localized:"Aufnahme-Entwurf")) { try LocationRecorder.shared.deleteDraftForDataReset() }
+                attempt(String(localized:"KI-Anbieterdaten")) { try ProviderAccess.clearAll() }
+                do { try await SpotlightService.removeAll(); results.append("✓ Spotlight") }
+                catch { results.append("✗ Spotlight (IO-" + String((error as NSError).code) + ")") }
+            }
+            report = results.joined(separator:"\n")
+            busy = false; worker = nil
+        }
     }
 }
 

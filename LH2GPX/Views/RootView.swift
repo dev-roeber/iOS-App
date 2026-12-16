@@ -24,6 +24,17 @@ struct RootView: View {
                 SettingsView()
             }
         }
+        .disabled(DataResetCoordinator.shared.busy)
+        .overlay {
+            if DataResetCoordinator.shared.busy {
+                VStack(spacing:16) {
+                    ProgressView()
+                    Text("Daten werden gelöscht …").font(.headline)
+                    Text("Bitte die App geöffnet lassen.").font(.caption)
+                }.padding(24).background(.regularMaterial,in:.rect(cornerRadius:20))
+                    .accessibilityAddTraits(.isModal)
+            }
+        }
         .tint(Theme.accent)
         .task(id:onboardingDone) {
             if onboardingDone && !AppSettings.uiTestMode { await ImportCoordinator.shared.inspectOnLaunch(container:modelContext.container) }

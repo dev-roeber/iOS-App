@@ -54,7 +54,7 @@ final class LocationRecorder {
             message = String(localized: "Bitte zuerst die unterbrochene Aufnahme wiederherstellen.")
             return
         }
-        guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning else {
+        guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning else {
             message = String(localized:"Während des Imports kann keine neue Aufnahme gestartet werden.")
             return
         }
@@ -294,7 +294,7 @@ final class LocationRecorder {
         UserDefaults.standard.removeObject(forKey: draftStartKey)
     }
     func recoverDraft(in context: ModelContext) {
-        guard !ImportCoordinator.shared.busy, !isRecording else { return }
+        guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy, !isRecording else { return }
         guard Self.hasDraft || recoveryPending else { return }
         do {
             if recoveryPending, !self.points.isEmpty || !self.waypoints.isEmpty { try persistDraft() }

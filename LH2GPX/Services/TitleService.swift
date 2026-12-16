@@ -69,7 +69,7 @@ enum TitleService {
     /// Enrich only the open day. Batch actions and recording never geocode a history.
     @discardableResult
     static func titleIfNeeded(_ day: Day, resolveCity: Bool = false) async -> Bool {
-        guard isEnabled, day.modelContext != nil else { return false }
+        guard !DataResetCoordinator.shared.busy,isEnabled, day.modelContext != nil else { return false }
         let moving = !(day.tracks ?? []).isEmpty
         guard moving || !(day.visits ?? []).isEmpty else { return false }
         let german = Locale.current.language.languageCode == .german
@@ -93,7 +93,7 @@ enum TitleService {
                 city = await PlaceNameService.city(latitude: point.latitude, longitude: point.longitude)
             }
         }
-        guard !Task.isCancelled, isEnabled,
+        guard !Task.isCancelled,!DataResetCoordinator.shared.busy,isEnabled,
               let context = day.modelContext, !day.isDeleted, day.aiTitle == old else { return false }
         let title = DayHeading.make(city: city, moving: moving, german: german, fallback: fallback)
         guard title != old else { return false }
@@ -105,12 +105,12 @@ enum TitleService {
 
     /// Do not feed generated place names back into later summaries.
     static func titleIfNeeded(_ track: Track) async {
-        guard isEnabled, isPlaceholder(track.name), track.source != .googleTimeline else { return }
+        guard !DataResetCoordinator.shared.busy,isEnabled, isPlaceholder(track.name), track.source != .googleTimeline else { return }
         let points = track.points
         guard let first = points.first, let last = points.last else { return }
         let from = DayHeading.locality(await PlaceNameService.city(latitude: first.latitude, longitude: first.longitude))
         let to = DayHeading.locality(await PlaceNameService.city(latitude: last.latitude, longitude: last.longitude))
-        guard !Task.isCancelled, isEnabled, !ImportCoordinator.shared.busy,
+        guard !Task.isCancelled,!DataResetCoordinator.shared.busy,isEnabled, !ImportCoordinator.shared.busy,
               let context = track.modelContext, !track.isDeleted, isPlaceholder(track.name) else { return }
         let previous = track.name
         if let from, let to, from != to {

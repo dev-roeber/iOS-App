@@ -63,7 +63,7 @@ final class AssistantModel {
     }
 
     func start(_ text: String, typed: Bool = false, freeText: Bool = false, includeHistory: Bool = false) {
-        guard !isResponding, pending == nil, activeTask == nil else { return }
+        guard !DataResetCoordinator.shared.busy,!isResponding, pending == nil, activeTask == nil else { return }
         let token = generation
         activeTask = Task {
             await send(text, typed:typed, freeText:freeText, includeHistory:includeHistory)
@@ -120,7 +120,7 @@ final class AssistantModel {
 
     func send(_ text: String, typed: Bool = false, freeText: Bool = false, includeHistory: Bool = false) async {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard pending == nil, !question.isEmpty, !isResponding else { return }
+        guard !DataResetCoordinator.shared.busy,pending == nil, !question.isEmpty, !isResponding else { return }
         let token = generation
         let user = Message(role:.user,text:question)
         lastTurn = Turn(userID:user.id,question:question,typed:typed,freeText:freeText,includeHistory:includeHistory,previous:context)

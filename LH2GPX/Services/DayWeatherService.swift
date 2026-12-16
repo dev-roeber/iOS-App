@@ -9,7 +9,7 @@ import WeatherKit
 @MainActor
 enum DayWeatherService {
     static func loadIfNeeded(for day: Day) async {
-        guard AppSettings.weatherEnabled, day.weatherFetchedAt == nil, let location = representativeLocation(of: day) else { return }
+        guard !DataResetCoordinator.shared.busy, AppSettings.weatherEnabled, day.weatherFetchedAt == nil, let location = representativeLocation(of: day) else { return }
         guard let end = Calendar.current.date(byAdding: .day, value: 1, to: day.date) else { return }
 
         do {
@@ -17,7 +17,9 @@ enum DayWeatherService {
                 for: location,
                 including: .daily(startDate: day.date, endDate: end)
             )
-            guard let weather = forecast.first else { return }
+            guard !Task.isCancelled,!DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy,
+                  AppSettings.weatherEnabled, day.modelContext != nil,!day.isDeleted,
+                  day.weatherFetchedAt == nil,let weather = forecast.first else { return }
             day.weatherSymbol = weather.symbolName
             day.temperatureMax = weather.highTemperature.converted(to: .celsius).value
             day.temperatureMin = weather.lowTemperature.converted(to: .celsius).value
@@ -29,7 +31,8 @@ enum DayWeatherService {
     }
 
     static func apply(_ detail: DayWeatherDetail, to day: Day) {
-        guard AppSettings.weatherEnabled, let weather = detail.day, day.weatherFetchedAt.map({ $0 < detail.fetchedAt }) ?? true else { return }
+        guard !Task.isCancelled,!DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy,
+              AppSettings.weatherEnabled,day.modelContext != nil,!day.isDeleted,let weather = detail.day, day.weatherFetchedAt.map({ $0 < detail.fetchedAt }) ?? true else { return }
         day.weatherSymbol = weather.symbolName
         day.temperatureMax = weather.highTemperature.converted(to:.celsius).value
         day.temperatureMin = weather.lowTemperature.converted(to:.celsius).value

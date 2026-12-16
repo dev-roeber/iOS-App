@@ -27,7 +27,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var attribution: WeatherAttribution?
     @State private var confirmDeleteAll = false
-    @State private var archiveDeletionFailed = false
+    private let reset = DataResetCoordinator.shared
     @AppStorage(CloudKitSchema.pendingKey) private var schemaPending = false
     @AppStorage(CloudKitSchema.resultKey) private var schemaResult = ""
 
@@ -39,6 +39,10 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("iCloud-Sync", isOn: $iCloudSyncEnabled)
+                    LabeledContent("Sync beim aktuellen App-Start",value:DataStore.activeSyncEnabled ? String(localized:"Aktiv") : String(localized:"Aus"))
+                    if iCloudSyncEnabled != DataStore.activeSyncEnabled {
+                        Text("Neustart erforderlich, um die Einstellung anzuwenden.").font(.caption).foregroundStyle(.secondary)
+                    }
                     LabeledContent("iCloud-Konto", value: iCloudAvailable ? String(localized: "Angemeldet") : String(localized: "Nicht angemeldet"))
                 } header: {
                     Text("iCloud")
@@ -135,7 +139,7 @@ struct SettingsView: View {
                     Button {
                         do {
                             try WeatherDetailService.clearCache()
-                            WeatherInsightService.clear()
+                            try WeatherInsightService.clear()
                             cacheCleared = true
                         } catch { cacheClearFailed = true }
                     } label: {
@@ -225,15 +229,17 @@ struct SettingsView: View {
                     Button("Alles löschen", role: .destructive) {
                         guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
                         titleTask?.cancel()
-                        do { try ImportService.discardRecovery(); try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
-                        ImportCoordinator.shared.refreshRecovery()
-                        ImportCoordinator.shared.clearHistory()
-                        do { try StatsModel.CachedTotals.clear(); try WeatherDetailService.clearCache(); try GPXExport.clearTemporaryFiles(); try LocationRecorder.shared.deleteDraftForDataReset(); try ProviderAccess.clearAll(); try DataStore.deleteAll(in:context); awaitSpotlightCleanup() } catch { archiveDeletionFailed = true }
+                        reset.start(container:context.container)
                     }
                 } message: {
-                    Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien, Aufnahme-Entwurf, Import-Zwischenablage und temporäre Exporte werden ebenfalls entfernt. Offline-Höhendaten und Privatzonen verwaltest du separat.")
+                    Text(DataStore.activeSyncEnabled
+                        ? "Der aktuelle Container verwendet iCloud. Löschungen können auf synchronisierte Geräte übertragen werden. Lokale Gesprächskopien, Entwürfe und temporäre Dateien werden ebenfalls gelöscht."
+                        : "Der aktuelle Container ist lokal. Lokale Gesprächskopien, Entwürfe und temporäre Dateien werden ebenfalls gelöscht.")
+                    Text("Offline-Höhendaten und Privatzonen verwaltest du separat. Bei Fehlern kann eine Teillöschung verbleiben.")
                 }
-                .alert("Daten konnten nicht vollständig gelöscht werden",isPresented:$archiveDeletionFailed) { Button("OK") {} }
+                .alert("Ergebnis der Datenlöschung",isPresented:Binding(get:{reset.report != nil},set:{if !$0 {reset.report = nil}})) {
+                    Button("OK") { reset.report = nil }
+                } message: { Text(reset.report ?? "") }
 
                 #if DEBUG
                 Section("Entwicklung") {
@@ -282,13 +288,6 @@ struct SettingsView: View {
         } else {
             do { try await SpotlightService.removeAll() }
             catch { if !spotlightEnabled { spotlightFailed = true } }
-        }
-    }
-
-    private func awaitSpotlightCleanup() {
-        Task {
-            do { try await SpotlightService.removeAll() }
-            catch { archiveDeletionFailed = true }
         }
     }
 

@@ -103,7 +103,7 @@ struct MapOverviewView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:.NSPersistentStoreRemoteChange).receive(on:RunLoop.main)) { _ in dataRevision = UUID() }
         .task(id:selection) {
-            totals = nil; totalsFailed = false
+            totals = nil; totalsFailed = false; unreadableGeometry = 0
             guard !selection.busy else { return }
             do {
                 let value = try await StatsModel.checkedSelection(container:context.container,ids:Set(selection.ids))

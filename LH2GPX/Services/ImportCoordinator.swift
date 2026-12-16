@@ -35,7 +35,7 @@ final class ImportCoordinator {
     private var de:Bool { Locale.current.language.languageCode == .german }
 
     func start(urls:[URL],google:Bool,replace:Bool,container:ModelContainer) {
-        guard !busy,!benchmarkRunning,!urls.isEmpty else { return }
+        guard !DataResetCoordinator.shared.busy,!busy,!benchmarkRunning,!urls.isEmpty else { return }
         refreshRecovery()
         guard !recoveryAvailable,!recoveryError else {
             message = de ? "Bitte setze den vorbereiteten Import fort oder verwirf ihn zuerst." : "Resume or discard the prepared import first."
@@ -65,7 +65,7 @@ final class ImportCoordinator {
         } catch { recoveryAvailable = false; recoveryError = true }
     }
     func resume(container:ModelContainer) {
-        guard !busy,!benchmarkRunning else { return }
+        guard !DataResetCoordinator.shared.busy,!busy,!benchmarkRunning else { return }
         refreshRecovery()
         guard recoveryAvailable else { return }
         launch(urls:[],google:false,replace:false,container:container,resume:true)
@@ -92,7 +92,7 @@ final class ImportCoordinator {
     }
 
     private func launch(urls:[URL],google:Bool,replace:Bool,container:ModelContainer,resume:Bool) {
-        guard !busy,!benchmarkRunning else { return }
+        guard !DataResetCoordinator.shared.busy,!busy,!benchmarkRunning else { return }
         loadHistory()
         guard !LocationRecorder.shared.isRecording, !LocationRecorder.shared.recoveryPending, !LocationRecorder.hasDraft else {
             message = de ? "Bitte beende die Aufnahme oder kläre den Aufnahme-Entwurf. Der Import wurde nicht gestartet." : "Finish recording or resolve the recording draft first. The import did not start."
@@ -174,7 +174,7 @@ final class ImportCoordinator {
     }
 
     func runBenchmark(points:Int) {
-        guard !busy,!benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
+        guard !DataResetCoordinator.shared.busy,!busy,!benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
         benchmarkRunning = true; benchmarkResult = nil; benchmarkSample = nil; benchmarkMessage = nil
         let (stream,continuation) = AsyncStream<ImportBenchmark.Sample>.makeStream(bufferingPolicy:.bufferingNewest(1))
         let worker = Task.detached(priority:.utility) {

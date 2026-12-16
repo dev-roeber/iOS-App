@@ -29,11 +29,12 @@ enum DaySummaryService {
     }
 
     static func summarize(_ day: Day) async throws {
+        guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy else { return }
         let de = Locale.current.language.languageCode == .german
         let date = day.date.formatted(date: .complete, time: .omitted)
         let tracks = day.displayTracks
         let visits = (day.visits ?? []).filter { !$0.isWaypoint }.count
-        let distance = Formatting.distance(day.distanceMeters)
+        let distance = Formatting.distance(StatsModel.checkedDistance(for:day))
         var facts = [de ? "Erfasst wurden \(tracks.count) Wege und \(visits) Aufenthalte."
                         : "Recorded \(tracks.count) tracks and \(visits) visits."]
         let activities = Set((day.tracks ?? []).compactMap(\.activityType).map { ActivityName.display(for: $0) })
@@ -48,7 +49,8 @@ enum DaySummaryService {
         }
         let text = await LocalIntelligence.report(date + " · " + distance, facts: facts)
         try Task.checkCancellation()
-        guard day.modelContext != nil else { return }
+        guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy,
+              day.modelContext != nil,!day.isDeleted else { return }
         day.summaryText = text
     }
 }

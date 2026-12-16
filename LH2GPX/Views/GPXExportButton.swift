@@ -15,7 +15,7 @@ struct GPXExportButton: View {
 
     var body: some View {
         Button {
-            guard !preparing, !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning,
+            guard !DataResetCoordinator.shared.busy,!preparing, !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning,
                   let start = days.map(\.date).min(), let end = days.map(\.date).max() else { return }
             do {
                 let policy = try ExportPolicy.load()
@@ -38,6 +38,7 @@ struct GPXExportButton: View {
         }
         .disabled(days.isEmpty || preparing || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
         .onDisappear { worker?.cancel() }
+        .onChange(of:DataResetCoordinator.shared.busy) { _, busy in if busy { worker?.cancel(); reviewing = false } }
         .onChange(of:ImportCoordinator.shared.busy) { _, busy in if busy { worker?.cancel() } }
         .onChange(of:ImportCoordinator.shared.benchmarkRunning) { _, busy in if busy { worker?.cancel() } }
         .sheet(isPresented: $reviewing, onDismiss: { if let prepared { try? FileManager.default.removeItem(at:prepared.url) }; prepared = nil }) {
