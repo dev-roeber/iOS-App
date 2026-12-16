@@ -9,9 +9,16 @@ struct RecordControl: View {
     @Environment(\.colorScheme) private var scheme
     let recorder: LocationRecorder
     @State private var confirmStop = false
+    @State private var confirmDiscard = false
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
+            if recorder.recoveryPending && !recorder.isRecording {
+                Menu {
+                    Button("Entwurf wiederherstellen") { recorder.recoverDraft(in: context) }
+                    Button("Entwurf verwerfen", role: .destructive) { confirmDiscard = true }
+                } label: { Label("Aufnahme-Entwurf", systemImage: "exclamationmark.triangle").padding(8).mapChrome(in: .capsule) }
+            }
             if recorder.isRecording, let start = recorder.startDate {
                 HStack(spacing: Theme.Spacing.l) {
                     StatValue(title: "Strecke", value: Formatting.distance(recorder.distanceMeters))
@@ -89,11 +96,12 @@ struct RecordControl: View {
             .motionFeedback(.start, trigger: recorder.isRecording, enabled: motion.haptics) { _, new in new }
             .motionFeedback(.stop, trigger: recorder.isRecording, enabled: motion.haptics) { _, new in !new }
         }
+        .confirmationDialog("Entwurf endgültig verwerfen?", isPresented: $confirmDiscard) {
+            Button("Entwurf verwerfen", role: .destructive) { recorder.discardDraft() }
+        }
         .confirmationDialog("Aufnahme beenden?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Beenden und speichern") {
-                if recorder.stop(in: context) == nil {
-                    recorder.message = String(localized: "Zu wenige Punkte – die Aufnahme wurde nicht gespeichert.")
-                }
+                _ = recorder.stop(in: context)
             }
             Button("Weiter aufnehmen", role: .cancel) {}
         }

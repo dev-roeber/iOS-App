@@ -31,21 +31,27 @@ nonisolated enum OfflineTiles {
         let z: Int, x: Int, y: Int
     }
 
-    /// Alle Kacheln, die ein Gebiet in den Zoomstufen 11 bis 15 abdecken.
-    static func tiles(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double) -> [TileID] {
-        var result: [TileID] = []
-        for z in minZoom...maxZoom {
-            let (x1, y1) = tile(lat: maxLat, lon: minLon, z: z)
-            let (x2, y2) = tile(lat: minLat, lon: maxLon, z: z)
-            for x in min(x1, x2)...max(x1, x2) {
-                for y in min(y1, y2)...max(y1, y2) {
-                    result.append(TileID(z: z, x: x, y: y))
-                }
-            }
+    /// Compute the count before allocating any tile list. Reject wrapped or
+    /// invalid bounds rather than silently downloading the entire world.
+    private static func ranges(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double) -> [(Int, ClosedRange<Int>, ClosedRange<Int>)] {
+        guard [minLat,maxLat,minLon,maxLon].allSatisfy(\.isFinite),
+              minLat <= maxLat, minLon <= maxLon, minLon >= -180, maxLon <= 180 else { return [] }
+        return (minZoom...maxZoom).map { z in
+            let (x1,y1) = tile(lat:maxLat,lon:minLon,z:z)
+            let (x2,y2) = tile(lat:minLat,lon:maxLon,z:z)
+            return (z,min(x1,x2)...max(x1,x2),min(y1,y2)...max(y1,y2))
         }
-        return result
     }
-
+    static func count(minLat: Double,maxLat: Double,minLon: Double,maxLon: Double) -> Int {
+        let spans = ranges(minLat:minLat,maxLat:maxLat,minLon:minLon,maxLon:maxLon)
+        guard !spans.isEmpty else { return maxTilesPerArea + 1 }
+        return spans.reduce(0) { $0 + $1.1.count * $1.2.count }
+    }
+    static func tiles(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double) -> [TileID] {
+        let spans = ranges(minLat:minLat,maxLat:maxLat,minLon:minLon,maxLon:maxLon)
+        guard !spans.isEmpty, spans.reduce(0,{ $0 + $1.1.count * $1.2.count }) <= maxTilesPerArea else { return [] }
+        return spans.flatMap { z,xs,ys in xs.flatMap { x in ys.map { y in TileID(z:z,x:x,y:y) } } }
+    }
     static func tile(lat: Double, lon: Double, z: Int) -> (Int, Int) {
         let n = Double(1 << z)
         let clampedLat = max(-85.05, min(85.05, lat))
@@ -110,14 +116,14 @@ final class OfflineAreaStore {
 
     static func tileCount(for rect: MKMapRect) -> Int {
         let b = bounds(of: rect)
-        return OfflineTiles.tiles(minLat: b.minLat, maxLat: b.maxLat, minLon: b.minLon, maxLon: b.maxLon).count
+        return OfflineTiles.count(minLat: b.minLat, maxLat: b.maxLat, minLon: b.minLon, maxLon: b.maxLon)
     }
 
     func download(rect: MKMapRect, name: String) {
         guard task == nil else { return }
         let b = Self.bounds(of: rect)
         let tiles = OfflineTiles.tiles(minLat: b.minLat, maxLat: b.maxLat, minLon: b.minLon, maxLon: b.maxLon)
-        guard tiles.count <= OfflineTiles.maxTilesPerArea else {
+        guard !tiles.isEmpty else {
             lastError = String(localized: "Das Gebiet ist zu groß. Zoome weiter hinein.")
             return
         }
@@ -143,12 +149,12 @@ final class OfflineAreaStore {
                 progress = Double(done) / Double(total)
             }
             if !Task.isCancelled {
-                if failed > total / 10 {
+                if failed > 0 {
                     lastError = String(localized: "\(failed) Kacheln konnten nicht geladen werden. Prüfe die Verbindung und versuche es erneut.")
                 }
-                areas.insert(OfflineArea(name: name, minLat: b.minLat, maxLat: b.maxLat, minLon: b.minLon, maxLon: b.maxLon,
+                if failed == 0 { areas.insert(OfflineArea(name: name, minLat: b.minLat, maxLat: b.maxLat, minLon: b.minLon, maxLon: b.maxLon,
                                          tileCount: total - failed, bytes: bytes, savedAt: .now), at: 0)
-                save()
+                do { try save() } catch { areas.removeFirst(); lastError = String(localized: "Offline-Index konnte nicht gespeichert werden.") } }
             }
             progress = nil
             task = nil
@@ -157,14 +163,15 @@ final class OfflineAreaStore {
 
     func cancel() {
         task?.cancel()
-        task = nil
-        progress = nil
+        // Keep ownership until the original task has actually stopped.
     }
 
     /// Löscht ein Gebiet. Kacheln, die ein anderes Gebiet noch braucht, bleiben.
     func delete(_ area: OfflineArea) {
+        guard task == nil else { return }
+        let previous = areas
         areas.removeAll { $0.id == area.id }
-        save()
+        do { try save() } catch { areas = previous; lastError = String(localized: "Offline-Index konnte nicht gespeichert werden."); return }
         let keep = Set(areas.flatMap { OfflineTiles.tiles(minLat: $0.minLat, maxLat: $0.maxLat, minLon: $0.minLon, maxLon: $0.maxLon) })
         for tile in OfflineTiles.tiles(minLat: area.minLat, maxLat: area.maxLat, minLon: area.minLon, maxLon: area.maxLon)
         where !keep.contains(tile) {
@@ -172,18 +179,22 @@ final class OfflineAreaStore {
         }
     }
 
-    private func save() {
-        try? FileManager.default.createDirectory(at: OfflineTiles.directory, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(areas).write(to: Self.indexURL, options: .atomic)
+    private func save() throws {
+        try FileManager.default.createDirectory(at: OfflineTiles.directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(areas).write(to: Self.indexURL, options: .atomic)
+    }
+
+    private nonisolated static func validPNG(_ data: Data) -> Bool {
+        data.count >= 33 && data.count <= 4_194_304 && data.prefix(8).elementsEqual([137,80,78,71,13,10,26,10])
     }
 
     /// Lädt eine Kachel, falls sie noch fehlt. Gibt die Größe zurück oder nil bei Fehler.
     private nonisolated static func fetch(_ tile: OfflineTiles.TileID) async -> Int64? {
         let url = OfflineTiles.url(z: tile.z, x: tile.x, y: tile.y)
-        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize { return Int64(size) }
+        if let data = try? Data(contentsOf: url), validPNG(data) { return Int64(data.count) }
         do {
             let (data, response) = try await URLSession.shared.data(from: OfflineTiles.remoteURL(z: tile.z, x: tile.x, y: tile.y))
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            guard (response as? HTTPURLResponse)?.statusCode == 200, validPNG(data), !Task.isCancelled else { return nil }
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
             return Int64(data.count)

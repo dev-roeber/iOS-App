@@ -29,7 +29,7 @@ struct RootView: View {
             if onboardingDone { await ImportCoordinator.shared.inspectOnLaunch(container:modelContext.container) }
         }
         .onChange(of:scenePhase) { _,phase in
-            if phase == .background { ImportCoordinator.shared.cancelBenchmark() }
+            if phase == .background { ImportCoordinator.shared.cancelBenchmark(); LocationRecorder.shared.checkpoint() }
         }
         .onReceive(NotificationCenter.default.publisher(for:NSPersistentCloudKitContainer.eventChangedNotification).receive(on:RunLoop.main)) { event in
             ImportCoordinator.shared.cloudEvent(event)

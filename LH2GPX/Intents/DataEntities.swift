@@ -208,7 +208,7 @@ enum DataEntities {
     static func fetchDays(limit: Int?) -> [Day] {
         var descriptor = FetchDescriptor<Day>(sortBy: [SortDescriptor(\.date, order: .reverse)])
         descriptor.fetchLimit = limit
-        return (try? DataStore.shared.mainContext.fetch(descriptor)) ?? []
+        return (try? DataStore.require().mainContext.fetch(descriptor)) ?? []
     }
 
     static func entity(for day: Day) -> DayEntity {
@@ -224,7 +224,7 @@ enum DataEntities {
 
     /// Alle benannten Orte, häufigste zuerst.
     static func places() -> [PlaceEntity] {
-        let visits = (try? DataStore.shared.mainContext.fetch(FetchDescriptor<Visit>())) ?? []
+        let visits = (try? DataStore.require().mainContext.fetch(FetchDescriptor<Visit>())) ?? []
         var grouped: [String: (count: Int, last: Date?, lat: Double, lon: Double)] = [:]
         for visit in visits {
             guard let name = visit.name, !name.isEmpty, !visit.isWaypoint else { continue }

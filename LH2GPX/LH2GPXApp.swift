@@ -3,23 +3,37 @@ import SwiftUI
 
 @main
 struct LH2GPXApp: App {
-    let container: ModelContainer
-
-    init() {
-        container = DataStore.shared
-    }
+    @State private var container: ModelContainer?
+    @State private var failed = false
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .modifier(MotionEnvironment())
-                .background(PrivacyAnchor().frame(width: 0, height: 0))
-                .task {
-                    await CloudKitSchema.runIfPending()
-                    LH2GPXShortcuts.updateAppShortcutParameters()
-                    await SpotlightService.reindexRecent()
-                }
+            Group {
+                if let container {
+                    RootView()
+                        .modifier(MotionEnvironment())
+                        .background(PrivacyAnchor().frame(width: 0, height: 0))
+                        .modelContainer(container)
+                        .task {
+                            await CloudKitSchema.runIfPending()
+                            LH2GPXShortcuts.updateAppShortcutParameters()
+                            await SpotlightService.reindexRecent()
+                        }
+                } else if failed {
+                    ContentUnavailableView {
+                        Label("Datenbank nicht verfügbar", systemImage: "externaldrive.badge.exclamationmark")
+                    } description: {
+                        Text("Die vorhandenen Daten werden nicht gelöscht oder durch eine leere Datenbank ersetzt. Prüfe den freien Speicher und versuche es erneut.")
+                    } actions: {
+                        Button("Erneut versuchen") { open() }.buttonStyle(.borderedProminent)
+                    }
+                } else { ProgressView() }
+            }.task { if container == nil { open() } }
         }
-        .modelContainer(container)
+    }
+
+    private func open() {
+        do { container = try DataStore.require(); failed = false }
+        catch { failed = true }
     }
 }

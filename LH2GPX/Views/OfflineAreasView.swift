@@ -60,9 +60,10 @@ struct OfflineAreasView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .deleteDisabled(store.isDownloading)
                 .onDelete { offsets in
-                    for index in offsets { store.delete(store.areas[index]) }
-                    usage = OfflineTiles.diskUsage()
+                    let selected = offsets.map { store.areas[$0] }
+                    for area in selected { store.delete(area) }
                 }
             } header: {
                 Text("Gespeicherte Gebiete")

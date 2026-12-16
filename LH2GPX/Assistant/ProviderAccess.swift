@@ -109,8 +109,8 @@ enum ProviderAccess {
         revoke()
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.key }
     }
-    static func clearAll() {
-        try? remove()
+    static func clearAll() throws {
+        try remove()
         clearMetrics()
         let defaults = UserDefaults.standard
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("ai.cost.") || key == "ai.statsSalt" {

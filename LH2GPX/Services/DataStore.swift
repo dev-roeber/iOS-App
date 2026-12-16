@@ -9,33 +9,32 @@ enum DataStore {
 
     /// Ein Container für App und Kurzbefehle. Während einer angeforderten
     /// Schema-Einrichtung startet er ohne Sync.
-    static let shared: ModelContainer = makeContainer(
-        syncEnabled: AppSettings.iCloudSyncEnabled && !CloudKitSchema.isPending
-    )
+    private static var opened: ModelContainer?
+    static var shared: ModelContainer? { opened }
 
-    static func makeContainer(syncEnabled: Bool) -> ModelContainer {
-        let configuration = ModelConfiguration(
-            schema: schema,
-            cloudKitDatabase: syncEnabled ? .private(cloudKitContainerID) : .none
-        )
-        do {
-            return try ModelContainer(for: schema, configurations: configuration)
-        } catch {
-            // Ohne lokale Datenbank ist die App nicht nutzbar. Der Fehler soll
-            // in der Entwicklung sofort auffallen statt still Daten zu verlieren.
-            fatalError("SwiftData-Container konnte nicht erstellt werden: \(error)")
-        }
+    static func require() throws -> ModelContainer {
+        if let opened { return opened }
+        let container = try makeContainer(syncEnabled: AppSettings.iCloudSyncEnabled && !CloudKitSchema.isPending)
+        opened = container
+        return container
     }
 
-    /// Einzeln löschen statt Batch-Delete: nur so übernimmt der CloudKit-Sync die Löschung.
-    static func deleteAll(in context: ModelContext) {
-        for day in (try? context.fetch(FetchDescriptor<Day>())) ?? [] {
-            context.delete(day) // Wege und Orte folgen per Cascade
-        }
-        for track in (try? context.fetch(FetchDescriptor<Track>(predicate: #Predicate { $0.day == nil }))) ?? [] {
-            context.delete(track)
-        }
-        try? context.save()
+    static func makeContainer(syncEnabled: Bool) throws -> ModelContainer {
+        let configuration = ModelConfiguration(schema: schema,
+            cloudKitDatabase: syncEnabled ? .private(cloudKitContainerID) : .none)
+        return try ModelContainer(for: schema, configurations: configuration)
+    }
+
+    /// No implicit fallback store or destructive repair. Report every error.
+    static func deleteAll(in context: ModelContext) throws {
+        let writer = ModelContext(context.container)
+        writer.autosaveEnabled = false
+        do {
+            for day in try writer.fetch(FetchDescriptor<Day>()) { writer.delete(day) }
+            for track in try writer.fetch(FetchDescriptor<Track>(predicate: #Predicate { $0.day == nil })) { writer.delete(track) }
+            for visit in try writer.fetch(FetchDescriptor<Visit>(predicate: #Predicate { $0.day == nil })) { writer.delete(visit) }
+            try writer.save()
+        } catch { writer.rollback(); throw error }
     }
 }
 

@@ -223,12 +223,12 @@ struct SettingsView: View {
                         do { try ImportService.discardRecovery(); try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
                         ImportCoordinator.shared.refreshRecovery()
                         ImportCoordinator.shared.clearHistory()
-                        ProviderAccess.clearAll(); DataStore.deleteAll(in:context)
+                        do { try ProviderAccess.clearAll(); try DataStore.deleteAll(in:context); awaitSpotlightCleanup() } catch { archiveDeletionFailed = true }
                     }
                 } message: {
                     Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien und Import-Zwischenablage werden ebenfalls entfernt.")
                 }
-                .alert("Lokales Archiv oder Import-Zwischenablage konnte nicht gelöscht werden",isPresented:$archiveDeletionFailed) { Button("OK") {} }
+                .alert("Daten konnten nicht vollständig gelöscht werden",isPresented:$archiveDeletionFailed) { Button("OK") {} }
 
                 #if DEBUG
                 Section("Entwicklung") {
@@ -264,6 +264,8 @@ struct SettingsView: View {
             }
         }
     }
+
+    private func awaitSpotlightCleanup() { Task { await SpotlightService.removeAll() } }
 
     private var iCloudAvailable: Bool {
         FileManager.default.ubiquityIdentityToken != nil

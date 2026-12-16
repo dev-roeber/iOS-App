@@ -171,7 +171,7 @@ final class AssistantModel {
             if MapQuestion.parse(question) == .busiestDay {
                 let de = Locale.current.language.languageCode == .german
                 guard let evidence = messages.dropLast().last?.evidence, evidence.places,
-                      let day = try await evidence.longest(container:DataStore.shared),
+                      let day = try await evidence.longest(container:DataStore.require()),
                       let span = Calendar.current.dateInterval(of:.day,for:day.date) else {
                     if token == generation {
                         outcome = "Clarification"
@@ -191,7 +191,7 @@ final class AssistantModel {
             let plan = AssistantQueryPlan.parse(question,context:context)
             switch plan {
             case .regional(let query):
-                let result = try await RecordedEvidence.regional(query,container:DataStore.shared)
+                let result = try await RecordedEvidence.regional(query,container:DataStore.require())
                 guard token == generation,!Task.isCancelled else { return }
                 context = .regional(query.scope)
                 knowledge = nil
@@ -199,7 +199,7 @@ final class AssistantModel {
                 messages.append(Message(role:.assistant,text:result.text + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf"),evidence:result,route:"local"))
                 return
             case .destination(let next):
-                if let result = try await RecordedEvidence.read(question,container:DataStore.shared,destination:next) {
+                if let result = try await RecordedEvidence.read(question,container:DataStore.require(),destination:next) {
                     guard token == generation, !Task.isCancelled else { return }
                     context = .destination(next)
                     knowledge = nil
@@ -210,7 +210,7 @@ final class AssistantModel {
             case .travel(let trip):
                 let index: TravelKnowledge
                 if !trip.fresh, let knowledge { index = knowledge }
-                else { index = try await TravelKnowledge.load(DataStore.shared) }
+                else { index = try await TravelKnowledge.load(DataStore.require()) }
                 guard token == generation, !Task.isCancelled else { return }
                 let result = try await index.evaluate(trip)
                 guard token == generation, !Task.isCancelled else { return }
@@ -228,7 +228,7 @@ final class AssistantModel {
                 context = .empty
                 knowledge = nil
             case .longest(let filter):
-                let result = try await RecordedEvidence.longestTracks(filter,container:DataStore.shared)
+                let result = try await RecordedEvidence.longestTracks(filter,container:DataStore.require())
                 guard token == generation,!Task.isCancelled else { return }
                 outcome = "OK"
                 messages.append(Message(role:.assistant,text:result.text + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf"),evidence:result,route:"local"))
@@ -329,7 +329,7 @@ final class AssistantModel {
             let (query, usage) = try await ProviderAccess.perform(item.spec) { try item.spec.plan($0, question:item.question) }
             guard token == generation, current(item) else { return }
             UserDefaults.standard.set(usage, forKey: ProviderAccess.usageKey)
-            let body = try await LocalReader.read(query, container: DataStore.shared)
+            let body = try await LocalReader.read(query, container: DataStore.require())
             guard token == generation, current(item), !Task.isCancelled else { return }
             let result = Resolution(text:body + "\n\n" + String(localized:"Quelle: lokal gespeicherter Verlauf") + "\n" + item.spec.provider.rawValue + " · " + item.spec.model,
                                     distance:query.operation == .distance,
@@ -509,44 +509,44 @@ final class AssistantModel {
         switch plan {
         case .clarify: return clarification
         case .longest(let filter):
-            let result = try await RecordedEvidence.longestTracks(filter,container:DataStore.shared)
+            let result = try await RecordedEvidence.longestTracks(filter,container:DataStore.require())
             return Resolution(text:result.text + source,evidence:result)
         case .regional(let query):
-            let result = try await RecordedEvidence.regional(query,container:DataStore.shared)
+            let result = try await RecordedEvidence.regional(query,container:DataStore.require())
             return Resolution(text:result.text + source,evidence:result)
         case .filter(let filter):
-            let body = try await filter.summary(in:DataStore.shared)
+            let body = try await filter.summary(in:DataStore.require())
             let q = LocalQuery.normalized(question)
             let map = ["und wo","wo war ich da","and where","zeige das auf der karte","show on map"].contains(q)
             return Resolution(text:body + source,distance:!map,interval:filter)
         case .query(let query):
-            let body = try await LocalReader.read(query,container:DataStore.shared)
+            let body = try await LocalReader.read(query,container:DataStore.require())
             return Resolution(text:body + source,distance:query.operation == .distance,interval:mapFilter(query))
         case .destination(let destination):
-            if let evidence = try await RecordedEvidence.read(question,container:DataStore.shared,destination:destination) {
+            if let evidence = try await RecordedEvidence.read(question,container:DataStore.require(),destination:destination) {
                 return Resolution(text:evidence.text + source,evidence:evidence)
             }
         case .travel(let trip):
-            let index = try await TravelKnowledge.load(DataStore.shared)
+            let index = try await TravelKnowledge.load(DataStore.require())
             let evidence = try await index.evaluate(trip)
             return Resolution(text:evidence.text,evidence:evidence)
         case .unresolved: break
         }
         if let kind = MapQuestion.parse(question), kind != .busiestDay {
-            let evidence = try await RecordedEvidence.frequent(kind,container:DataStore.shared)
+            let evidence = try await RecordedEvidence.frequent(kind,container:DataStore.require())
             return Resolution(text:evidence.text,evidence:evidence)
         }
-        if let evidence = try await RecordedEvidence.read(question,container:DataStore.shared) {
+        if let evidence = try await RecordedEvidence.read(question,container:DataStore.require()) {
             return Resolution(text:evidence.text + source,evidence:evidence)
         }
         if let request = VisitIndex.Request.parse(question) {
-            return Resolution(text:try await HistoryAnswer.visits(request,container:DataStore.shared) + source)
+            return Resolution(text:try await HistoryAnswer.visits(request,container:DataStore.require()) + source)
         }
         if let range = DistanceQuestion.range(question) {
             return Resolution(text:try await distanceAnswer(range) + source,distance:true,interval:HistoryFilter(interval:range))
         }
         if let query = HistoryQuestion.parse(question) {
-            return Resolution(text:try await HistoryAnswer.read(query,container:DataStore.shared) + source)
+            return Resolution(text:try await HistoryAnswer.read(query,container:DataStore.require()) + source)
         }
         let query: LocalQuery
         var route = "local"
@@ -559,12 +559,12 @@ final class AssistantModel {
             }
             query = planned
         } else { return clarification }
-        return Resolution(text:try await LocalReader.read(query,container:DataStore.shared) + source,
+        return Resolution(text:try await LocalReader.read(query,container:DataStore.require()) + source,
                           distance:query.operation == .distance,interval:mapFilter(query),route:route)
     }
 
     private static func distanceAnswer(_ range: Range<Date>) async throws -> String {
-        let meters = try await sum(container: DataStore.shared, range: range)
+        let meters = try await sum(container: DataStore.require(), range: range)
         let end = Calendar.current.date(byAdding: .day, value: -1, to: range.upperBound) ?? range.lowerBound
         let first = range.lowerBound.formatted(date: .abbreviated, time: .omitted)
         let last = end.formatted(date: .abbreviated, time: .omitted)

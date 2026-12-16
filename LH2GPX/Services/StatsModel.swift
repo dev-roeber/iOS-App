@@ -37,6 +37,8 @@ nonisolated struct StatsModel: Sendable {
 
     /// One calendar day, represented by immutable scalar data only. Track blobs
     /// are compared on metadata collisions, not decoded during the scan.
+    static func checkedDistance(for day: Day) -> Double { CheckedDay([day]).meters }
+
     private nonisolated struct CheckedDay: Sendable {
         let date: Date
         let id: PersistentIdentifier?

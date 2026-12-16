@@ -93,7 +93,14 @@ struct TerrainMapView: UIViewRepresentable {
             let estimated:Bool
         }
         private var trackKey:[TrackKey]?
-        private var visitKey:[PersistentIdentifier]?
+        private struct VisitKey: Equatable {
+            let id: PersistentIdentifier
+            let latitude: Double
+            let longitude: Double
+            let name: String?
+            let waypoint: Bool
+        }
+        private var visitKey:[VisitKey]?
         private var visitAnnotations:[MKPointAnnotation] = []
         private var visitsVisible:Bool?
         private var prepared:[AdaptiveTrackOverlay] = []
@@ -108,6 +115,8 @@ struct TerrainMapView: UIViewRepresentable {
         private var contourOverlay: ContourTileOverlay?
         private var livePolyline: TrackPolyline?
         private var liveCount = 0
+        private var liveCommitted = 0
+        private var liveChunks: [TrackPolyline] = []
         private var style: MapStyle?
         private(set) var animateCamera = false
         private var animateLayers = false
@@ -183,15 +192,29 @@ struct TerrainMapView: UIViewRepresentable {
 
         func updateLive(on map: MKMapView, points: [TrackPoint]) {
             guard points.count != liveCount else { return }
+            if points.count < liveCount {
+                map.removeOverlays(liveChunks)
+                liveChunks = []; liveCommitted = 0
+            }
             liveCount = points.count
             if let livePolyline { map.removeOverlay(livePolyline) }
             livePolyline = nil
+            func line(_ range: Range<Int>) -> TrackPolyline {
+                let coordinates = points[range].map { CLLocationCoordinate2D(latitude:$0.latitude, longitude:$0.longitude) }
+                let result = TrackPolyline(coordinates:coordinates,count:coordinates.count)
+                result.isLive = true
+                return result
+            }
             guard points.count > 1 else { return }
-            let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-            let polyline = TrackPolyline(coordinates: coordinates, count: coordinates.count)
-            polyline.isLive = true
-            map.addOverlay(polyline, level: .aboveRoads)
-            livePolyline = polyline
+            while points.count - liveCommitted > 256 {
+                let part = line(liveCommitted..<(liveCommitted + 257))
+                liveChunks.append(part); map.addOverlay(part,level:.aboveRoads)
+                liveCommitted += 256
+            }
+            if points.count - liveCommitted > 1 {
+                let part = line(liveCommitted..<points.count)
+                livePolyline = part; map.addOverlay(part,level:.aboveRoads)
+            }
         }
 
         func updateContours(on map: MKMapView, enabled: Bool, isDark: Bool) {
@@ -274,7 +297,7 @@ struct TerrainMapView: UIViewRepresentable {
 
         func updateContent(on map:MKMapView,tracks:[Track],visits:[Visit],fit:Bool) {
             let nextTracks = tracks.map { TrackKey(id:$0.persistentModelID,count:$0.pointCount,start:$0.startDate,end:$0.endDate,meters:$0.distanceMeters.isFinite ? $0.distanceMeters : 0,estimated:$0.isGoogleActivity) }
-            let nextVisits = visits.map(\.persistentModelID)
+            let nextVisits = visits.map { VisitKey(id:$0.persistentModelID,latitude:$0.latitude,longitude:$0.longitude,name:$0.name,waypoint:$0.isWaypoint) }
             let visitsChanged = nextVisits != visitKey
             if visitsChanged {
                 visitKey = nextVisits

@@ -18,6 +18,7 @@ nonisolated struct StartRecordingIntent: AppIntent {
             return .result(dialog:"Während des Imports kann keine neue Aufnahme gestartet werden.")
         }
         recorder.start()
+        guard recorder.isRecording else { return .result(dialog: "Aufnahme konnte nicht gestartet werden.") }
         return .result(dialog: "Aufnahme gestartet.")
     }
 }
@@ -33,8 +34,8 @@ nonisolated struct StopRecordingIntent: AppIntent {
             return .result(dialog: "Es läuft keine Aufnahme.")
         }
         let distance = Formatting.distance(recorder.distanceMeters)
-        if recorder.stop(in: DataStore.shared.mainContext) == nil {
-            return .result(dialog: "Zu wenige Punkte – die Aufnahme wurde nicht gespeichert.")
+        if recorder.stop(in: try DataStore.require().mainContext) == nil {
+            return .result(dialog: "Aufnahme nicht bestätigt. Prüfe den Entwurf in der App.")
         }
         return .result(dialog: "Aufnahme gespeichert: \(distance).")
     }
@@ -85,12 +86,12 @@ struct DistanceIntent: AppIntent {
         }
         let start = interval.start, end = interval.end
         let descriptor = FetchDescriptor<Day>(predicate: #Predicate { $0.date >= start && $0.date < end })
-        let days = (try? DataStore.shared.mainContext.fetch(descriptor)) ?? []
+        let stats = try await StatsModel.load(container: DataStore.require(), year: nil, interval: interval)
         let recording = LocationRecorder.shared.isRecording ? LocationRecorder.shared.distanceMeters : 0
-        let total = days.reduce(0) { $0 + $1.distanceMeters } + recording
+        let total = stats.totalMeters + recording
         let label = String(localized: period.localizedTitle)
         let text = Formatting.distance(total)
-        return .result(value: total / 1000, dialog: "\(label): \(text) an \(days.count) Tagen.")
+        return .result(value: total / 1000, dialog: "\(label): \(text) an \(stats.dayCount) Tagen.")
     }
 }
 
