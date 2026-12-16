@@ -31,9 +31,13 @@ public enum TrackProfile {
         var distance = 0.0
         var previous: TrackPoint?
         for point in points {
-            if let previous { distance += TrackStats.distance(previous, point) }
+            guard point.isValid else { previous = nil; continue }
+            if let previous {
+                let segment = TrackStats.distance(previous, point)
+                if segment.isFinite { distance += segment }
+            }
             previous = point
-            if let elevation = point.elevation {
+            if let elevation = point.elevation, elevation.isFinite {
                 samples.append(ElevationSample(distance: distance, elevation: elevation))
             }
         }
@@ -45,11 +49,12 @@ public enum TrackProfile {
     public static func speed(_ points: [TrackPoint], window: Int = 5, maxSamples: Int = 300) -> [SpeedSample] {
         var raw: [(time: Date, distance: Double, seconds: Double)] = []
         for (a, b) in zip(points, points.dropFirst()) {
-            guard let ta = a.timestamp, let tb = b.timestamp else { continue }
+            guard a.isValid, b.isValid, let ta = a.timestamp, let tb = b.timestamp,
+                  ta.timeIntervalSinceReferenceDate.isFinite, tb.timeIntervalSinceReferenceDate.isFinite else { continue }
             let seconds = tb.timeIntervalSince(ta)
-            guard seconds > 0 else { continue }
+            guard seconds.isFinite, seconds > 0, seconds <= 300 else { continue }
             let meters = TrackStats.distance(a, b)
-            guard meters / seconds < 84 else { continue }
+            guard meters.isFinite, meters / seconds < 84 else { continue }
             raw.append((tb, meters, seconds))
         }
         guard !raw.isEmpty else { return [] }
@@ -72,7 +77,7 @@ public enum TrackProfile {
     public static func ascentDescent(_ points: [TrackPoint], threshold: Double = 3) -> (ascent: Double, descent: Double) {
         var ascent = 0.0, descent = 0.0
         var reference: Double?
-        for elevation in points.compactMap(\.elevation) {
+        for elevation in points.filter(\.isValid).compactMap(\.elevation) where elevation.isFinite {
             guard let base = reference else {
                 reference = elevation
                 continue
@@ -91,7 +96,9 @@ public enum TrackProfile {
 
     /// Gleichmäßige Auswahl, erster und letzter Wert bleiben erhalten.
     static func downsample<T>(_ values: [T], to maxCount: Int) -> [T] {
-        guard maxCount > 1, values.count > maxCount else { return values }
+        guard maxCount > 0 else { return [] }
+        guard values.count > maxCount else { return values }
+        if maxCount == 1 { return Array(values.prefix(1)) }
         let step = Double(values.count - 1) / Double(maxCount - 1)
         return (0..<maxCount).map { values[Int((Double($0) * step).rounded())] }
     }

@@ -416,13 +416,15 @@ struct QualityInspector: View {
     @Environment(\.modelContext) private var context
     @State private var report: RecordedEvidence?
     @State private var failed = false
+    @State private var retry = 0
     var body: some View {
         Group {
             if let report { EvidenceView(result: report) }
-            else if failed { Text("Das hat nicht geklappt. Versuche es gleich noch einmal.") }
-            else { ProgressView() }
+            else if failed { Button("Erneut versuchen") { retry += 1 }.buttonStyle(.glass) }
+            else { MotionLoadingLabel(title: "Datenqualität wird geprüft …") }
         }
-        .task {
+        .task(id: retry) {
+            failed = false
             do {
                 report = try await RecordedEvidence.read("data quality", container: context.container)
             } catch { failed = !Task.isCancelled }

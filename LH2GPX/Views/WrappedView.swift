@@ -6,6 +6,7 @@ import SwiftUI
 /// A user-selected local recap. A trip is a manually chosen date range, not an
 /// inferred trip or a generated story. Nothing is sent to an AI service.
 struct WrappedView: View {
+    var yearlySnapshots: [Int: StatsModel] = [:]
     private enum Period: String, CaseIterable {
         case year, month, trip
         var title: LocalizedStringKey {
@@ -50,6 +51,21 @@ struct WrappedView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                 selection
+                if request == nil, !failed {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                        Label("Dein persönlicher Rückblick", systemImage: "sparkles.rectangle.stack")
+                            .font(.display(.headline))
+                        if period == .year, let stats = yearlySnapshots[Calendar.current.component(.year, from: anchor)] {
+                            Text(Formatting.distance(stats.totalMeters)).font(.display(.largeTitle)).foregroundStyle(Theme.accent)
+                            Text("\(stats.dayCount) erfasste Tage · \(stats.trackCount) Wege")
+                                .font(.subheadline).foregroundStyle(Theme.ink2)
+                        }
+                        Label("Strecke, Monatsverlauf, Rekorde und Orte", systemImage: "chart.bar.xaxis")
+                            .font(.subheadline).foregroundStyle(Theme.ink2)
+                        Text("Vier Karten mit deinen vorhandenen Daten. Du bestimmst Zeitraum und Wiedergabe.")
+                            .font(.caption).foregroundStyle(Theme.ink2)
+                    }.frame(maxWidth: .infinity, alignment: .leading).cardStyle()
+                }
                 if let result, let request {
                     if result.dayCount == 0 {
                         ContentUnavailableView("Keine Daten im Zeitraum", systemImage: "calendar.badge.exclamationmark")
@@ -70,7 +86,14 @@ struct WrappedView: View {
         .task(id: request) {
             guard let request, !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
             do {
-                let value = try await StatsModel.load(container: context.container, year: nil, interval: request.interval)
+                let year = Calendar.current.component(.year, from: request.interval.start)
+                let value: StatsModel
+                if Calendar.current.dateInterval(of: .year, for: request.interval.start) == request.interval,
+                   let cached = yearlySnapshots[year] {
+                    value = cached
+                } else {
+                    value = try await StatsModel.load(container: context.container, year: nil, interval: request.interval)
+                }
                 try Task.checkCancellation()
                 guard self.request == request else { return }
                 result = value
@@ -121,7 +144,7 @@ struct WrappedView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)
-            .disabled(interval == nil || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
+            .disabled(interval == nil || (request != nil && result == nil && !failed) || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
             Text("Lokale Auswertung der gespeicherten Daten. Keine KI-Anfrage und kein automatisches Teilen.")
                 .font(.caption).foregroundStyle(.secondary)
         }.cardStyle()
@@ -132,7 +155,16 @@ struct WrappedView: View {
             Text(request.interval.start.formatted(date: .abbreviated, time: .omitted) + " – " +
                  request.interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))
                 .font(.subheadline).foregroundStyle(.secondary)
+            HStack(spacing: 5) {
+                ForEach(0..<4) { index in
+                    Capsule().fill(index <= page ? Theme.accent : Theme.ink2.opacity(0.25)).frame(height: 4)
+                }
+            }.accessibilityHidden(true)
             Text("Karte \(page + 1) von 4").font(.caption).foregroundStyle(.secondary)
+            if stats.excludedTracks > 0 || stats.duplicateTracks > 0 || stats.unverifiedTracks > 0 || stats.unresolvedDays > 0 {
+                Text("Plausibilitätsprüfung wie in der Statistik; markierte Extremwerte und identische Mehrfachwege nicht in der Streckensumme.")
+                    .font(.caption).foregroundStyle(Theme.ink2)
+            }
             pageContent(stats)
                 .id(page)
                 .transition(.opacity)

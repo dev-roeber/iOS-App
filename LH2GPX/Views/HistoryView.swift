@@ -147,7 +147,7 @@ struct HistoryView: View {
             return interpreted ? String(localized: "Für \(scope) habe ich nichts gefunden.") : String(localized: "Keine Tage mit „\(place)“ gefunden.")
         }
         let distance = Formatting.distance(days.reduce(0) { $0 + $1.distanceMeters })
-        return String(localized: "\(scope): \(days.count) Tage mit Daten, zusammen \(distance).")
+        return String(localized: "\(scope): \(days.count) Tage mit Daten, gespeicherte Tagessummen: \(distance).")
     }
 
     private var months: [MonthGroup] {

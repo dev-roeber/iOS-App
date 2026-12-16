@@ -120,3 +120,15 @@ import LH2GPXCore
     #expect(DashboardDistance.assess(meters: .infinity, start: start, end: end) == .excluded)
     #expect(DashboardDistance.assess(meters: 0, start: nil, end: nil) == .accepted)
 }
+
+@Test func profileIgnoresInvalidValuesAndLargeTimeGaps() {
+    let t = Date(timeIntervalSince1970: 0)
+    let points = [TrackPoint(latitude: 53, longitude: 8, timestamp: t, elevation: 10),
+                  TrackPoint(latitude: 53, longitude: 8.001, timestamp: t.addingTimeInterval(60), elevation: .infinity),
+                  TrackPoint(latitude: 53, longitude: 8.002, timestamp: t.addingTimeInterval(600), elevation: 20),
+                  TrackPoint(latitude: .nan, longitude: 8.003, timestamp: t.addingTimeInterval(660), elevation: 500)]
+    #expect(TrackProfile.elevation(points).count == 2)
+    #expect(TrackProfile.elevation(points, maxSamples: 1).count == 1)
+    #expect(TrackProfile.speed(points).count == 1)
+    #expect(TrackProfile.ascentDescent(points).ascent == 10)
+}

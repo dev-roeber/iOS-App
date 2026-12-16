@@ -7,6 +7,12 @@ struct DayProfileCard: View {
     let tracks: [Track]
     @State private var profile: Profile?
     @State private var selection: Kind = .elevation
+    private struct ProfileKey: Equatable {
+        let id: String
+        let points: Int
+        let start: Date?
+        let end: Date?
+    }
 
     enum Kind: String, CaseIterable, Identifiable {
         case elevation, speed
@@ -32,7 +38,7 @@ struct DayProfileCard: View {
                             StatValue(title: "Abstieg", value: Formatting.elevation(profile.descent))
                         }
                         if let maxSpeed = profile.maxSpeed {
-                            StatValue(title: "Max. Tempo", value: Formatting.speed(maxSpeed))
+                            StatValue(title: "Max. Profiltempo", value: Formatting.speed(maxSpeed))
                         }
                         Spacer(minLength: 0)
                     }
@@ -54,8 +60,15 @@ struct DayProfileCard: View {
                 .cardStyle()
             }
         }
-        .task(id: tracks.map(\.persistentModelID)) {
-            profile = await Self.compute(tracks.map(\.points))
+        .task(id: tracks.map { ProfileKey(id: String(describing: $0.persistentModelID), points: $0.pointCount, start: $0.startDate, end: $0.endDate) }) {
+            profile = nil
+            let blobs = tracks.sorted { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }.compactMap(\.pointData)
+            let worker = Task.detached(priority: .utility) { try Self.compute(blobs) }
+            do {
+                let result = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+                try Task.checkCancellation()
+                profile = result
+            } catch { /* canceled or unreadable profile: original data remains */ }
         }
     }
 
@@ -103,35 +116,32 @@ struct DayProfileCard: View {
         Formatting.elevationValue((samples.map(\.elevation).max() ?? 100) + 10)
     }
 
-    /// Rechnet abseits des Main Threads; mehrere Wege werden hintereinander gehängt.
-    private static func compute(_ tracks: [[TrackPoint]]) async -> Profile {
-        await Task.detached(priority: .userInitiated) {
-            let sorted = tracks.filter { $0.count > 1 }.sorted {
-                ($0.first?.timestamp ?? .distantPast) < ($1.first?.timestamp ?? .distantPast)
-            }
-            var elevation: [TrackProfile.ElevationSample] = []
-            var speed: [TrackProfile.SpeedSample] = []
-            var ascent = 0.0, descent = 0.0
-            var offset = 0.0
-            for points in sorted {
-                let samples = TrackProfile.elevation(points, maxSamples: 200)
-                elevation += samples.map { .init(distance: $0.distance + offset, elevation: $0.elevation) }
-                offset += TrackStats.totalDistance(points)
-                speed += TrackProfile.speed(points, maxSamples: 200)
-                let climb = TrackProfile.ascentDescent(points)
-                ascent += climb.ascent
-                descent += climb.descent
-            }
-            return Profile(
-                elevation: elevation,
-                speed: speed,
-                ascent: ascent,
-                descent: descent,
-                maxSpeed: speed.map(\.speed).max(),
-                movingTime: nil
-            )
-        }.value
+    /// Decode one stored blob at a time outside the UI actor. Bound the total
+    /// chart size even when a day contains many independent tracks.
+    private nonisolated static func compute(_ blobs: [Data]) throws -> Profile {
+        var elevation: [TrackProfile.ElevationSample] = []
+        var speed: [TrackProfile.SpeedSample] = []
+        var ascent = 0.0, descent = 0.0, offset = 0.0
+        for blob in blobs {
+            try Task.checkCancellation()
+            guard let points = try? PointCodec.decode(blob), points.count > 1 else { continue }
+            let samples = TrackProfile.elevation(points, maxSamples: 200)
+            elevation += samples.map { .init(distance: $0.distance + offset, elevation: $0.elevation) }
+            let distance = TrackStats.totalDistance(points)
+            if distance.isFinite { offset += distance }
+            speed += TrackProfile.speed(points, maxSamples: 200)
+            let climb = TrackProfile.ascentDescent(points)
+            ascent += climb.ascent; descent += climb.descent
+        }
+        func bounded<T>(_ samples: [T]) -> [T] {
+            guard samples.count > 600 else { return samples }
+            return (0..<600).map { samples[Int(Double($0) * Double(samples.count - 1) / 599)] }
+        }
+        speed.sort { $0.time < $1.time }
+        return Profile(elevation: bounded(elevation), speed: bounded(speed), ascent: ascent, descent: descent,
+                       maxSpeed: speed.map(\.speed).max(), movingTime: nil)
     }
+
 }
 
 /// Zeitleiste: Wege und Aufenthalte des Tages in zeitlicher Reihenfolge.

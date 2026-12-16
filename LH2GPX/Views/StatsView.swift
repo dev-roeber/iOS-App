@@ -10,7 +10,7 @@ struct StatsView: View {
     @Environment(\.motionPolicy) private var motion
     @State private var refreshing = false
     @State private var refreshFailed = false
-    @State private var loadingRequest: Request?
+    @State private var loadingRequest: Int?
     @State private var pendingRefresh = false
     @State private var lastCompleted: Date?
     @State private var selectedActivity: String?
@@ -22,7 +22,8 @@ struct StatsView: View {
     @State private var failed = false
     @State private var years: [Int] = []
     @State private var cache: [Int: StatsModel] = [:]
-    @State private var cacheOrder: [Int] = []
+    @State private var previews: [Int: StatsModel] = [:]
+    @State private var cacheValid = false
     @State private var monthMetric: MonthMetric = .distance
     @State private var selectedMonth: Date?
     @State private var selectedWeekday: String?
@@ -38,11 +39,6 @@ struct StatsView: View {
             }
         }
         var isDistance: Bool { self == .distance || self == .cumulative }
-    }
-
-    private struct Request: Equatable {
-        let year: Int?
-        let revision: Int
     }
 
     var body: some View {
@@ -70,7 +66,7 @@ struct StatsView: View {
                                 .font(.caption).foregroundStyle(Theme.ink2).cardStyle()
                         }
                         NavigationLink {
-                            WrappedView()
+                            WrappedView(yearlySnapshots: cacheValid ? cache : [:])
                         } label: {
                             Label("LH2GPX Wrapped", systemImage: "sparkles.rectangle.stack")
                                 .font(.display(.headline))
@@ -110,9 +106,9 @@ struct StatsView: View {
                 }
             }
             .navigationTitle("Statistik")
-            .task(id: Request(year: year, revision: revision)) { await reload() }
+            .task(id: revision) { await reload() }
             .onChange(of: year) {
-                snapshot = cache[year ?? 0]
+                snapshot = cache[year ?? 0] ?? previews[year ?? 0]
                 selectedMonth = nil
                 selectedWeekday = nil
                 selectedActivity = nil
@@ -125,7 +121,7 @@ struct StatsView: View {
             }
             .onChange(of:ImportCoordinator.shared.busy) { _, busy in
                 if busy {
-                    cache.removeAll(); cacheOrder.removeAll()
+                    cacheValid = false
                     pendingRefresh = false; loadingRequest = nil; revision += 1
                 } else { invalidate() }
             }
@@ -157,9 +153,7 @@ struct StatsView: View {
     }
 
     private func invalidate() {
-        cache.removeAll()
-        cacheOrder.removeAll()
-        // Keep the last snapshot for this filter visible during same-filter refresh.
+        cacheValid = false
         refreshing = snapshot != nil
         refreshFailed = false
         // Finish a running scan before processing save/CloudKit bursts. Repeated
@@ -170,50 +164,47 @@ struct StatsView: View {
 
     private func reload() async {
         guard !ImportCoordinator.shared.busy else { return }
-        let requested = Request(year: year, revision: revision)
-        let key = year ?? 0
+        let requested = revision
         failed = false
         refreshFailed = false
+        if cacheValid, let cached = cache[year ?? 0] {
+            snapshot = cached; refreshing = false; return
+        }
         refreshing = snapshot != nil
         loadingRequest = requested
         pendingRefresh = false
         defer {
             if loadingRequest == requested {
-                loadingRequest = nil
-                refreshing = false
+                loadingRequest = nil; refreshing = false
                 if pendingRefresh && !Task.isCancelled && !ImportCoordinator.shared.busy {
                     pendingRefresh = false; revision += 1
                 }
             }
         }
-        if let cached = cache[key] {
-            snapshot = cached
-            return
-        }
         do {
-            // Coalesce save bursts; publish scalar results before relationship scans.
             try await Task.sleep(for: .milliseconds(100))
-            let prepared = try await StatsModel.prepare(container: context.container, year: requested.year)
-            let preview = prepared.preview
+            // Only scan the scalar preview on cold start. Keep a completed
+            // snapshot (marked stale) visible across subsequent refreshes.
+            if cache.isEmpty {
+                let raw = try await StatsModel.prepareDashboard(container: context.container)
+                try Task.checkCancellation()
+                guard requested == revision else { return }
+                previews = raw
+                years = raw[0]?.years ?? []
+                if let year, !years.contains(year) { self.year = nil }
+                snapshot = raw[year ?? 0] ?? raw[0]
+            }
+            let result = try await StatsModel.completeDashboard(container: context.container)
             try Task.checkCancellation()
-            guard requested == Request(year: year, revision: revision) else { return }
-            years = preview.years
-            if let year, !preview.years.contains(year) { self.year = nil; return }
-            // Do not temporarily erase relationship totals from a completed snapshot.
-            if snapshot?.detailsReady != true || preview.years.isEmpty { snapshot = preview }
-            guard !preview.years.isEmpty else { return }
-            let result = try await StatsModel.complete(container: context.container, prepared: prepared)
-            try Task.checkCancellation()
-            guard requested == Request(year: year, revision: revision) else { return }
-            snapshot = result
+            guard requested == revision else { return }
+            cache = result; previews.removeAll()
+            years = result[0]?.years ?? []
+            if let year, !years.contains(year) { self.year = nil }
+            snapshot = result[year ?? 0] ?? result[0]
             lastCompleted = .now
-            guard !pendingRefresh else { return }
-            cache[key] = result
-            cacheOrder.removeAll { $0 == key }
-            cacheOrder.append(key)
-            if cacheOrder.count > 3 { cache.removeValue(forKey: cacheOrder.removeFirst()) }
+            cacheValid = !pendingRefresh
         } catch {
-            if !Task.isCancelled, requested == Request(year: year, revision: revision) {
+            if !Task.isCancelled, requested == revision {
                 if snapshot == nil { failed = true } else { refreshFailed = true }
             }
         }
@@ -288,6 +279,7 @@ struct StatsView: View {
             if stats.duplicateTracks > 0 { record("Identische Mehrfachwege", stats.duplicateTracks.formatted(), detail: nil) }
             if stats.duplicateDays > 0 { record("Zusätzliche Tagesdatensätze", stats.duplicateDays.formatted(), detail: nil) }
             if stats.unverifiedTracks > 0 { record("Ohne prüfbare Dauer", stats.unverifiedTracks.formatted(), detail: nil) }
+            if stats.unresolvedDays > 0 { record("Tage ohne zugehörige Wege", stats.unresolvedDays.formatted(), detail: nil) }
             Text("Grenze: 1.200 km/h im Durchschnitt. Fehlende Zeitangaben bleiben enthalten und sind ungeprüft.")
                 .font(.caption2).foregroundStyle(Theme.ink2)
         }.frame(maxWidth: .infinity, alignment: .leading).cardStyle()
@@ -420,8 +412,12 @@ struct StatsView: View {
         let streaks = stats.streaks
         return card("Rekorde", symbol: "trophy.fill") {
             VStack(spacing: Theme.Spacing.m) {
-                if let day = stats.longestDay, let id = stats.longestID {
-                    NavigationLink(value: id) {
+                if let day = stats.longestDay {
+                    if let id = stats.longestID {
+                        NavigationLink(value: id) {
+                            record("Längster Tag", Formatting.distance(day.distanceMeters), detail: day.date.formatted(date: .abbreviated, time: .omitted))
+                        }
+                    } else {
                         record("Längster Tag", Formatting.distance(day.distanceMeters), detail: day.date.formatted(date: .abbreviated, time: .omitted))
                     }
                 }

@@ -33,7 +33,7 @@ struct DayDetailView: View {
                         .accessibilityLabel(mapExpanded ? Text("Karte verkleinern") : Text("Karte vergrößern"))
                     }
 
-                if day.displayTracks.contains(where: { !$0.isGoogleActivity && $0.pointCount >= 2 }) {
+                if day.displayTracks.contains(where: { !$0.isGoogleActivity && (2...50_000).contains($0.pointCount) && $0.startDate != nil && $0.endDate != nil && $0.startDate! < $0.endDate! }) {
                     NavigationLink {
                         RouteReplayList(tracks: day.displayTracks)
                     } label: {
@@ -45,6 +45,11 @@ struct DayDetailView: View {
                 }
                 titleRow
                 summary
+                if (day.tracks ?? []).contains(where: { $0.isGoogleActivity }) {
+                    Label("Tagessumme aus Google-Aktivitäten. GPS-Verläufe können eine andere Länge haben; die Statistik prüft Extremwerte und Mehrfachwege separat.", systemImage: "info.circle")
+                        .font(.caption).foregroundStyle(Theme.ink2)
+                        .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
+                }
                 DaySummaryCard(day: day)
                 if let weather {
                     DayWeatherCard(detail: weather, insight: weatherInsight)
@@ -125,7 +130,7 @@ struct DayDetailView: View {
 
     private var summary: some View {
         HStack(spacing: Theme.Spacing.xl) {
-            StatValue(title: "Strecke", value: Formatting.distance(day.distanceMeters))
+            StatValue(title: "Gespeichert", value: Formatting.distance(day.distanceMeters))
             StatValue(title: "Wege", value: "\(day.displayTracks.count)")
             StatValue(title: "Orte", value: "\(day.visits?.count ?? 0)")
             Spacer()

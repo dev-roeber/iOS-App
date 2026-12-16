@@ -16,6 +16,7 @@ nonisolated struct StatsModel: Sendable {
     let unverifiedTracks: Int
     let duplicateTracks: Int
     let duplicateDays: Int
+    let unresolvedDays: Int
     let trackCount: Int
     let pointCount: Int
     let historyMonths: [StatsRollup.HistoryMonth]
@@ -34,38 +35,20 @@ nonisolated struct StatsModel: Sendable {
     let warmest: Double?
     let coldest: Double?
 
-    nonisolated struct Builder: Sendable {
-        var all = StatsRollup()
-        var selected = StatsRollup()
-        var years = Set<Int>()
-        var longestID: PersistentIdentifier?
-        var longestTrack: (distanceMeters: Double, name: String)?
-        var rawTotalMeters = 0.0
-        var excludedTracks = 0
-        var unverifiedTracks = 0
-        var duplicateTracks = 0
-        var duplicateDays = 0
-        var trackCount = 0
-        var pointCount = 0
-        var warmest: Double?
-        var coldest: Double?
-        let calendar = Calendar.current
+    /// One calendar day, represented by immutable scalar data only. Track blobs
+    /// are compared on metadata collisions, not decoded during the scan.
+    private nonisolated struct CheckedDay: Sendable {
+        let date: Date
+        let id: PersistentIdentifier?
+        let rawMeters: Double
+        var meters = 0.0
+        var excluded = 0, unverified = 0, duplicates = 0, duplicateDays = 0, unresolved = 0
+        var tracks = 0, points = 0
+        var visits: [String?] = []
+        var activities: [String: Double] = [:]
+        var longest: (distanceMeters: Double, name: String)?
+        var warmest: Double?, coldest: Double?
 
-        mutating func addBase(_ day: Day, year: Int?, meters: Double? = nil) {
-            let date = day.date
-            let y = calendar.component(.year, from: date)
-            years.insert(y)
-            all.addDay(date: date, meters: meters ?? day.distanceMeters)
-            guard year == nil || year == y else { return }
-            let previous = selected.longestDay?.distanceMeters
-            selected.addDay(date: date, meters: meters ?? day.distanceMeters)
-            if previous != selected.longestDay?.distanceMeters { longestID = day.persistentModelID }
-            if let t = day.temperatureMax, t.isFinite { warmest = max(warmest ?? t, t) }
-            if let t = day.temperatureMin, t.isFinite { coldest = min(coldest ?? t, t) }
-        }
-
-        /// Group calendar-day records before totaling. Only byte-identical tracks
-        /// with matching metadata are collapsed; other overlapping tracks remain.
         private struct TrackKey: Hashable {
             let source: String
             let activity: String?
@@ -80,46 +63,46 @@ nonisolated struct StatsModel: Sendable {
             }
         }
 
-        mutating func addCheckedDay(_ records: [Day], year: Int?) {
-            guard let day = records.first else { return }
-            let inSelection = year == nil || year == calendar.component(.year, from: day.date)
+        init(_ records: [Day]) {
+            let first = records[0]
+            date = first.date; id = records.count == 1 ? first.persistentModelID : nil
+            rawMeters = records.reduce(0) { total, day in
+                let value = day.distanceMeters
+                return value.isFinite && value >= 0 && (total + value).isFinite ? total + value : total
+            }
+            duplicateDays = max(0, records.count - 1)
             var unique: [Track] = []
             var byKey: [TrackKey: [Track]] = [:]
             for record in records {
+                if let t = record.temperatureMax, t.isFinite { warmest = max(warmest ?? t, t) }
+                if let t = record.temperatureMin, t.isFinite { coldest = min(coldest ?? t, t) }
+                for visit in record.visits ?? [] where !visit.isWaypoint { visits.append(visit.name) }
                 for track in record.tracks ?? [] {
                     let key = TrackKey(track)
                     if let matches = byKey[key], let blob = track.pointData,
                        matches.contains(where: { $0.pointData == blob }) {
-                        if inSelection { duplicateTracks += 1 }
-                        continue
+                        duplicates += 1; continue
                     }
                     byKey[key, default: []].append(track)
                     unique.append(track)
                 }
             }
-            if inSelection {
-                duplicateDays += max(0, records.count - 1)
-                for record in records { selected.includeVisits(of: record) }
-                let real = unique.contains { !$0.isGoogleActivity }
-                for track in unique where !real || !track.isGoogleActivity {
-                    trackCount += 1
-                    pointCount += max(0, track.pointCount)
-                }
+            if unique.isEmpty && rawMeters > 0 { unresolved = 1 }
+            let real = unique.contains { !$0.isGoogleActivity }
+            for track in unique where !real || !track.isGoogleActivity {
+                tracks += 1; points += max(0, track.pointCount)
             }
             // Same source precedence as import: Google activity distance or raw
             // Google paths, never both, plus independent recordings/GPX.
             let hasActivities = unique.contains { $0.isGoogleActivity }
-            var meters = 0.0
             for track in unique where !hasActivities || track.isGoogleActivity || track.source != .googleTimeline {
                 let value = track.distanceMeters
                 let assessment = DashboardDistance.assess(meters: value, start: track.startDate, end: track.endDate)
                 if assessment == .excluded || !(meters + value).isFinite {
-                    if inSelection { excludedTracks += 1 }
-                    continue
+                    excluded += 1; continue
                 }
                 meters += value
-                guard inSelection else { continue }
-                if assessment == .unverified { unverifiedTracks += 1 }
+                if assessment == .unverified { unverified += 1 }
                 let name: String
                 switch track.source {
                 case .googleTimeline:
@@ -127,44 +110,110 @@ nonisolated struct StatsModel: Sendable {
                 case .recording: name = String(localized: "Eigene Aufnahmen")
                 case .gpxImport: name = String(localized: "GPX-Import")
                 }
-                if value > (longestTrack?.distanceMeters ?? -1) { longestTrack = (value, name) }
-                selected.addActivity(name: name, meters: value)
+                if value > (longest?.distanceMeters ?? -1) { longest = (value, name) }
+                activities[name, default: 0] += value
             }
-            addBase(day, year: year, meters: meters)
+        }
+    }
+
+    private nonisolated struct Builder: Sendable {
+        var rollup = StatsRollup()
+        var longestID: PersistentIdentifier?
+        var longestTrack: (distanceMeters: Double, name: String)?
+        var rawTotalMeters = 0.0
+        var excludedTracks = 0, unverifiedTracks = 0, duplicateTracks = 0, duplicateDays = 0, unresolvedDays = 0
+        var trackCount = 0, pointCount = 0
+        var warmest: Double?, coldest: Double?
+
+        mutating func addRaw(_ day: Day) {
+            rollup.addDay(date: day.date, meters: day.distanceMeters)
         }
 
-        func finish(year: Int?, detailsReady: Bool) -> StatsModel {
-            let current = year ?? calendar.component(.year, from: .now)
+        mutating func add(_ day: CheckedDay) {
+            let previous = rollup.longestDay?.distanceMeters
+            rollup.addDay(date: day.date, meters: day.meters)
+            if previous != rollup.longestDay?.distanceMeters { longestID = day.id }
+            if (rawTotalMeters + day.rawMeters).isFinite { rawTotalMeters += day.rawMeters }
+            excludedTracks += day.excluded; unverifiedTracks += day.unverified
+            duplicateTracks += day.duplicates; duplicateDays += day.duplicateDays; unresolvedDays += day.unresolved
+            trackCount += day.tracks; pointCount += day.points
+            for name in day.visits { rollup.addVisit(name: name) }
+            for (name, meters) in day.activities { rollup.addActivity(name: name, meters: meters) }
+            if let longest = day.longest, longest.distanceMeters > (longestTrack?.distanceMeters ?? -1) { longestTrack = longest }
+            if let t = day.warmest { warmest = max(warmest ?? t, t) }
+            if let t = day.coldest { coldest = min(coldest ?? t, t) }
+        }
+
+        func finish(year: Int?, all: StatsRollup, years: [Int], detailsReady: Bool) -> StatsModel {
+            let current = year ?? Calendar.current.component(.year, from: .now)
             let curve = all.cumulative(year: current)
             return StatsModel(
-                years: years.sorted(by: >), dayCount: selected.days.count,
-                totalMeters: selected.totalMeters, averageMeters: selected.averageMeters,
-                detailsReady: detailsReady, rawTotalMeters: detailsReady ? rawTotalMeters : selected.totalMeters,
+                years: years, dayCount: rollup.days.count,
+                totalMeters: rollup.totalMeters, averageMeters: rollup.averageMeters,
+                detailsReady: detailsReady, rawTotalMeters: detailsReady ? rawTotalMeters : rollup.totalMeters,
                 excludedTracks: excludedTracks, unverifiedTracks: unverifiedTracks,
-                duplicateTracks: duplicateTracks, duplicateDays: duplicateDays,
+                duplicateTracks: duplicateTracks, duplicateDays: duplicateDays, unresolvedDays: unresolvedDays,
                 trackCount: trackCount, pointCount: pointCount,
-                historyMonths: selected.historyMonths, visitCount: selected.visitCount, longestDay: selected.longestDay,
+                historyMonths: rollup.historyMonths, visitCount: rollup.visitCount, longestDay: rollup.longestDay,
                 longestID: longestID, longestTrack: longestTrack,
-                weekdays: selected.weekdays, activities: selected.activities, places: selected.topPlaces(),
-                streaks: selected.streaks, currentYear: current, thisYear: curve,
+                weekdays: rollup.weekdays, activities: rollup.activities, places: rollup.topPlaces(),
+                streaks: rollup.streaks, currentYear: current, thisYear: curve,
                 lastYear: all.cumulative(year: current - 1),
                 previousMeters: all.total(year: current - 1, untilDayOfYear: curve.last?.dayOfYear ?? 365),
                 warmest: warmest, coldest: coldest)
         }
     }
 
-    nonisolated struct Prepared: Sendable {
-        let builder: Builder
-        let preview: StatsModel
-        let year: Int?
-        let interval: DateInterval?
+    /// A single relationship scan produces all year filters. Only small rollups
+    /// and chart arrays are cached, never SwiftData models or point buffers.
+    private nonisolated struct Dataset: Sendable {
+        var overall = Builder()
+        var perYear: [Int: Builder] = [:]
+        let calendar = Calendar.current
+        mutating func addRaw(_ day: Day) {
+            overall.addRaw(day)
+            perYear[calendar.component(.year, from: day.date), default: Builder()].addRaw(day)
+        }
+        mutating func add(_ records: [Day]) {
+            guard !records.isEmpty else { return }
+            let day = CheckedDay(records)
+            overall.add(day)
+            perYear[calendar.component(.year, from: day.date), default: Builder()].add(day)
+        }
+        func snapshot(year: Int?, detailsReady: Bool) -> StatsModel {
+            let selected = year.map { perYear[$0] ?? Builder() } ?? overall
+            return selected.finish(year: year, all: overall.rollup, years: perYear.keys.sorted(by: >), detailsReady: detailsReady)
+        }
+        func snapshots(detailsReady: Bool) -> [Int: StatsModel] {
+            var result = [0: snapshot(year: nil, detailsReady: detailsReady)]
+            for year in perYear.keys { result[year] = snapshot(year: year, detailsReady: detailsReady) }
+            return result
+        }
     }
 
     @concurrent
-    static func prepare(container: ModelContainer, year: Int?, interval: DateInterval? = nil) async throws -> Prepared {
+    static func prepareDashboard(container: ModelContainer) async throws -> [Int: StatsModel] {
         let signposter = OSSignposter(subsystem: "de.roeber.LH2GPX", category: "Statistics")
         let measurement = signposter.beginInterval("Prepare")
         defer { signposter.endInterval("Prepare", measurement) }
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        var descriptor = FetchDescriptor<Day>(sortBy: [SortDescriptor(\Day.date, order: .reverse)])
+        descriptor.propertiesToFetch = [\Day.date, \Day.distanceMeters]
+        var dataset = Dataset()
+        try context.enumerate(descriptor, batchSize: 64) { day in
+            try Task.checkCancellation()
+            dataset.addRaw(day)
+        }
+        try Task.checkCancellation()
+        return dataset.snapshots(detailsReady: false)
+    }
+
+    @concurrent
+    private static func scan(container: ModelContainer, interval: DateInterval?) async throws -> Dataset {
+        let signposter = OSSignposter(subsystem: "de.roeber.LH2GPX", category: "Statistics")
+        let measurement = signposter.beginInterval("Complete")
+        defer { signposter.endInterval("Complete", measurement) }
         try Task.checkCancellation()
         let context = ModelContext(container)
         context.autosaveEnabled = false
@@ -173,56 +222,38 @@ nonisolated struct StatsModel: Sendable {
             let start = interval.start, end = interval.end
             descriptor.predicate = #Predicate { $0.date >= start && $0.date < end }
         }
-        var builder = Builder()
-        try context.enumerate(descriptor, batchSize: 64) { day in
-            try Task.checkCancellation()
-            builder.addBase(day, year: year)
-        }
-        try Task.checkCancellation()
-        return Prepared(builder: builder, preview: builder.finish(year: year, detailsReady: false),
-                        year: year, interval: interval)
-    }
-
-    @concurrent
-    static func complete(container: ModelContainer, prepared: Prepared) async throws -> StatsModel {
-        let signposter = OSSignposter(subsystem: "de.roeber.LH2GPX", category: "Statistics")
-        let measurement = signposter.beginInterval("Complete")
-        defer { signposter.endInterval("Complete", measurement) }
-        try Task.checkCancellation()
-        let context = ModelContext(container)
-        context.autosaveEnabled = false
-        var descriptor = FetchDescriptor<Day>(sortBy: [SortDescriptor(\Day.date, order: .reverse)])
-        if let interval = prepared.interval {
-            let start = interval.start, end = interval.end
-            descriptor.predicate = #Predicate { $0.date >= start && $0.date < end }
-        }
         descriptor.relationshipKeyPathsForPrefetching = [\Day.tracks, \Day.visits]
-        // Recompute checked aggregates consistently across the complete requested
-        // history, including both years of the year comparison. No store writes.
-        var builder = Builder()
-        builder.rawTotalMeters = prepared.preview.totalMeters
+        var dataset = Dataset()
         var pending: [Day] = []
         var date: Date?
+        let calendar = Calendar.current
         try context.enumerate(descriptor, batchSize: 64) { day in
             try Task.checkCancellation()
-            let key = Calendar.current.startOfDay(for: day.date)
+            let key = calendar.startOfDay(for: day.date)
             if date != key {
-                builder.addCheckedDay(pending, year: prepared.year)
+                dataset.add(pending)
                 pending.removeAll(keepingCapacity: true)
                 date = key
             }
             pending.append(day)
         }
         try Task.checkCancellation()
-        builder.addCheckedDay(pending, year: prepared.year)
-        return builder.finish(year: prepared.year, detailsReady: true)
+        dataset.add(pending)
+        return dataset
+    }
+
+    @concurrent
+    static func completeDashboard(container: ModelContainer) async throws -> [Int: StatsModel] {
+        let dataset = try await scan(container: container, interval: nil)
+        return dataset.snapshots(detailsReady: true)
     }
 
     @concurrent
     static func load(container: ModelContainer, year: Int?, interval: DateInterval? = nil) async throws -> StatsModel {
-        let prepared = try await prepare(container: container, year: year, interval: interval)
-        return try await complete(container: container, prepared: prepared)
+        let dataset = try await scan(container: container, interval: interval)
+        return dataset.snapshot(year: year, detailsReady: true)
     }
+
 }
 
 /// Keep the distance-only path independent of SwiftData relationship faults.

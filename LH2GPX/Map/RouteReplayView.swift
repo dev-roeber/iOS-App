@@ -7,7 +7,11 @@ import SwiftUI
 struct RouteReplayList: View {
     let tracks: [Track]
     private var candidates: [Track] {
-        tracks.filter { !$0.isGoogleActivity && (2...50_000).contains($0.pointCount) }
+        tracks.filter { track in
+            guard !track.isGoogleActivity, (2...50_000).contains(track.pointCount),
+                  let start = track.startDate, let end = track.endDate else { return false }
+            return end > start
+        }
             .sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
     }
     var body: some View {
@@ -15,6 +19,13 @@ struct RouteReplayList: View {
             if candidates.isEmpty {
                 ContentUnavailableView("Keine abspielbaren GPS-Wege", systemImage: "location.slash", description: Text("Benötigt einen aufgezeichneten Verlauf mit mindestens zwei Zeitpunkten."))
                     .listRowBackground(Color.clear)
+            }
+            if !candidates.isEmpty {
+                Section {
+                    Text("GPS-Verläufe mit eigenen Zeitstempeln. Die gespeicherte Länge kann von der Tagessumme und der abspielbaren Strecke abweichen.")
+                        .font(.caption).foregroundStyle(Theme.ink2)
+                        .listRowBackground(Theme.background)
+                }
             }
             ForEach(candidates) { track in
                 NavigationLink {

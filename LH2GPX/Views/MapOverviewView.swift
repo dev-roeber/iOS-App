@@ -171,6 +171,7 @@ struct MapOverviewView: View {
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(MapChrome.ink(colorScheme))
+                        Text("Gespeicherte Tagessummen").font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))
                     }
                     .frame(maxWidth:220,alignment:.leading)
                     .padding(12)

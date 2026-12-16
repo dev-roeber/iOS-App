@@ -44,6 +44,9 @@ enum ReviewService {
                : "The daily average was \(average) across \(stats.dayCount) recorded days.",
             (de ? "Orteinträge · " : "Place entries · ") + String(stats.visitCount)
         ]
+        if stats.excludedTracks > 0 || stats.duplicateTracks > 0 || stats.unverifiedTracks > 0 || stats.unresolvedDays > 0 {
+            facts.append(de ? "Plausibilitätsprüfung: Extremwerte und identische Mehrfachwege ausgeschlossen; fehlende Dauer bleibt ungeprüft." : "Plausibility check: extreme values and identical duplicate tracks excluded; missing duration remains unverified.")
+        }
         if let best = stats.longestDay {
             let when = best.date.formatted(date: .abbreviated, time: .omitted)
             facts.append((de ? "Längste Tagesstrecke · " : "Longest daily distance · ") + when + " · " + Formatting.distance(best.distanceMeters))
