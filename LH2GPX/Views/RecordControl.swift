@@ -13,9 +13,12 @@ struct RecordControl: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            if recorder.recoveryPending && !recorder.isRecording {
+            if recorder.isFinalizing {
+                MotionLoadingLabel(title:"Aufnahme wird gespeichert …")
+                    .padding(8).mapChrome(in:.capsule)
+            } else if recorder.recoveryPending && !recorder.isRecording {
                 Menu {
-                    Button("Entwurf wiederherstellen") { recorder.recoverDraft(in: context) }
+                    Button("Entwurf wiederherstellen") { Task { await recorder.recoverDraft(in:context) } }
                     Button("Entwurf verwerfen", role: .destructive) { confirmDiscard = true }
                 } label: { Label("Aufnahme-Entwurf", systemImage: "exclamationmark.triangle").padding(8).mapChrome(in: .capsule) }
             }
@@ -91,7 +94,7 @@ struct RecordControl: View {
                     .mapChrome(in:.circle)
             }
             .buttonStyle(MotionPressStyle())
-            .disabled((ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning) && !recorder.isRecording)
+            .disabled(recorder.isFinalizing || (ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning) && !recorder.isRecording)
             .accessibilityLabel(recorder.isRecording ? Text("Aufnahme beenden") : Text("Aufnahme starten"))
             .motionFeedback(.start, trigger: recorder.isRecording, enabled: motion.haptics) { _, new in new }
             .motionFeedback(.stop, trigger: recorder.isRecording, enabled: motion.haptics) { _, new in !new }
@@ -101,7 +104,7 @@ struct RecordControl: View {
         }
         .confirmationDialog("Aufnahme beenden?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Beenden und speichern") {
-                _ = recorder.stop(in: context)
+                Task { _ = await recorder.stop(in:context) }
             }
             Button("Weiter aufnehmen", role: .cancel) {}
         }

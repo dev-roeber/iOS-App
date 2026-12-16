@@ -53,6 +53,7 @@ public enum RecordingJournal {
         var c = FileManager.default.fileExists(atPath:cursorURL(folder).path)
             ? try cursor(folder) : Cursor(version:1,start:start,blocks:0,points:0,waypoints:0)
         guard c.start == start, c.points <= points.count, c.waypoints <= waypoints.count else { throw CocoaError(.fileWriteUnknown) }
+        if !FileManager.default.fileExists(atPath:cursorURL(folder).path) { try write(c,cursorURL(folder)) }
         // The recorder's point/waypoint arrays are append-only for this session.
         while c.points < points.count || c.waypoints < waypoints.count {
             guard c.blocks < maxBlocks else { throw CocoaError(.fileWriteOutOfSpace) }
@@ -63,7 +64,6 @@ public enum RecordingJournal {
             c.blocks += 1; c.points = p; c.waypoints = w
             try write(c,cursorURL(folder))
         }
-        if !FileManager.default.fileExists(atPath:cursorURL(folder).path) { try write(c,cursorURL(folder)) }
     }
     public static func load(folder: URL) throws -> Snapshot {
         let c = try cursor(folder)
@@ -74,6 +74,8 @@ public enum RecordingJournal {
             let b = try read(Block.self,blockURL(folder,index),limit:32_768)
             let p = try PointCodec.decode(b.points), w = try PointCodec.decode(b.waypoints)
             guard p.count <= blockSize, w.count <= blockSize,
+                  b.points.count == 5 + p.count * 32,b.waypoints.count == 5 + w.count * 32,
+                  (p+w).allSatisfy({ $0.isValid && ($0.timestamp?.timeIntervalSinceReferenceDate.isFinite ?? true) }),
                   !p.isEmpty || !w.isEmpty, points.count+p.count <= c.points,
                   waypoints.count+w.count <= c.waypoints else { throw CocoaError(.fileReadCorruptFile) }
             points += p; waypoints += w

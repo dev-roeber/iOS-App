@@ -10,7 +10,7 @@ struct MotionBenchmarkView: View {
 
     private var blocked: Bool {
         ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning ||
-        LocationRecorder.shared.isRecording || scenePhase != .active ||
+        LocationRecorder.shared.isRecording || LocationRecorder.shared.isFinalizing || scenePhase != .active ||
         ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
     }
 

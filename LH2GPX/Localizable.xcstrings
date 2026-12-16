@@ -5540,6 +5540,16 @@
           }
         }
       }
+    },
+    "Aufnahme wird gespeichert …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving recording …"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

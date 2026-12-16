@@ -115,7 +115,7 @@ final class DataResetCoordinator {
 
     func start(container:ModelContainer) {
         guard !busy,!ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,
-              !LocationRecorder.shared.isRecording else { return }
+              !LocationRecorder.shared.isRecording,!LocationRecorder.shared.isFinalizing else { return }
         busy = true; report = nil
         if !AppSettings.uiTestMode { UserDefaults.standard.set(true,forKey:"dataReset.pending") }
         AppNavigation.shared.showAssistant = false

@@ -35,7 +35,8 @@ nonisolated struct StopRecordingIntent: AppIntent {
             return .result(dialog: "Es läuft keine Aufnahme.")
         }
         let distance = Formatting.distance(recorder.distanceMeters)
-        if try !recorder.stop(in: DataStore.require().mainContext) {
+        let success = await recorder.stop(in:try DataStore.require().mainContext)
+        if !success {
             return .result(dialog: "Aufnahme nicht bestätigt. Prüfe den Entwurf in der App.")
         }
         return .result(dialog: "Aufnahme gespeichert: \(distance).")

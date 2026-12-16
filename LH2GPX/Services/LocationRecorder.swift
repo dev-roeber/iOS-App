@@ -12,6 +12,7 @@ final class LocationRecorder {
     static let shared = LocationRecorder()
 
     private(set) var isRecording = false
+    private(set) var isFinalizing = false
     private(set) var recoveryPending = false
     private(set) var points: [TrackPoint] = []
     private(set) var distanceMeters: Double = 0
@@ -49,7 +50,7 @@ final class LocationRecorder {
     @ObservationIgnored private var minSpacing: Double = 5
 
     func start() {
-        guard !isRecording else { return }
+        guard !isRecording,!isFinalizing else { return }
         guard !Self.hasDraft, !recoveryPending else {
             message = String(localized: "Bitte zuerst die unterbrochene Aufnahme wiederherstellen.")
             return
@@ -124,8 +125,10 @@ final class LocationRecorder {
 
     /// Beendet die Aufnahme. Erfolg erst nach bestätigtem Save und Entwurf-Löschung.
     @discardableResult
-    func stop(in context: ModelContext) -> Bool {
-        guard isRecording else { return false }
+    func stop(in context: ModelContext) async -> Bool {
+        guard isRecording,!isFinalizing else { return false }
+        isFinalizing = true
+        defer { isFinalizing = false }
         isRecording = false
         generation = UUID()
         updatesTask?.cancel()
@@ -140,10 +143,10 @@ final class LocationRecorder {
             message = String(localized: "Keine GPS-Punkte aufgenommen.")
             return false
         }
-        let track: Track?
+        let trackID: PersistentIdentifier?
         do {
             try persistDraft()
-            track = try Self.save(points: points, start: startDate ?? .now, name: nil, waypoints: waypoints, in: context)
+            trackID = try await Self.save(points:points,start:startDate ?? .now,name:nil,waypoints:waypoints,container:context.container)
             try Self.clearDraft()
             recoveryPending = false
         } catch {
@@ -161,15 +164,13 @@ final class LocationRecorder {
         pauseStart = nil
         pausedSeconds = 0
         message = String(localized: "Aufnahme gespeichert.")
-        if let track {
-            // Ortsbasierten Titel ermitteln, danach Spotlight aktualisieren.
-            Task {
+        Task {
+            if let trackID, !DataResetCoordinator.shared.busy,
+               let track = try? context.fetch(FetchDescriptor<Track>(predicate:#Predicate { $0.persistentModelID == trackID })).first {
                 await TitleService.titleIfNeeded(track)
                 if let day = track.day { await TitleService.titleIfNeeded(day) }
-                await SpotlightService.reindexRecent()
             }
-        } else {
-            Task { await SpotlightService.reindexRecent() }
+            await SpotlightService.reindexRecent()
         }
         return true
     }
@@ -256,19 +257,19 @@ final class LocationRecorder {
 
     // MARK: Zwischenspeicher
 
-    private static let draftStartKey = "recordingDraftStart"
+    private nonisolated static let draftStartKey = "recordingDraftStart"
 
-    private static var draftURL: URL {
+    private nonisolated static var draftURL: URL {
         URL.applicationSupportDirectory.appending(path: "recording-draft.bin")
     }
 
-    private struct Draft: Codable {
+    private nonisolated struct Draft: Codable {
         let start: Date
         let points: Data
         let waypoints: Data
     }
-    private static var envelopeURL: URL { draftURL.deletingLastPathComponent().appending(path: "recording-draft-v2.json") }
-    private static var journalURL: URL { URL.applicationSupportDirectory.appending(path:"recording-journal-v3",directoryHint:.isDirectory) }
+    private nonisolated static var envelopeURL: URL { draftURL.deletingLastPathComponent().appending(path: "recording-draft-v2.json") }
+    private nonisolated static var journalURL: URL { URL.applicationSupportDirectory.appending(path:"recording-journal-v3",directoryHint:.isDirectory) }
     static var hasDraft: Bool {
         FileManager.default.fileExists(atPath: journalURL.path) || FileManager.default.fileExists(atPath: envelopeURL.path) || FileManager.default.fileExists(atPath: draftURL.path)
     }
@@ -293,30 +294,35 @@ final class LocationRecorder {
         }
         UserDefaults.standard.removeObject(forKey: draftStartKey)
     }
-    func recoverDraft(in context: ModelContext) {
-        guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy, !isRecording else { return }
+    @concurrent
+    private static func loadDraft() async throws -> (Date,[TrackPoint],[TrackPoint]) {
+        if FileManager.default.fileExists(atPath:journalURL.path) {
+            let snapshot = try RecordingJournal.load(folder:journalURL)
+            return (snapshot.start,snapshot.points,snapshot.waypoints)
+        }
+        if FileManager.default.fileExists(atPath:envelopeURL.path) {
+            let draft = try JSONDecoder().decode(Draft.self,from:Data(contentsOf:envelopeURL))
+            return (draft.start,try PointCodec.decode(draft.points),try PointCodec.decode(draft.waypoints))
+        }
+        let points = try PointCodec.decode(Data(contentsOf:draftURL))
+        return (UserDefaults.standard.object(forKey:draftStartKey) as? Date ?? points.first?.timestamp ?? .now,points,[])
+    }
+
+    func recoverDraft(in context: ModelContext) async {
+        guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy,!isRecording,!isFinalizing else { return }
         guard Self.hasDraft || recoveryPending else { return }
+        isFinalizing = true; recoveryPending = true
+        defer { isFinalizing = false }
         do {
-            if recoveryPending, !self.points.isEmpty || !self.waypoints.isEmpty { try persistDraft() }
-            let start:Date
-            let points:[TrackPoint], waypoints:[TrackPoint]
-            if FileManager.default.fileExists(atPath: Self.journalURL.path) {
-                let snapshot = try RecordingJournal.load(folder:Self.journalURL)
-                start = snapshot.start; points = snapshot.points; waypoints = snapshot.waypoints
-            } else if FileManager.default.fileExists(atPath: Self.envelopeURL.path) {
-                let draft = try JSONDecoder().decode(Draft.self,from:Data(contentsOf:Self.envelopeURL))
-                start = draft.start; points = try PointCodec.decode(draft.points); waypoints = try PointCodec.decode(draft.waypoints)
-            } else {
-                points = try PointCodec.decode(Data(contentsOf:Self.draftURL))
-                start = UserDefaults.standard.object(forKey:Self.draftStartKey) as? Date ?? points.first?.timestamp ?? .now
-                waypoints = []
-            }
+            if !self.points.isEmpty || !self.waypoints.isEmpty { try persistDraft() }
+            let (start,points,waypoints) = try await Self.loadDraft()
+            try Task.checkCancellation()
             guard !points.isEmpty || !waypoints.isEmpty else {
                 try Self.clearDraft(); recoveryPending = false
                 message = String(localized: "Keine GPS-Punkte aufgenommen.")
                 return
             }
-            _ = try Self.save(points: points, start: start, name: String(localized: "Wiederhergestellte Aufnahme"), waypoints: waypoints, in: context)
+            _ = try await Self.save(points:points,start:start,name:String(localized:"Wiederhergestellte Aufnahme"),waypoints:waypoints,container:context.container)
             try Self.clearDraft()
             recoveryPending = false; self.points = []; self.waypoints = []
             distanceMeters = 0; startDate = nil
@@ -328,21 +334,22 @@ final class LocationRecorder {
         }
     }
     func deleteDraftForDataReset() throws {
-        guard !isRecording else { throw CocoaError(.fileWriteUnknown) }
+        guard !isRecording,!isFinalizing else { throw CocoaError(.fileWriteUnknown) }
         try Self.clearDraft()
         recoveryPending = false; points = []; waypoints = []; startDate = nil; distanceMeters = 0
     }
 
     func discardDraft() {
-        guard !isRecording else { return }
+        guard !isRecording,!isFinalizing else { return }
         do { try Self.clearDraft(); recoveryPending = false; points = []; waypoints = []; startDate = nil; distanceMeters = 0 }
         catch { message = String(localized: "Entwurf konnte nicht gelöscht werden.") }
     }
 
-    private static func save(points: [TrackPoint], start: Date, name: String?, waypoints: [TrackPoint], in context: ModelContext) throws -> Track? {
+    @concurrent
+    private static func save(points:[TrackPoint],start:Date,name:String?,waypoints:[TrackPoint],container:ModelContainer) async throws -> PersistentIdentifier? {
         guard !points.isEmpty || !waypoints.isEmpty,
               waypoints.allSatisfy(\.isValid) else { throw CocoaError(.fileWriteUnknown) }
-        let context = ModelContext(context.container)
+        let context = ModelContext(container)
         context.autosaveEnabled = false
         let calendar = Calendar.current
         var days: [Date:Day] = [:]
@@ -360,6 +367,7 @@ final class LocationRecorder {
         var firstTrack: Track?
         do {
             for segment in segments {
+                try Task.checkCancellation()
                 let target = try day(for:segment.day)
                 let payload = PointCodec.encode(segment.points)
                 if let existing = target.tracks?.first(where:{ $0.source == .recording && $0.pointData == payload }) {
@@ -373,6 +381,7 @@ final class LocationRecorder {
                 if firstTrack == nil { firstTrack = track }
             }
             for (index,waypoint) in waypoints.enumerated() {
+                try Task.checkCancellation()
                 let target = try day(for:waypoint.timestamp ?? start)
                 if (target.visits ?? []).contains(where:{
                     $0.placeID == Visit.waypointMarker && $0.latitude == waypoint.latitude &&
@@ -385,8 +394,9 @@ final class LocationRecorder {
                 context.insert(visit); visit.day = target
             }
             for day in days.values { day.recalculateDistance(); day.aiSummary = nil }
+            try Task.checkCancellation()
             try context.save()
-            return firstTrack
+            return firstTrack?.persistentModelID
         } catch { context.rollback(); throw error }
 
     }

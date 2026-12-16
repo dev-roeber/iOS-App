@@ -94,7 +94,7 @@ final class ImportCoordinator {
     private func launch(urls:[URL],google:Bool,replace:Bool,container:ModelContainer,resume:Bool) {
         guard !DataResetCoordinator.shared.busy,!busy,!benchmarkRunning else { return }
         loadHistory()
-        guard !LocationRecorder.shared.isRecording, !LocationRecorder.shared.recoveryPending, !LocationRecorder.hasDraft else {
+        guard !LocationRecorder.shared.isRecording,!LocationRecorder.shared.isFinalizing, !LocationRecorder.shared.recoveryPending, !LocationRecorder.hasDraft else {
             message = de ? "Bitte beende die Aufnahme oder kläre den Aufnahme-Entwurf. Der Import wurde nicht gestartet." : "Finish recording or resolve the recording draft first. The import did not start."
             return
         }
@@ -174,7 +174,7 @@ final class ImportCoordinator {
     }
 
     func runBenchmark(points:Int) {
-        guard !DataResetCoordinator.shared.busy,!busy,!benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
+        guard !DataResetCoordinator.shared.busy,!busy,!benchmarkRunning,!LocationRecorder.shared.isRecording,!LocationRecorder.shared.isFinalizing else { return }
         benchmarkRunning = true; benchmarkResult = nil; benchmarkSample = nil; benchmarkMessage = nil
         let (stream,continuation) = AsyncStream<ImportBenchmark.Sample>.makeStream(bufferingPolicy:.bufferingNewest(1))
         let worker = Task.detached(priority:.utility) {

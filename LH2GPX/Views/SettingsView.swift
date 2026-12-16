@@ -218,7 +218,7 @@ struct SettingsView: View {
                 Section {
                     Button("Alle Daten löschen", role: .destructive) { confirmDeleteAll = true }
                         .accessibilityIdentifier("settings.reset")
-                        .disabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning || LocationRecorder.shared.isRecording)
+                        .disabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning || LocationRecorder.shared.isRecording || LocationRecorder.shared.isFinalizing)
                 } footer: {
                     Text("Einzelne Tage löschst du in „Tage“ durch Wischen nach links.")
                 }
@@ -228,7 +228,7 @@ struct SettingsView: View {
                     titleVisibility: .visible
                 ) {
                     Button("Alles löschen", role: .destructive) {
-                        guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
+                        guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,!LocationRecorder.shared.isRecording,!LocationRecorder.shared.isFinalizing else { return }
                         titleTask?.cancel()
                         reset.start(container:context.container)
                     }.accessibilityIdentifier("settings.reset.confirm")
