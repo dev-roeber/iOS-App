@@ -10,6 +10,7 @@ nonisolated struct ExportPolicy: Codable, Equatable, Sendable {
     private static var file: URL { URL.applicationSupportDirectory.appending(path: "ExportPrivacy.json") }
 
     static func load() throws -> Self {
+        if AppSettings.uiTestMode { return Self() }
         if !UserDefaults.standard.bool(forKey: key), !FileManager.default.fileExists(atPath: file.path) {
             return Self()
         }
@@ -59,6 +60,7 @@ struct PrivacySettings: View {
             }.font(.subheadline)
             Section {
                 Toggle("App-Sperre", isOn: Binding(get: { lock }, set: changeLock))
+                    .accessibilityIdentifier("privacy.lock")
                     .disabled(authenticating)
                 Button("Jetzt ausblenden") {
                     NotificationCenter.default.post(name: Notification.Name("LH2GPX.hideNow"), object: nil)

@@ -14,6 +14,7 @@ struct DayProfileCard: View {
         let points: Int
         let start: Date?
         let end: Date?
+        let retry: Int
     }
 
     enum Kind: String, CaseIterable, Identifiable {

@@ -5280,6 +5280,266 @@
           }
         }
       }
+    },
+    "Geprüfte Strecke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked distance"
+          }
+        }
+      }
+    },
+    "Strecke wird geprüft": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking distance"
+          }
+        }
+      }
+    },
+    "Geprüfte Streckensumme": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked distance total"
+          }
+        }
+      }
+    },
+    "Strecke nicht verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance unavailable"
+          }
+        }
+      }
+    },
+    "%@: %lld Tage mit Daten, geprüfte Strecke: %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %lld days with data, checked distance: %@."
+          }
+        }
+      }
+    },
+    "%@: %lld Tage · geprüfte Strecke %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %lld days · checked distance %@."
+          }
+        }
+      }
+    },
+    "Einige Kacheldateien konnten nicht gelöscht werden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some tile files could not be deleted."
+          }
+        }
+      }
+    },
+    "Sync beim aktuellen App-Start": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync configured at current launch"
+          }
+        }
+      }
+    },
+    "Neustart erforderlich, um die Einstellung anzuwenden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart the app to apply this setting."
+          }
+        }
+      }
+    },
+    "Der aktuelle Container verwendet iCloud. Löschungen können auf synchronisierte Geräte übertragen werden. Lokale Gesprächskopien, Entwürfe und temporäre Dateien werden ebenfalls gelöscht.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current store uses iCloud. Deletions may propagate to synced devices. Local chat copies, drafts and temporary files are also removed."
+          }
+        }
+      }
+    },
+    "Der aktuelle Container ist lokal. Lokale Gesprächskopien, Entwürfe und temporäre Dateien werden ebenfalls gelöscht.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current store is local. Local chat copies, drafts and temporary files are also removed."
+          }
+        }
+      }
+    },
+    "Offline-Höhendaten und Privatzonen verwaltest du separat. Bei Fehlern kann eine Teillöschung verbleiben.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage offline elevation data and privacy zones separately. A failure may leave a partial deletion."
+          }
+        }
+      }
+    },
+    "Ergebnis der Datenlöschung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data deletion result"
+          }
+        }
+      }
+    },
+    "Daten werden gelöscht …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting data …"
+          }
+        }
+      }
+    },
+    "Bitte die App geöffnet lassen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep the app open."
+          }
+        }
+      }
+    },
+    "Datenbank · %lld Tage gelöscht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Database · %lld days deleted"
+          }
+        }
+      }
+    },
+    "Import-Zwischenablage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import staging"
+          }
+        }
+      }
+    },
+    "Gesprächsarchiv": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat archive"
+          }
+        }
+      }
+    },
+    "Statistik-Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Statistics cache"
+          }
+        }
+      }
+    },
+    "Wetter-Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather cache"
+          }
+        }
+      }
+    },
+    "Temporäre GPX-Dateien": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary GPX files"
+          }
+        }
+      }
+    },
+    "KI-Anbieterdaten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI provider data"
+          }
+        }
+      }
+    },
+    "Die vorherige Datenlöschung wurde unterbrochen. Prüfe den Bestand, bevor du erneut löschst.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous data deletion was interrupted. Check your data before deleting again."
+          }
+        }
+      }
+    },
+    "Profil konnte nicht gelesen werden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile could not be read"
+          }
+        }
+      }
+    },
+    "%lld beschädigte Wege wurden ausgelassen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld damaged tracks were omitted."
+          }
+        }
+      }
+    },
+    "Unvollständigen Export ausdrücklich bestätigen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm partial export explicitly"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

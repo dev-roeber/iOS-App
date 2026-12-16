@@ -37,6 +37,7 @@ struct GPXExportButton: View {
             if preparing { MotionLoadingLabel(title:"GPX wird erstellt …") }
             else { Label("GPX-Datei erstellen", systemImage: "square.and.arrow.up") }
         }
+        .accessibilityIdentifier("gpx.prepare")
         .disabled(days.isEmpty || preparing || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
         .onDisappear { worker?.cancel() }
         .onChange(of:DataResetCoordinator.shared.busy) { _, busy in if busy { worker?.cancel(); reviewing = false } }
@@ -49,8 +50,10 @@ struct GPXExportButton: View {
                         Section {
                             if masked {
                                 Text("Schutz aktiv. Die übrigen Koordinaten bleiben sichtbar.")
+                                    .accessibilityIdentifier("gpx.review")
                             } else {
                                 Text("Ohne Schutz. Die Datei kann genaue Orte, Namen und Zeiten enthalten.")
+                                    .accessibilityIdentifier("gpx.review")
                             }
                         }
                         if prepared.skippedTracks > 0 {
@@ -75,7 +78,7 @@ struct GPXExportButton: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Abbrechen") { reviewing = false }
+                            Button("Abbrechen") { reviewing = false }.accessibilityIdentifier("gpx.cancel")
                         }
                     }
                     .fileExporter(isPresented: $saving, item: prepared, contentTypes: [.gpx],

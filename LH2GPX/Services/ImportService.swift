@@ -332,8 +332,18 @@ nonisolated enum ImportService {
         return try ImportCheckpoint.load(from:folder)
     }
     static func discardRecovery() throws {
-        if let folder = try pendingFolder() { try FileManager.default.removeItem(at:folder) }
-        ImportStaging.removeAbandoned(base:try recoveryBase())
+        let base = try recoveryBase()
+        // Explicit discard can resolve multiple/corrupt manifests. Only our
+        // UUID-named staging directories inside the dedicated base are touched.
+        let children = try FileManager.default.contentsOfDirectory(at:base,includingPropertiesForKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+        for url in children {
+            let prefix = "LH2GPX-Import-"
+            let name = url.lastPathComponent
+            guard name.hasPrefix(prefix),UUID(uuidString:String(name.dropFirst(prefix.count))) != nil else { continue }
+            let info = try url.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+            guard info.isDirectory == true,info.isSymbolicLink != true else { throw ImportStaging.Failure.corrupt }
+            try FileManager.default.removeItem(at:url)
+        }
     }
     static func memoryHeadroom() -> UInt64? {
         #if targetEnvironment(simulator)

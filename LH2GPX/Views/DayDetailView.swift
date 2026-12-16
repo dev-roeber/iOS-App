@@ -43,6 +43,7 @@ struct DayDetailView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent)
+                    .accessibilityIdentifier("day.replay")
                     .disabled(ImportCoordinator.shared.busy)
                 }
                 titleRow

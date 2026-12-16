@@ -59,4 +59,31 @@ final class ReleaseSmokeTests: XCTestCase {
         for _ in 0..<4 { if page.exists { break }; app.swipeUp() }
         require(page, in: app)
     }
+
+    @MainActor func testDayDetailAndExportPreview() {
+        let app = launch(seed:true)
+        let days = tab("Tage",english:"Days",app:app)
+        require(days,in:app); days.tap()
+        let row = app.descendants(matching:.any)["history.day"].firstMatch
+        require(row,in:app); row.tap()
+        let export = app.descendants(matching:.any)["gpx.prepare"].firstMatch
+        require(export,in:app); export.tap()
+        let review = app.descendants(matching:.any)["gpx.review"].firstMatch
+        require(review,in:app,timeout:40)
+        let cancel = app.buttons["gpx.cancel"]
+        require(cancel,in:app); cancel.tap()
+        require(export,in:app)
+    }
+
+    @MainActor func testPrivacySettingsNavigation() {
+        let app = launch(seed:false)
+        let more = tab("Mehr",english:"More",app:app)
+        require(more,in:app); more.tap()
+        let privacy = app.descendants(matching:.any)["settings.privacy"].firstMatch
+        for _ in 0..<4 { if privacy.isHittable { break }; app.swipeUp() }
+        require(privacy,in:app); privacy.tap()
+        let lock = app.descendants(matching:.any)["privacy.lock"].firstMatch
+        for _ in 0..<5 { if lock.isHittable { break }; app.swipeUp() }
+        require(lock,in:app)
+    }
 }

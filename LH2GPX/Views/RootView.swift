@@ -31,7 +31,8 @@ struct RootView: View {
                     ProgressView()
                     Text("Daten werden gelöscht …").font(.headline)
                     Text("Bitte die App geöffnet lassen.").font(.caption)
-                }.padding(24).background(.regularMaterial,in:.rect(cornerRadius:20))
+                }.padding(24).frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .background(Theme.background.ignoresSafeArea())
                     .accessibilityElement(children:.combine)
             }
         }

@@ -68,22 +68,23 @@ struct MapOverviewView: View {
         let actual = range ?? recent.last.flatMap { first in
             Calendar.current.date(byAdding: .day, value: 1, to: recent.first?.date ?? first.date).map { first.date..<$0 }
         }
-        let selection = SelectionKey(ids:recent.map(\.persistentModelID),revision:dataRevision,busy:ImportCoordinator.shared.busy)
+        let resetting = DataResetCoordinator.shared.busy
+        let selection = SelectionKey(ids:recent.map(\.persistentModelID),revision:dataRevision,busy:ImportCoordinator.shared.busy || resetting)
         let label = actual.map { HistoryFilter(interval: $0).caption } ?? (de ? "Keine Daten" : "No data")
         let heatDays = heatEnabled ? recent.map(\.persistentModelID) : nil
-        let heatKey = heatEnabled && !ImportCoordinator.shared.busy ? recent.flatMap { day in
+        let heatKey = heatEnabled && !selection.busy ? recent.flatMap { day in
             (day.tracks ?? []).filter { !$0.isGoogleActivity }.map {
                 HeatSourceKey(id:$0.persistentModelID,count:$0.pointCount,start:$0.startDate,end:$0.endDate,
                               meters:$0.distanceMeters.isFinite ? $0.distanceMeters : 0)
             }
         } : nil
-        let layer = heatEnabled ? heat : nil
+        let layer = heatEnabled && !resetting ? heat : nil
         let importing = ImportCoordinator.shared.busy
         // Only the map extends under the tab bar. Controls keep the safe layout.
         GeometryReader { _ in
             TerrainMapView(
-                tracks: showTracks && !importing ? recent.flatMap(\.displayTracks).filter { showEstimated || !$0.isGoogleActivity } : [],
-                visits: showVisits && !importing ? recent.flatMap { $0.visits ?? [] } : [],
+                tracks: showTracks && !importing && !resetting ? recent.flatMap(\.displayTracks).filter { showEstimated || !$0.isGoogleActivity } : [],
+                visits: showVisits && !importing && !resetting ? recent.flatMap { $0.visits ?? [] } : [],
                 livePoints: recorder.points,
                 showsUserLocation: recorder.isRecording,
                 bottomPadding: controlsHeight + (recorder.isRecording ? 110 : 40),
@@ -99,7 +100,7 @@ struct MapOverviewView: View {
             .ignoresSafeArea(.container, edges: .vertical)
         }
         .onReceive(NotificationCenter.default.publisher(for:ModelContext.didSave).receive(on:RunLoop.main)) { _ in
-            if !ImportCoordinator.shared.busy { dataRevision = UUID() }
+            if !ImportCoordinator.shared.busy && !DataResetCoordinator.shared.busy { dataRevision = UUID() }
         }
         .onReceive(NotificationCenter.default.publisher(for:.NSPersistentStoreRemoteChange).receive(on:RunLoop.main)) { _ in dataRevision = UUID() }
         .task(id:selection) {
@@ -111,7 +112,9 @@ struct MapOverviewView: View {
                 totals = value
             } catch { if !Task.isCancelled { totalsFailed = true } }
         }
+        .onChange(of:resetting) { _, busy in if !busy { dataRevision = UUID() } }
         .task(id:heatKey.map { HeatRequest(keys:$0,revision:dataRevision) }) {
+            if resetting { heat = nil; heatMessage = nil; return }
             if ImportCoordinator.shared.busy && heatEnabled { return }
             heat = nil
             heatMessage = nil
@@ -197,7 +200,7 @@ struct MapOverviewView: View {
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(MapChrome.ink(colorScheme))
-                        Text(totalsFailed ? "Strecke nicht verfügbar" : (totals == nil ? "Strecke wird geprüft" : "Geprüfte Streckensumme")).font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))
+                        Text(totalsFailed ? LocalizedStringKey("Strecke nicht verfügbar") : (totals == nil ? LocalizedStringKey("Strecke wird geprüft") : LocalizedStringKey("Geprüfte Streckensumme"))).font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))
                         if unreadableGeometry > 0 {
                             Label(de ? "\(unreadableGeometry) Wege nicht lesbar" : "\(unreadableGeometry) unreadable tracks",systemImage:"exclamationmark.triangle")
                                 .font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))

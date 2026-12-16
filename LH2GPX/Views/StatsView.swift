@@ -142,7 +142,14 @@ struct StatsView: View {
             }
             .onChange(of: phase) { if phase == .active, lastCompleted.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true { invalidate() } }
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { notification in
-                if !ImportCoordinator.shared.busy { invalidate(updated: Self.updatedOnly(notification)) }
+                if !DataResetCoordinator.shared.busy && !ImportCoordinator.shared.busy { invalidate(updated: Self.updatedOnly(notification)) }
+            }
+            .onChange(of:DataResetCoordinator.shared.busy) { _, busy in
+                if busy {
+                    cacheValid = false; cache = [:]; previews = [:]; dayCache = nil
+                    dirtyIDs = nil; snapshot = nil; diskPreview = nil
+                    loadingRequest = nil; pendingRefresh = false; revision += 1
+                } else { invalidate() }
             }
             .onChange(of:ImportCoordinator.shared.busy) { _, busy in
                 if busy {
@@ -206,12 +213,12 @@ struct StatsView: View {
         refreshing = snapshot != nil
         refreshFailed = false
         if loadingRequest != nil { pendingRefresh = true; return }
-        guard !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
+        guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
         revision += 1
     }
 
     private func reload() async {
-        guard !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
+        guard !DataResetCoordinator.shared.busy,!ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
         let requested = revision
         let token = UUID()
         failed = false

@@ -7,13 +7,13 @@ import SwiftData
 extension Day {
     nonisolated static let titleSeparator: Character = "\u{1E}"
 
-    private var storedHeading: String? {
+    private nonisolated var storedHeading: String? {
         guard let raw = aiSummary, let index = raw.firstIndex(of: Self.titleSeparator) else { return nil }
         return String(raw[..<index])
     }
 
     /// Suppress unverified legacy titles in history, Spotlight and assistant facts.
-    var aiTitle: String? {
+    nonisolated var aiTitle: String? {
         get {
             guard let title = storedHeading, DayHeading.current(title) else { return nil }
             return title
@@ -22,7 +22,7 @@ extension Day {
     }
 
     /// Rückblick ohne Titel.
-    var summaryText: String? {
+    nonisolated var summaryText: String? {
         get {
             guard let raw = aiSummary else { return nil }
             let text: Substring = raw.firstIndex(of: Self.titleSeparator).map { raw[raw.index(after: $0)...] } ?? raw[...]

@@ -35,7 +35,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 ImportSection()
-                NavigationLink("Privatsphäre") { PrivacySettings() }
+                NavigationLink("Privatsphäre") { PrivacySettings() }.accessibilityIdentifier("settings.privacy")
 
                 Section {
                     Toggle("iCloud-Sync", isOn: $iCloudSyncEnabled)
@@ -217,6 +217,7 @@ struct SettingsView: View {
 
                 Section {
                     Button("Alle Daten löschen", role: .destructive) { confirmDeleteAll = true }
+                        .accessibilityIdentifier("settings.reset")
                         .disabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning || LocationRecorder.shared.isRecording)
                 } footer: {
                     Text("Einzelne Tage löschst du in „Tage“ durch Wischen nach links.")
@@ -230,7 +231,7 @@ struct SettingsView: View {
                         guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
                         titleTask?.cancel()
                         reset.start(container:context.container)
-                    }
+                    }.accessibilityIdentifier("settings.reset.confirm")
                 } message: {
                     Text(DataStore.activeSyncEnabled
                         ? "Der aktuelle Container verwendet iCloud. Löschungen können auf synchronisierte Geräte übertragen werden. Lokale Gesprächskopien, Entwürfe und temporäre Dateien werden ebenfalls gelöscht."

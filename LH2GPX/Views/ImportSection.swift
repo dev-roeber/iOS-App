@@ -390,6 +390,7 @@ struct ImportDashboard: View {
                         Text(historyCaption(entry))
                             .font(.caption)
                         if entry.resumed { Text(de ? "Fortgesetzt" : "Resumed").font(.caption2) }
+                        if entry.countsMayDiffer == true { Text(de ? "Neu-/Duplikatzählung nach Wiederaufnahme nicht exakt." : "New/duplicate counts after recovery are approximate.").font(.caption2).foregroundStyle(.secondary) }
                     }
                     Divider()
                 }

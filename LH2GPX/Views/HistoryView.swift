@@ -55,7 +55,7 @@ struct HistoryView: View {
                                 ForEach(month.days) { day in
                                     NavigationLink(value: day) {
                                         DayRow(day: day)
-                                    }
+                                    }.accessibilityIdentifier("history.day")
                                     .deleteDisabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.recoveryAvailable || ImportCoordinator.shared.recoveryError)
                                 }
                                 .onDelete { offsets in
@@ -213,6 +213,7 @@ private struct MonthGroup: Identifiable {
 
 private struct DayRow: View {
     let day: Day
+    @AppStorage(AppSettings.weatherEnabledKey) private var weatherEnabled = true
 
     var body: some View {
         HStack {
