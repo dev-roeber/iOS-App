@@ -292,36 +292,58 @@ final class LocationRecorder {
         guard points.count >= 2 else { throw CocoaError(.fileWriteUnknown) }
         let context = ModelContext(context.container)
         context.autosaveEnabled = false
-        let dayStart = Calendar.current.startOfDay(for: start)
-        let descriptor = FetchDescriptor<Day>(predicate: #Predicate { $0.date == dayStart })
-        let matches = try context.fetch(descriptor)
-        guard matches.count <= 1 else { throw CocoaError(.fileWriteUnknown) }
+        let calendar = Calendar.current
+        let dayStart = calendar.startOfDay(for:start)
+        let descriptor = FetchDescriptor<Day>(predicate:#Predicate { $0.date == dayStart })
+        let first = try context.fetch(descriptor)
+        guard first.count <= 1 else { throw CocoaError(.fileWriteUnknown) }
         let blob = PointCodec.encode(points)
-        if let existing = matches.first?.tracks?.first(where: { $0.source == .recording && $0.pointData == blob }) { return existing }
-        let day = matches.first ?? {
-            let day = Day(date: dayStart)
-            context.insert(day)
-            return day
-        }()
-        let time = start.formatted(date: .omitted, time: .shortened)
-        let title = name ?? String(localized: "Aufnahme \(time)")
-        let track = Track(name: title, source: .recording, points: points)
-        context.insert(track)
-        track.day = day
-        for (index, waypoint) in waypoints.enumerated() {
-            let time = (waypoint.timestamp ?? .now).formatted(date: .omitted, time: .shortened)
-            let visit = Visit(
-                name: String(localized: "Wegpunkt \(index + 1) · \(time)"),
-                latitude: waypoint.latitude,
-                longitude: waypoint.longitude,
-                startDate: waypoint.timestamp,
-                endDate: waypoint.timestamp,
-                placeID: Visit.waypointMarker
-            )
-            context.insert(visit)
-            visit.day = day
+        if let existing = first.first?.tracks?.first(where:{ $0.source == .recording && $0.pointData == blob }) { return existing }
+
+        var days: [Date:Day] = [:]
+        func day(for date:Date) throws -> Day {
+            let key = calendar.startOfDay(for:date)
+            if let cached = days[key] { return cached }
+            let matches = try context.fetch(FetchDescriptor<Day>(predicate:#Predicate { $0.date == key }))
+            guard matches.count <= 1 else { throw CocoaError(.fileWriteUnknown) }
+            let result = matches.first ?? Day(date:key)
+            if matches.isEmpty { context.insert(result) }
+            days[key] = result
+            return result
         }
-        day.recalculateDistance()
-        do { try context.save(); return track } catch { context.rollback(); throw error }
+        let segments = try RecordingSegments.split(points, fallback:start, calendar:calendar)
+        var firstTrack: Track?
+        do {
+            for segment in segments {
+                let target = try day(for:segment.day)
+                let payload = PointCodec.encode(segment.points)
+                if let existing = target.tracks?.first(where:{ $0.source == .recording && $0.pointData == payload }) {
+                    if firstTrack == nil { firstTrack = existing }
+                    continue
+                }
+                let time = (segment.points.first?.timestamp ?? start).formatted(date:.omitted,time:.shortened)
+                let title = name ?? String(localized:"Aufnahme \(time)")
+                let track = Track(name:title,source:.recording,points:segment.points)
+                context.insert(track); track.day = target
+                if firstTrack == nil { firstTrack = track }
+            }
+            for (index,waypoint) in waypoints.enumerated() {
+                let target = try day(for:waypoint.timestamp ?? start)
+                if (target.visits ?? []).contains(where:{
+                    $0.placeID == Visit.waypointMarker && $0.latitude == waypoint.latitude &&
+                    $0.longitude == waypoint.longitude && $0.startDate == waypoint.timestamp
+                }) { continue }
+                let time = (waypoint.timestamp ?? start).formatted(date:.omitted,time:.shortened)
+                let visit = Visit(name:String(localized:"Wegpunkt \(index + 1) · \(time)"),
+                    latitude:waypoint.latitude,longitude:waypoint.longitude,startDate:waypoint.timestamp,
+                    endDate:waypoint.timestamp,placeID:Visit.waypointMarker)
+                context.insert(visit); visit.day = target
+            }
+            for day in days.values { day.recalculateDistance(); day.aiSummary = nil }
+            guard let firstTrack else { throw CocoaError(.fileWriteUnknown) }
+            try context.save()
+            return firstTrack
+        } catch { context.rollback(); throw error }
+
     }
 }

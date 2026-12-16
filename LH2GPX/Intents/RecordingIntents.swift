@@ -17,6 +17,7 @@ nonisolated struct StartRecordingIntent: AppIntent {
         guard !ImportCoordinator.shared.busy else {
             return .result(dialog:"Während des Imports kann keine neue Aufnahme gestartet werden.")
         }
+        _ = try DataStore.require()
         recorder.start()
         guard recorder.isRecording else { return .result(dialog: "Aufnahme konnte nicht gestartet werden.") }
         return .result(dialog: "Aufnahme gestartet.")
@@ -84,8 +85,6 @@ struct DistanceIntent: AppIntent {
         guard let interval = period.interval else {
             return .result(value: 0, dialog: "Keine Daten.")
         }
-        let start = interval.start, end = interval.end
-        let descriptor = FetchDescriptor<Day>(predicate: #Predicate { $0.date >= start && $0.date < end })
         let stats = try await StatsModel.load(container: DataStore.require(), year: nil, interval: interval)
         let recording = LocationRecorder.shared.isRecording ? LocationRecorder.shared.distanceMeters : 0
         let total = stats.totalMeters + recording

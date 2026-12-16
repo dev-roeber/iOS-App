@@ -59,6 +59,7 @@ public enum GPXWriter {
     public struct Stream {
         private let handle: FileHandle
         private var closed = false
+        private var buffer = Data()
         public init(handle: FileHandle) throws {
             self.handle = handle
             let header = GPXWriter.write([])
@@ -71,11 +72,17 @@ public enum GPXWriter {
             guard let start = xml.range(of: "<gpx "), let end = xml.range(of: ">\n", range: start.upperBound..<xml.endIndex) else {
                 throw CocoaError(.fileWriteUnknown)
             }
-            try handle.write(contentsOf: Data(xml[end.upperBound..<xml.index(xml.endIndex, offsetBy: -7)].utf8))
+            let fragment = Data(xml[end.upperBound..<xml.index(xml.endIndex, offsetBy:-7)].utf8)
+            buffer.append(fragment)
+            if buffer.count >= 65536 { try flush() }
+        }
+        private mutating func flush() throws {
+            if !buffer.isEmpty { try handle.write(contentsOf:buffer); buffer.removeAll(keepingCapacity:true) }
         }
         public mutating func finish() throws {
             try Task.checkCancellation()
             guard !closed else { return }
+            try flush()
             try handle.write(contentsOf: Data("</gpx>\n".utf8))
             try handle.synchronize()
             closed = true

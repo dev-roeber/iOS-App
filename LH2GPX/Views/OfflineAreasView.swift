@@ -58,9 +58,8 @@ struct OfflineAreasView: View {
                         Text("\(area.tileCount) Kacheln · \(ByteCountFormatter.string(fromByteCount: area.bytes, countStyle: .file)) · \(area.savedAt.formatted(date: .abbreviated, time: .omitted))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                    }
+                    }.deleteDisabled(store.isDownloading)
                 }
-                .deleteDisabled(store.isDownloading)
                 .onDelete { offsets in
                     let selected = offsets.map { store.areas[$0] }
                     for area in selected { store.delete(area) }

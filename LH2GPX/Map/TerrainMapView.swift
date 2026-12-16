@@ -234,11 +234,12 @@ struct TerrainMapView: UIViewRepresentable {
             }
         }
 
-        private var photoCount = -1
+        private var photoKey: [String]?
 
         func updatePhotos(on map: MKMapView, locations: [CLLocationCoordinate2D]) {
-            guard locations.count != photoCount else { return }
-            photoCount = locations.count
+            let key = locations.map { "\($0.latitude)|\($0.longitude)" }
+            guard key != photoKey else { return }
+            photoKey = key
             map.removeAnnotations(map.annotations.filter { $0 is PhotoAnnotation })
             for location in locations {
                 let annotation = PhotoAnnotation()

@@ -1,4 +1,5 @@
 import Photos
+import LH2GPXCore
 import SwiftUI
 
 /// Fotos des Tages aus der Mediathek, als Streifen mit Vollbild-Ansicht.

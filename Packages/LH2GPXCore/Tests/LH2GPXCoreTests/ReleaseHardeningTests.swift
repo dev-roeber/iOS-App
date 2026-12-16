@@ -1,0 +1,35 @@
+import Foundation
+import Testing
+@testable import LH2GPXCore
+
+@Test func recordingSegmentsPreserveEveryStepAcrossMidnightAndChunkLimits() throws {
+    var cal = Calendar(identifier:.gregorian)
+    cal.timeZone = try #require(TimeZone(identifier:"UTC"))
+    let start = Date(timeIntervalSince1970:86340)
+    let points = (0..<5).map { TrackPoint(latitude:53,longitude:8+Double($0)*0.001,timestamp:start.addingTimeInterval(Double($0)*60)) }
+    let parts = try RecordingSegments.split(points,fallback:start,calendar:cal,limit:3)
+    #expect(parts.count == 3)
+    #expect(parts.allSatisfy { $0.points.count <= 3 })
+    #expect(parts[0].day != parts[1].day)
+    #expect(parts[0].points.last == parts[1].points.first)
+    #expect(abs(parts.reduce(0){ $0+TrackStats.totalDistance($1.points) }-TrackStats.totalDistance(points)) < 0.001)
+}
+
+@Test func streamedGPXMatchesInMemoryWriterAndSanitizesMetadata() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:url) }
+    try Data().write(to:url)
+    let handle = try FileHandle(forWritingTo:url)
+    let point = TrackPoint(latitude:53,longitude:8,elevation:.infinity)
+    let tracks = [GPXTrack(name:"A&<B",points:[point])]
+    let waypoints = [GPXWaypoint(name:"Place",point:point)]
+    var stream = try GPXWriter.Stream(handle:handle)
+    try stream.append(waypoints:waypoints)
+    try stream.append(tracks:tracks)
+    try stream.finish()
+    try handle.close()
+    let text = try String(contentsOf:url,encoding:.utf8)
+    #expect(text == GPXWriter.write(tracks,waypoints:waypoints))
+    #expect(!text.contains("inf"))
+    #expect(text.contains("A&amp;&lt;B"))
+}

@@ -25,7 +25,7 @@ struct GPXExportButton: View {
                     defer { preparing = false; worker = nil }
                     do {
                         let file = try await GPXExport.file(container:context.container,ids:ids,range:start...end,policy:policy,name:name)
-                        guard !Task.isCancelled, try ExportPolicy.load() == policy else {
+                        guard !Task.isCancelled, (try? ExportPolicy.load()) == policy else {
                             try? FileManager.default.removeItem(at:file.url); return
                         }
                         prepared = file; masked = policy.active; reviewing = true
@@ -40,7 +40,7 @@ struct GPXExportButton: View {
         .onDisappear { worker?.cancel() }
         .onChange(of:ImportCoordinator.shared.busy) { _, busy in if busy { worker?.cancel() } }
         .onChange(of:ImportCoordinator.shared.benchmarkRunning) { _, busy in if busy { worker?.cancel() } }
-        .sheet(isPresented: $reviewing, onDismiss: { prepared = nil }) {
+        .sheet(isPresented: $reviewing, onDismiss: { if let prepared { try? FileManager.default.removeItem(at:prepared.url) }; prepared = nil }) {
             if let prepared {
                 NavigationStack {
                     Form {
