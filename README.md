@@ -2,11 +2,11 @@
 
 ## Neustart · 16.12.2026
 
-Entwicklungsstand der neu ausgerichteten iOS-App: **0 % (Planungsstand, noch keine Implementierung)**.
+Entwicklungsstand der neu ausgerichteten iOS-App: **0.1.0 – erster Quellcode-Prototyp (Abnahme offen)**.
 
 Bestätigtes Produktziel: Die iOS-App soll künftig als GPS-Tracker dienen, GPS-Daten erfassen und übermitteln. Weitere Funktionen sind möglich, aber noch nicht festgelegt.
 
-### Vorgeschlagene erste Ausbaustufe (noch nicht umgesetzt)
+### Ursprünglich vorgeschlagene erste Ausbaustufe (siehe Ist-Stand unten)
 
 - Explizites Starten und Stoppen der Standortaufzeichnung mit sichtbarem Status.
 - iOS Core Location, bedarfsgerechte Berechtigungen und Hintergrundaufzeichnung im Rahmen der iOS-Systemgrenzen.
@@ -22,3 +22,21 @@ Zielserver, API-Vertrag, App-Name, Bundle-ID, iOS-Mindestversion, Datenmodell un
 Die bisherige LH2GPX-iOS-App wird nicht als Implementierungsgrundlage übernommen. Der bisherige Hauptbranch ist vollständig im Branch `archive/lh2gpx-main-2026-12-16` gesichert; der zuletzt verifizierte LH2GPX-2.0-Entwicklungsstand im Branch `archive/lh2gpx-v2-2026-12-16`. Bestehende Git-Historie und Entwicklungsbranches bleiben erhalten. Alte Anleitungen, App-Code und CI-Konfigurationen gelten nicht für den Neustart.
 
 Die eigenständige [LH2GPX-Webanwendung](https://github.com/dev-roeber/LH2GPX_Webseite), ihr Deployment und bisherige Apple-Builds sind nicht Gegenstand dieses Neustarts.
+
+
+## Version 0.1.0 – erster nativer Tracker
+
+- SwiftUI, Core Location, iOS 17+, manuell gestartete sichtbare GPS-Aufzeichnung. Hintergrundmodus konfiguriert; reale Ausführungsdauer bestimmt iOS. Nach Prozessneustart bleibt Tracking aus.
+- Standardfilter: mindestens 10 s zwischen akzeptierten Messungen; Core Location Distanzfilter 10 m, gewünschte Genauigkeit 10 m. Keine Garantie fester Intervalle. Akzeptiert gültige Messungen von höchstens 60 s Alter und bis 100 m horizontaler Unsicherheit.
+- Geschützte lokale, atomare Punktdateien bis 10.000 Einträge, vom Backup ausgeschlossen. Bei voller Warteschlange Stopp statt Überschreiben. Keine Übernahme oder Löschung alter LH2GPX-Daten.
+- Explizite manuelle Übertragung von bis zu 100 Punkten je POST an selbst eingetragene HTTPS-Adresse mit Bearer-Token. Keine automatische Übertragung, keine Weiterleitungen, kein vorkonfiguriertes Ziel; URL und Token werden nicht persistent gespeichert. Keine Hintergrund-Uploads, keine chronologisch garantierte Reihenfolge. Lokal nur ausdrücklich bestätigte IDs entfernen. Fehler können erneute Übermittlung erfordern; Server muss idempotent sein.
+- UI mit Start/Stopp, letzter Messung, Genauigkeit, Höhe, Geschwindigkeit, Punktzahlen, Sende- und GPS-Status, bestätigter lokaler Löschung. Keine Kartenansicht, kein Auto-Start, keine bestätigte Gerätefunktion.
+- Vorschlag API-Vertrag: JSON POST mit schemaVersion=1 und points mit id (UUID), recordedAt (ISO-8601), latitude, longitude, horizontalAccuracy, optional altitude und speed. Geschwindigkeit m/s, Genauigkeit/Höhe in m. HTTP 2xx plus JSON {"acceptedIDs":["UUID", ...]}; unbekannte oder doppelte IDs ungültig. Server muss IDs idempotent verarbeiten. Keine bestätigte Kompatibilität mit bestehenden Receivern.
+- Vorläufiger Name GPS Tracker. App-interne Entwicklungsstufe 0.1.0, Apple-Marketingversion 2.0 aus dem bisherigen Projekt zur Erhaltung des Release-Trains; keine öffentliche Versionsfreigabe. App-ID bleibt de.roeber.LH2GPXWrapper, Team sowie Projekt/Target/Schemes bleiben kompatibel benannt. Keine alten CloudKit-Entitlements oder alten App-Funktionen. Vor Update auf Altinstallationen Daten-/Upgrade- und Datenschutzprüfung.
+- GitHub → Xcode Cloud bleibt der vorgesehene Build-/TestFlight-Weg. Bestehende Apple-Workflow-Konfiguration nicht geändert; Branch-Trigger müssen vor einem neuen TestFlight-Auftrag geprüft werden. Keine automatische Store-Freigabe. Siehe docs/XCODE-CLOUD.md.
+
+### Prüfung
+
+- LH2GPX.xcodeproj öffnen, Scheme LH2GPX oder LH2GPXWrapper wählen.
+- `swift test` für Core-Validierung; `xcodebuild -project LH2GPX.xcodeproj -scheme LH2GPXWrapper -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build` für Simulator.
+- GitHub CI konfiguriert; Ergebnisse der konkreten Runs separat prüfen. Keine physische Geräte-, Energie-, Sperrbildschirm-, Langzeit- oder Produktions-API-Abnahme allein durch CI.
