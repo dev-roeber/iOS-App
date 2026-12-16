@@ -69,10 +69,11 @@ nonisolated struct StatsModel: Sendable {
 
     static func checkedDistance(for day: Day) -> Double { CheckedDay([day]).meters }
 
-    private nonisolated struct CheckedDay: Sendable {
+    fileprivate nonisolated struct CheckedDay: Sendable {
         let date: Date
         let id: PersistentIdentifier?
         let rawMeters: Double
+        var identifiers = Set<PersistentIdentifier>()
         var meters = 0.0
         var excluded = 0, unverified = 0, duplicates = 0, duplicateDays = 0, unresolved = 0
         var tracks = 0, points = 0
@@ -106,10 +107,15 @@ nonisolated struct StatsModel: Sendable {
             var unique: [Track] = []
             var byKey: [TrackKey: [Track]] = [:]
             for record in records {
+                identifiers.insert(record.persistentModelID)
                 if let t = record.temperatureMax, t.isFinite { warmest = max(warmest ?? t, t) }
                 if let t = record.temperatureMin, t.isFinite { coldest = min(coldest ?? t, t) }
-                for visit in record.visits ?? [] where !visit.isWaypoint { visits.append(visit.name) }
+                for visit in record.visits ?? [] {
+                    identifiers.insert(visit.persistentModelID)
+                    if !visit.isWaypoint { visits.append(visit.name) }
+                }
                 for track in record.tracks ?? [] {
+                    identifiers.insert(track.persistentModelID)
                     let key = TrackKey(track)
                     if let matches = byKey[key], let blob = track.pointData,
                        matches.contains(where: { $0.pointData == blob }) {
@@ -201,6 +207,7 @@ nonisolated struct StatsModel: Sendable {
     private nonisolated struct Dataset: Sendable {
         var overall = Builder()
         var perYear: [Int: Builder] = [:]
+        var checkedDays: [Date:CheckedDay] = [:]
         let calendar = Calendar.current
         mutating func addRaw(_ day: Day) {
             overall.addRaw(day)
@@ -208,7 +215,10 @@ nonisolated struct StatsModel: Sendable {
         }
         mutating func add(_ records: [Day]) {
             guard !records.isEmpty else { return }
-            let day = CheckedDay(records)
+            add(CheckedDay(records))
+        }
+        mutating func add(_ day: CheckedDay) {
+            checkedDays[calendar.startOfDay(for:day.date)] = day
             overall.add(day)
             perYear[calendar.component(.year, from: day.date), default: Builder()].add(day)
         }
@@ -274,10 +284,66 @@ nonisolated struct StatsModel: Sendable {
         return dataset
     }
 
+    struct DashboardCache: Sendable {
+        fileprivate let days: [Date:CheckedDay]
+        fileprivate let zone: String
+    }
+    struct DashboardResult: Sendable {
+        let snapshots: [Int:StatsModel]
+        let cache: DashboardCache
+        let incremental: Bool
+    }
+
     @concurrent
-    static func completeDashboard(container: ModelContainer) async throws -> [Int: StatsModel] {
-        let dataset = try await scan(container: container, interval: nil)
-        return dataset.snapshots(detailsReady: true)
+    static func completeDashboard(container: ModelContainer, previous: DashboardCache? = nil,
+                                  updated: Set<PersistentIdentifier>? = nil) async throws -> DashboardResult {
+        var dataset: Dataset?
+        if let previous, let updated, !updated.isEmpty, previous.zone == TimeZone.current.identifier {
+            dataset = try incremental(container:container,previous:previous,updated:updated)
+        }
+        let incremental = dataset != nil
+        let final: Dataset
+        if let dataset { final = dataset } else { final = try await scan(container:container,interval:nil) }
+        return DashboardResult(snapshots:final.snapshots(detailsReady:true),
+            cache:DashboardCache(days:final.checkedDays,zone:TimeZone.current.identifier),incremental:incremental)
+    }
+
+    /// Only known local updates qualify. An absent identifier, changed
+    /// membership, or remote change triggers the full validated scan.
+    private static func incremental(container:ModelContainer,previous:DashboardCache,
+                                    updated:Set<PersistentIdentifier>) throws -> Dataset? {
+        var remaining = updated
+        var dirty: [Date:CheckedDay] = [:]
+        for (date,day) in previous.days {
+            try Task.checkCancellation()
+            if !day.identifiers.isDisjoint(with:remaining) {
+                dirty[date] = day
+                remaining.subtract(day.identifiers)
+            }
+        }
+        guard remaining.isEmpty, dirty.count <= 64 else { return nil }
+        var days = previous.days
+        let calendar = Calendar.current
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        for (date,old) in dirty {
+            try Task.checkCancellation()
+            guard let end = calendar.date(byAdding:.day,value:1,to:date) else { return nil }
+            let start = date
+            var descriptor = FetchDescriptor<Day>(predicate:#Predicate { $0.date >= start && $0.date < end },sortBy:[SortDescriptor(\Day.date,order:.reverse)])
+            descriptor.relationshipKeyPathsForPrefetching = [\Day.tracks,\Day.visits]
+            let records = try context.fetch(descriptor)
+            guard !records.isEmpty else { return nil }
+            let current = CheckedDay(records)
+            guard current.identifiers == old.identifiers else { return nil }
+            days[date] = current
+        }
+        var result = Dataset()
+        for key in days.keys.sorted(by:>) {
+            try Task.checkCancellation()
+            if let day = days[key] { result.add(day) }
+        }
+        return result
     }
 
     @concurrent

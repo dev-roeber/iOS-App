@@ -13,6 +13,8 @@ struct StatsView: View {
     @State private var refreshFailed = false
     @State private var loadingRequest: UUID?
     @State private var diskPreview: StatsModel.CachedTotals?
+    @State private var dayCache: StatsModel.DashboardCache?
+    @State private var dirtyIDs: Set<PersistentIdentifier>?
     @State private var pendingRefresh = false
     @State private var lastCompleted: Date?
     @State private var selectedActivity: String?
@@ -122,6 +124,7 @@ struct StatsView: View {
                 }
             }
             .navigationTitle("Statistik")
+            .refreshable { invalidate() }
             .task(id: revision) { await reload() }
             .onChange(of: year) {
                 snapshot = cache[year ?? 0] ?? previews[year ?? 0]
@@ -132,12 +135,12 @@ struct StatsView: View {
                 failed = false
             }
             .onChange(of: phase) { if phase == .active, lastCompleted.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true { invalidate() } }
-            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in
-                if !ImportCoordinator.shared.busy { invalidate() }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { notification in
+                if !ImportCoordinator.shared.busy { invalidate(updated: Self.updatedOnly(notification)) }
             }
             .onChange(of:ImportCoordinator.shared.busy) { _, busy in
                 if busy {
-                    cacheValid = false
+                    cacheValid = false; dayCache = nil; dirtyIDs = nil
                     pendingRefresh = false; loadingRequest = nil; revision += 1
                 } else { invalidate() }
             }
@@ -173,14 +176,28 @@ struct StatsView: View {
         }
     }
 
-    private func invalidate() {
+    private static func updatedOnly(_ notification: Notification) -> Set<PersistentIdentifier>? {
+        func ids(_ key:ModelContext.NotificationKey) -> Set<PersistentIdentifier>? {
+            if let value = notification.userInfo?[key.rawValue] as? Set<PersistentIdentifier> { return value }
+            if let value = notification.userInfo?[key.rawValue] as? [PersistentIdentifier] { return Set(value) }
+            return nil
+        }
+        // Missing metadata is never interpreted as an empty change set.
+        guard let inserted = ids(.insertedIdentifiers), inserted.isEmpty,
+              let deleted = ids(.deletedIdentifiers), deleted.isEmpty,
+              let updated = ids(.updatedIdentifiers), !updated.isEmpty else { return nil }
+        return updated
+    }
+
+    private func invalidate(updated: Set<PersistentIdentifier>? = nil) {
+        if cacheValid { dirtyIDs = updated }
+        else if let old = dirtyIDs, let updated { dirtyIDs = old.union(updated) }
+        else { dirtyIDs = nil }
         cacheValid = false
         diskPreview = nil
         try? StatsModel.CachedTotals.clear()
         refreshing = snapshot != nil
         refreshFailed = false
-        // Finish a running scan before processing save/CloudKit bursts. Repeated
-        // notifications request at most one follow-up rather than canceling it.
         if loadingRequest != nil { pendingRefresh = true; return }
         guard !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
         revision += 1
@@ -198,6 +215,8 @@ struct StatsView: View {
         refreshing = snapshot != nil
         loadingRequest = token
         pendingRefresh = false
+        let updated = dirtyIDs
+        dirtyIDs = []
         defer {
             if loadingRequest == token {
                 loadingRequest = nil; refreshing = false
@@ -221,9 +240,11 @@ struct StatsView: View {
                 snapshot = raw[year ?? 0] ?? raw[0]
                 diskPreview = nil
             }
-            let result = try await StatsModel.completeDashboard(container: context.container)
+            let dashboard = try await StatsModel.completeDashboard(container:context.container,previous:dayCache,updated:updated)
+            let result = dashboard.snapshots
             try Task.checkCancellation()
             guard requested == revision else { return }
+            dayCache = dashboard.cache
             cache = result; previews.removeAll()
             years = result[0]?.years ?? []
             if let year, !years.contains(year) { self.year = nil }
