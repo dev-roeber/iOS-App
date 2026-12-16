@@ -12,6 +12,7 @@ struct GPXExportButton: View {
     @State private var saving = false
     @State private var failed = false
     @State private var reviewing = false
+    @State private var acceptPartial = false
 
     var body: some View {
         Button {
@@ -28,7 +29,7 @@ struct GPXExportButton: View {
                         guard !Task.isCancelled, (try? ExportPolicy.load()) == policy else {
                             try? FileManager.default.removeItem(at:file.url); return
                         }
-                        prepared = file; masked = policy.active; reviewing = true
+                        prepared = file; masked = policy.active; acceptPartial = false; reviewing = true
                     } catch { if !Task.isCancelled { failed = true } }
                 }
             } catch { failed = true }
@@ -52,6 +53,12 @@ struct GPXExportButton: View {
                                 Text("Ohne Schutz. Die Datei kann genaue Orte, Namen und Zeiten enthalten.")
                             }
                         }
+                        if prepared.skippedTracks > 0 {
+                            Section {
+                                Label("\(prepared.skippedTracks) beschädigte Wege wurden ausgelassen.",systemImage:"exclamationmark.triangle")
+                                Toggle("Unvollständigen Export ausdrücklich bestätigen",isOn:$acceptPartial)
+                            }
+                        }
                         Section {
                             Button("Datei sichern") {
                                 guard (try? ExportPolicy.load()) == prepared.policy else {
@@ -62,7 +69,7 @@ struct GPXExportButton: View {
                             ShareLink(item: prepared, preview: SharePreview(prepared.fileName)) {
                                 Label("Als GPX teilen", systemImage: "square.and.arrow.up")
                             }
-                        }
+                        }.disabled(prepared.skippedTracks > 0 && !acceptPartial)
                     }
                     .navigationTitle("GPX prüfen")
                     .navigationBarTitleDisplayMode(.inline)

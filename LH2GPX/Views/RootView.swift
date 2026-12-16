@@ -32,7 +32,7 @@ struct RootView: View {
                     Text("Daten werden gelöscht …").font(.headline)
                     Text("Bitte die App geöffnet lassen.").font(.caption)
                 }.padding(24).background(.regularMaterial,in:.rect(cornerRadius:20))
-                    .accessibilityAddTraits(.isModal)
+                    .accessibilityElement(children:.combine)
             }
         }
         .tint(Theme.accent)

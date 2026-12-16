@@ -6,6 +6,8 @@ import SwiftUI
 struct DayProfileCard: View {
     let tracks: [Track]
     @State private var profile: Profile?
+    @State private var failed = false
+    @State private var retry = 0
     @State private var selection: Kind = .elevation
     private struct ProfileKey: Equatable {
         let id: String
@@ -30,7 +32,12 @@ struct DayProfileCard: View {
 
     var body: some View {
         Group {
-            if let profile, !(profile.elevation.isEmpty && profile.speed.isEmpty) {
+            if failed {
+                VStack(alignment:.leading,spacing:8) {
+                    Label("Profil konnte nicht gelesen werden",systemImage:"exclamationmark.triangle")
+                    Button("Erneut versuchen") { retry += 1 }.buttonStyle(.glass)
+                }.frame(maxWidth:.infinity,alignment:.leading).cardStyle()
+            } else if let profile, !(profile.elevation.isEmpty && profile.speed.isEmpty) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     HStack(spacing: Theme.Spacing.xl) {
                         if !profile.elevation.isEmpty {
@@ -60,15 +67,15 @@ struct DayProfileCard: View {
                 .cardStyle()
             }
         }
-        .task(id: tracks.map { ProfileKey(id: String(describing: $0.persistentModelID), points: $0.pointCount, start: $0.startDate, end: $0.endDate) }) {
-            profile = nil
+        .task(id: tracks.map { ProfileKey(id: String(describing: $0.persistentModelID), points: $0.pointCount, start: $0.startDate, end: $0.endDate,retry:retry) }) {
+            profile = nil; failed = false
             let blobs = tracks.sorted { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }.compactMap(\.pointData)
             let worker = Task.detached(priority: .utility) { try Self.compute(blobs) }
             do {
                 let result = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
                 try Task.checkCancellation()
                 profile = result
-            } catch { /* canceled or unreadable profile: original data remains */ }
+            } catch { if !Task.isCancelled { failed = true } }
         }
     }
 
@@ -124,7 +131,8 @@ struct DayProfileCard: View {
         var ascent = 0.0, descent = 0.0, offset = 0.0
         for blob in blobs {
             try Task.checkCancellation()
-            guard let points = try? PointCodec.decode(blob), points.count > 1 else { continue }
+            let points = try PointCodec.decode(blob)
+            guard points.count > 1 else { continue }
             let samples = TrackProfile.elevation(points, maxSamples: 200)
             elevation += samples.map { .init(distance: $0.distance + offset, elevation: $0.elevation) }
             let distance = TrackStats.totalDistance(points)

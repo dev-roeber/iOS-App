@@ -109,13 +109,15 @@ enum DataStore {
 final class DataResetCoordinator {
     static let shared = DataResetCoordinator()
     private(set) var busy = false
-    var report: String?
+    var report: String? = !AppSettings.uiTestMode && UserDefaults.standard.bool(forKey:"dataReset.pending")
+        ? String(localized:"Die vorherige Datenlöschung wurde unterbrochen. Prüfe den Bestand, bevor du erneut löschst.") : nil
     @ObservationIgnored private var worker: Task<Void,Never>?
 
     func start(container:ModelContainer) {
         guard !busy,!ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,
               !LocationRecorder.shared.isRecording else { return }
         busy = true; report = nil
+        if !AppSettings.uiTestMode { UserDefaults.standard.set(true,forKey:"dataReset.pending") }
         AppNavigation.shared.showAssistant = false
         if !AppSettings.uiTestMode { ProviderAccess.revoke() }
         worker = Task {
@@ -142,6 +144,7 @@ final class DataResetCoordinator {
                 catch { results.append("✗ Spotlight (IO-" + String((error as NSError).code) + ")") }
             }
             report = results.joined(separator:"\n")
+            if !AppSettings.uiTestMode { UserDefaults.standard.removeObject(forKey:"dataReset.pending") }
             busy = false; worker = nil
         }
     }

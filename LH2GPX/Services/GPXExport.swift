@@ -13,6 +13,7 @@ struct GPXFile: Transferable, Sendable {
     let fileName: String
     let url: URL
     let policy: ExportPolicy
+    let skippedTracks: Int
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .gpx) { file in
@@ -52,6 +53,7 @@ enum GPXExport {
             let start = range.lowerBound, end = range.upperBound
             let descriptor = FetchDescriptor<Day>(predicate:#Predicate { $0.date >= start && $0.date <= end },sortBy:[SortDescriptor(\Day.date)])
             var count = 0
+            var skippedTracks = 0
             if !policy.active {
                 try context.enumerate(descriptor,batchSize:32) { day in
                     try Task.checkCancellation()
@@ -69,8 +71,9 @@ enum GPXExport {
                 guard ids.contains(day.persistentModelID) else { return }
                 for track in day.displayTracks.sorted(by:{ ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }) {
                     try Task.checkCancellation()
-                    guard let blob = track.pointData else { throw CocoaError(.fileReadCorruptFile) }
-                    let points = try PointCodec.decode(blob)
+                    guard let blob = track.pointData,let points = try? PointCodec.decode(blob) else {
+                        skippedTracks += 1; continue
+                    }
                     let pieces = policy.active ? ExportMask.segments(points,zones:policy.zones,endpoints:policy.endpoints) : [GPXTrack(name:track.name,points:points)]
                     for piece in pieces where piece.points.contains(where: \.isValid) {
                         try stream.append(tracks:[piece]); count += 1
@@ -79,7 +82,7 @@ enum GPXExport {
             }
             guard count > 0 else { throw CocoaError(.fileWriteUnknown) }
             try stream.finish()
-            return GPXFile(fileName:policy.active ? "LH2GPX.gpx" : name,url:url,policy:policy)
+            return GPXFile(fileName:policy.active ? "LH2GPX.gpx" : name,url:url,policy:policy,skippedTracks:skippedTracks)
         } catch { try? FileManager.default.removeItem(at:url); throw error }
     }
 

@@ -16,6 +16,8 @@ final class AppNavigation {
     var dayToOpen: Date?
     /// Suchtext, der in „Tage“ gesetzt werden soll (z. B. ein Ort aus Spotlight).
     var searchToApply: String?
+    struct PlaceSelection: Equatable { let id:String; let name:String }
+    var placeToApply: PlaceSelection?
     var showAssistant = false
     /// Frage, mit der der Assistent startet.
     var assistantQuestion: String?
@@ -28,6 +30,12 @@ final class AppNavigation {
     func search(_ text: String) {
         tab = .days
         searchToApply = text
+    }
+
+    func searchPlace(id:String,name:String) {
+        tab = .days
+        searchToApply = nil
+        placeToApply = PlaceSelection(id:id,name:name)
     }
 
     func ask(_ question: String? = nil) {

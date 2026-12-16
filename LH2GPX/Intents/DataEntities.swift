@@ -1,5 +1,7 @@
 import AppIntents
 import CoreSpotlight
+import CryptoKit
+import LH2GPXCore
 import Foundation
 import SwiftData
 
@@ -45,15 +47,15 @@ nonisolated struct DayQuery: EntityStringQuery {
     // Existing Spotlight identifiers are UTC date strings, independent of chat time zones.
     static let identifierStyle = Date.ISO8601FormatStyle().year().month().day()
     func entities(for identifiers: [String]) async throws -> [DayEntity] {
-        await MainActor.run {
+        try await MainActor.run {
             let dates = Set(identifiers)
-            return DataEntities.fetchDays(limit: nil).filter { dates.contains($0.date.formatted(Self.identifierStyle)) }.map(DataEntities.entity(for:))
+            return try DataEntities.fetchDays(limit: nil).filter { dates.contains($0.date.formatted(Self.identifierStyle)) }.map(DataEntities.entity(for:))
         }
     }
 
     func entities(matching string: String) async throws -> [DayEntity] {
-        await MainActor.run {
-            DataEntities.fetchDays(limit: 1000)
+        try await MainActor.run {
+            try DataEntities.fetchDays(limit: 1000)
                 .filter { day in
                     day.mentions(string)
                         || (day.aiTitle?.localizedStandardContains(string) ?? false)
@@ -65,7 +67,7 @@ nonisolated struct DayQuery: EntityStringQuery {
     }
 
     func suggestedEntities() async throws -> [DayEntity] {
-        await MainActor.run { DataEntities.fetchDays(limit: 10).map(DataEntities.entity(for:)) }
+        try await MainActor.run { try DataEntities.fetchDays(limit:10).map(DataEntities.entity(for:)) }
     }
 }
 
@@ -91,8 +93,9 @@ nonisolated struct PlaceEntity: IndexedEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = TypeDisplayRepresentation(name: "Ort", numericFormat: "\(placeholder: .int) Orte")
     static let defaultQuery = PlaceQuery()
 
-    /// Der Ortsname.
+    /// Stable local identity; display name is not a unique identifier.
     let id: String
+    let name: String
     let visitCount: Int
     let lastVisit: Date?
     let latitude: Double
@@ -104,7 +107,7 @@ nonisolated struct PlaceEntity: IndexedEntity {
             subtitle += " · " + String(localized: "zuletzt \(lastVisit.formatted(date: .abbreviated, time: .omitted))")
         }
         return DisplayRepresentation(
-            title: "\(id)",
+            title: "\(name)",
             subtitle: "\(subtitle)",
             image: DisplayRepresentation.Image(systemName: "mappin.and.ellipse")
         )
@@ -112,7 +115,7 @@ nonisolated struct PlaceEntity: IndexedEntity {
 
     var attributeSet: CSSearchableItemAttributeSet {
         let set = defaultAttributeSet
-        set.namedLocation = id
+        set.namedLocation = name
         set.latitude = NSNumber(value: latitude)
         set.longitude = NSNumber(value: longitude)
         set.lastUsedDate = lastVisit
@@ -121,21 +124,22 @@ nonisolated struct PlaceEntity: IndexedEntity {
 }
 
 nonisolated struct PlaceQuery: EntityStringQuery {
+    private func snapshot() async throws -> [PlaceEntity] {
+        let container = try await MainActor.run { try DataStore.require() }
+        return try await DataEntities.placeSnapshot(container:container)
+    }
     func entities(for identifiers: [String]) async throws -> [PlaceEntity] {
-        await MainActor.run {
-            let wanted = Set(identifiers)
-            return DataEntities.places().filter { wanted.contains($0.id) }
-        }
+        let wanted = Set(identifiers)
+        // Old shortcuts stored a name. Resolve it only if unambiguous.
+        let places = try await snapshot()
+        let names = Dictionary(grouping:places,by: \.name)
+        return places.filter { wanted.contains($0.id) || (wanted.contains($0.name) && names[$0.name]?.count == 1) }
     }
-
     func entities(matching string: String) async throws -> [PlaceEntity] {
-        await MainActor.run {
-            Array(DataEntities.places().filter { $0.id.localizedStandardContains(string) }.prefix(30))
-        }
+        Array(try await snapshot().filter { $0.name.localizedStandardContains(string) }.prefix(30))
     }
-
     func suggestedEntities() async throws -> [PlaceEntity] {
-        await MainActor.run { Array(DataEntities.places().prefix(15)) }
+        Array(try await snapshot().prefix(15))
     }
 }
 
@@ -149,13 +153,14 @@ struct OpenPlaceIntent: OpenIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppNavigation.shared.search(target.id)
+        AppNavigation.shared.searchPlace(id:target.id,name:target.name)
         return .result()
     }
 }
 
 /// „Wann war ich zuletzt am Ammersee?“
 struct LastVisitIntent: AppIntent {
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
     static let title: LocalizedStringResource = "Letzter Besuch"
     static let description = IntentDescription("Sagt, wann du zuletzt an einem Ort warst.")
 
@@ -164,11 +169,12 @@ struct LastVisitIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let last = place.lastVisit else {
+        let current = try await PlaceQuery().entities(for:[place.id]).first
+        guard let current,let last = current.lastVisit else {
             return .result(dialog: "Ich habe keinen Besuch gefunden.")
         }
         let when = last.formatted(date: .complete, time: .omitted)
-        return .result(dialog: "Zuletzt am \(when). Insgesamt warst du \(place.visitCount)-mal dort.")
+        return .result(dialog: "Zuletzt am \(when). Insgesamt warst du \(current.visitCount)-mal dort.")
     }
 }
 
@@ -205,13 +211,13 @@ nonisolated struct OpenAssistantIntent: AppIntent {
 
 @MainActor
 enum DataEntities {
-    static func fetchDays(limit: Int?) -> [Day] {
+    static func fetchDays(limit: Int?) throws -> [Day] {
         var descriptor = FetchDescriptor<Day>(sortBy: [SortDescriptor(\.date, order: .reverse)])
         descriptor.fetchLimit = limit
-        return (try? DataStore.require().mainContext.fetch(descriptor)) ?? []
+        return try DataStore.require().mainContext.fetch(descriptor)
     }
 
-    static func entity(for day: Day) -> DayEntity {
+    nonisolated static func entity(for day: Day) -> DayEntity {
         DayEntity(
             id: day.date.formatted(DayQuery.identifierStyle),
             date: day.date,
@@ -222,20 +228,45 @@ enum DataEntities {
         )
     }
 
-    /// Alle benannten Orte, häufigste zuerst.
-    static func places() -> [PlaceEntity] {
-        let visits = (try? DataStore.require().mainContext.fetch(FetchDescriptor<Visit>())) ?? []
-        var grouped: [String: (count: Int, last: Date?, lat: Double, lon: Double)] = [:]
-        for visit in visits {
-            guard let name = visit.name, !name.isEmpty, !visit.isWaypoint else { continue }
-            var entry = grouped[name] ?? (0, nil, visit.latitude, visit.longitude)
-            entry.count += 1
-            if let start = visit.startDate, start > (entry.last ?? .distantPast) { entry.last = start }
-            grouped[name] = entry
+    nonisolated static func placeKey(_ visit: Visit) -> String? {
+        guard !visit.isWaypoint,let name = visit.name,!name.isEmpty,
+              TrackPoint(latitude:visit.latitude,longitude:visit.longitude).isValid else { return nil }
+        let material: String
+        if let stable = visit.placeID,!stable.isEmpty {
+            material = "google|" + stable
+        } else {
+            // Approximate fallback when there is no provider identity.
+            material = "local|" + name.folding(options:[.caseInsensitive,.diacriticInsensitive],locale:Locale(identifier:"en_US_POSIX"))
+                + "|\(Int((visit.latitude*1000).rounded()))|\(Int((visit.longitude*1000).rounded()))"
         }
-        return grouped
-            .map { PlaceEntity(id: $0.key, visitCount: $0.value.count, lastVisit: $0.value.last, latitude: $0.value.lat, longitude: $0.value.lon) }
-            .sorted { $0.visitCount > $1.visitCount }
+        return "p-" + SHA256.hash(data:Data(material.utf8)).map { String(format:"%02x",$0) }.joined()
+    }
+
+    @concurrent
+    static func placeSnapshot(container: ModelContainer) async throws -> [PlaceEntity] {
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        var grouped: [String: (name:String,count:Int,last:Date?,lat:Double,lon:Double)] = [:]
+        try context.enumerate(FetchDescriptor<Visit>(),batchSize:128) { visit in
+            try Task.checkCancellation()
+            guard let key = placeKey(visit),let name = visit.name else { return }
+            var item = grouped[key] ?? (name,0,nil,visit.latitude,visit.longitude)
+            item.count += 1
+            if let date = visit.startDate,date > (item.last ?? .distantPast) {
+                item.last = date; item.name = name; item.lat = visit.latitude; item.lon = visit.longitude
+            }
+            grouped[key] = item
+        }
+        return grouped.map { PlaceEntity(id:$0.key,name:$0.value.name,visitCount:$0.value.count,
+            lastVisit:$0.value.last,latitude:$0.value.lat,longitude:$0.value.lon) }
+            .sorted { $0.visitCount == $1.visitCount ? $0.id < $1.id : $0.visitCount > $1.visitCount }
+    }
+    @concurrent
+    static func daySnapshot(container:ModelContainer,limit:Int) async throws -> [DayEntity] {
+        let context = ModelContext(container)
+        var descriptor = FetchDescriptor<Day>(sortBy:[SortDescriptor(\Day.date,order:.reverse)])
+        descriptor.fetchLimit = limit
+        return try context.fetch(descriptor).map(entity(for:))
     }
 }
 
@@ -252,17 +283,22 @@ enum SpotlightService {
     /// Always rebuild the derived index so deleted days and renamed places do not linger.
     @discardableResult
     static func reindexRecent(dayLimit: Int = 365) async -> Bool {
-        guard isEnabled else { return true }
-        let days = DataEntities.fetchDays(limit: dayLimit).map(DataEntities.entity(for:))
-        let places = Array(DataEntities.places().prefix(300))
+        guard isEnabled,!DataResetCoordinator.shared.busy else { return true }
+        let container:ModelContainer
+        do { container = try DataStore.require() } catch { return false }
         let previous = job
         previous?.cancel()
         let token = UUID(); generation = token
         let next = Task<Void, Error> {
             _ = try? await previous?.value
             try Task.checkCancellation()
-            guard isEnabled, token == generation else { return }
-            try await rebuild(days: days, places: places)
+            guard isEnabled, !DataResetCoordinator.shared.busy, token == generation else { return }
+            // Read first. A failed database read must not erase the existing index.
+            let days = try await DataEntities.daySnapshot(container:container,limit:dayLimit)
+            let places = Array(try await DataEntities.placeSnapshot(container:container).prefix(300))
+            try Task.checkCancellation()
+            guard isEnabled,!DataResetCoordinator.shared.busy,token == generation else { return }
+            try await rebuild(days:days,places:places)
         }
         job = next
         defer { if token == generation { job = nil } }

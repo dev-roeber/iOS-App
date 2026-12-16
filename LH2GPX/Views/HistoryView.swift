@@ -118,6 +118,18 @@ struct HistoryView: View {
             }
             .onChange(of: navigation.dayToOpen, initial: true) { openRequestedDay() }
             .onChange(of: days.count) { openRequestedDay() }
+            .onChange(of:navigation.placeToApply,initial:true) {
+                guard let target = navigation.placeToApply else { return }
+                navigation.placeToApply = nil
+                path = []; searchTask?.cancel(); searchGeneration = UUID(); isAsking = false
+                submittedQuestion = target.name
+                question = target.name
+                let matching = days.filter { day in
+                    (day.visits ?? []).contains { DataEntities.placeKey($0) == target.id }
+                }
+                let distance = Formatting.distance(StatsModel.checkedDistance(for:matching))
+                answer = QuestionAnswer(days:matching,summary:String(localized:"\(target.name): \(matching.count) Tage · geprüfte Strecke \(distance)."))
+            }
             .onChange(of: navigation.searchToApply, initial: true) {
                 guard let text = navigation.searchToApply else { return }
                 navigation.searchToApply = nil
