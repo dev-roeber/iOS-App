@@ -72,7 +72,8 @@ struct HeatmapView: View {
         try context.enumerate(descriptor, batchSize: 32) { day in
             try Task.checkCancellation()
             for track in day.tracks ?? [] where !track.isGoogleActivity {
-                try index.add(track.points, distance: track.distanceMeters)
+                guard let blob = track.pointData else { throw CocoaError(.fileReadCorruptFile) }
+                try index.add(try PointCodec.decode(blob), distance:track.distanceMeters)
             }
         }
         return index

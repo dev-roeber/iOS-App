@@ -17,6 +17,8 @@ struct TerrainMapView: UIViewRepresentable {
     /// Alle Wege dünn und halbtransparent: häufige Strecken leuchten kräftiger.
     var heatmap: HeatmapIndex? = nil
     var heatRevision: UUID? = nil
+    var contentRevision: UUID? = nil
+    var onGeometryIssue: ((Int) -> Void)? = nil
     var deferContentUpdates = false
     var fitRequest: Int = 0
     var attributionInset: CGFloat = 0
@@ -55,7 +57,7 @@ struct TerrainMapView: UIViewRepresentable {
         coordinator.updateContours(on: map, enabled: showContours && heatmap == nil, isDark: colorScheme == .dark)
         let changed = coordinator.syncHeatmap(on: map, index: heatmap, revision: heatRevision, dark: colorScheme == .dark)
         if !deferContentUpdates {
-            coordinator.updateContent(on:map,tracks:tracks,visits:visits,fit:!changed && heatmap == nil && !showsUserLocation)
+            coordinator.updateContent(on:map,tracks:tracks,visits:visits,revision:contentRevision,onIssue:onGeometryIssue,fit:!changed && heatmap == nil && !showsUserLocation)
         }
         coordinator.showNormalTracks(on:map,visible:heatmap == nil)
         coordinator.updateVisitVisibility(on:map)
@@ -93,6 +95,7 @@ struct TerrainMapView: UIViewRepresentable {
             let estimated:Bool
         }
         private var trackKey:[TrackKey]?
+        private var contentRevision: UUID?
         private struct VisitKey: Equatable {
             let id: PersistentIdentifier
             let latitude: Double
@@ -212,7 +215,7 @@ struct TerrainMapView: UIViewRepresentable {
                     part = []
                 }
                 for point in points[range] {
-                    if let previous, let a = previous.timestamp, let b = point.timestamp, b.timeIntervalSince(a) > 300 { flush() }
+                    if let previous, !MapRenderProfile.joins(previous,point) { flush() }
                     part.append(CLLocationCoordinate2D(latitude:point.latitude,longitude:point.longitude))
                     previous = point
                 }
@@ -233,6 +236,7 @@ struct TerrainMapView: UIViewRepresentable {
 
         func updateContours(on map: MKMapView, enabled: Bool, isDark: Bool) {
             if let current = contourOverlay, !enabled || current.isDark != isDark {
+                current.invalidate()
                 map.removeOverlay(current)
                 contourOverlay = nil
             }
@@ -310,7 +314,7 @@ struct TerrainMapView: UIViewRepresentable {
             else { map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay }) }
         }
 
-        func updateContent(on map:MKMapView,tracks:[Track],visits:[Visit],fit:Bool) {
+        func updateContent(on map:MKMapView,tracks:[Track],visits:[Visit],revision:UUID?,onIssue:((Int)->Void)?,fit:Bool) {
             let nextTracks = tracks.map { TrackKey(id:$0.persistentModelID,count:$0.pointCount,start:$0.startDate,end:$0.endDate,meters:$0.distanceMeters.isFinite ? $0.distanceMeters : 0,estimated:$0.isGoogleActivity) }
             let nextVisits = visits.map { VisitKey(id:$0.persistentModelID,latitude:$0.latitude,longitude:$0.longitude,name:$0.name,waypoint:$0.isWaypoint) }
             let visitsChanged = nextVisits != visitKey
@@ -329,35 +333,44 @@ struct TerrainMapView: UIViewRepresentable {
                 }
                 updateVisitVisibility(on:map)
             }
-            guard nextTracks != trackKey else {
+            guard nextTracks != trackKey || contentRevision != revision else {
                 if visitsChanged && fit { zoomToContent(map) }
                 return
             }
-            trackKey = nextTracks
+            trackKey = nextTracks; contentRevision = revision
             prepareTask?.cancel()
             prepareTask = nil
             prepareRevision = UUID()
             let revision = prepareRevision, camera = cameraRevision
             let snapshots = tracks.map { TrackSnapshot(data:$0.pointData,estimated:$0.isGoogleActivity) }
-            map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay })
-            prepared = []
             if snapshots.isEmpty {
+                map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay })
+                prepared = []
                 if fit { zoomToContent(map) }
                 return
             }
-            let worker = Task.detached(priority:.userInitiated) { () throws -> ([MapRenderPath],[MapRenderPath]) in
+            let worker = Task.detached(priority:.userInitiated) { () throws -> ([MapRenderPath],[MapRenderPath],Int) in
                 var recorded:[MapRenderPath] = [], estimated:[MapRenderPath] = []
+                var unreadable = 0
                 for item in snapshots {
                     try Task.checkCancellation()
-                    guard let data = item.data,let points = try? PointCodec.decode(data) else { continue }
+                    guard let data = item.data,let points = try? PointCodec.decode(data) else { unreadable += 1; continue }
                     let paths = try MapRenderPath.build(points,estimated:item.estimated)
                     if item.estimated { estimated += paths } else { recorded += paths }
                 }
-                return (recorded,estimated)
+                return (recorded,estimated,unreadable)
             }
             prepareTask = Task { [weak self,weak map] in
                 let result = try? await withTaskCancellationHandler(operation:{ try await worker.value },onCancel:{ worker.cancel() })
-                guard let self,let map,let result,!Task.isCancelled,revision == self.prepareRevision else { return }
+                guard let self,let map,!Task.isCancelled,revision == self.prepareRevision else { return }
+                self.prepareTask = nil
+                guard let result else {
+                    self.trackKey = nil
+                    onIssue?(snapshots.count)
+                    return
+                }
+                onIssue?(result.2)
+                map.removeOverlays(map.overlays.filter { $0 is AdaptiveTrackOverlay })
                 self.prepared = []
                 if !result.1.isEmpty { self.prepared.append(AdaptiveTrackOverlay(paths:result.1,estimated:true)) }
                 if !result.0.isEmpty { self.prepared.append(AdaptiveTrackOverlay(paths:result.0,estimated:false)) }
@@ -445,6 +458,7 @@ struct TerrainMapView: UIViewRepresentable {
         func cancelPreparation() {
             finishFade()
             prepareTask?.cancel()
+            contourOverlay?.invalidate()
             prepareRevision = UUID()
         }
         func mapView(_ mapView:MKMapView,regionWillChangeAnimated animated:Bool) {

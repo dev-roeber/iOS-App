@@ -28,6 +28,8 @@ struct MapOverviewView: View {
     @State private var heat: HeatmapIndex?
     @State private var heatRevision: UUID?
     @State private var heatMessage: String?
+    @State private var unreadableGeometry = 0
+    @State private var totalsFailed = false
     @State private var controlsHeight: CGFloat = 155
     private struct HeatRequest: Equatable { let keys:[HeatSourceKey]; let revision:UUID }
     private struct HeatSourceKey: Equatable {
@@ -87,6 +89,8 @@ struct MapOverviewView: View {
                 bottomPadding: controlsHeight + (recorder.isRecording ? 110 : 40),
                 heatmap: layer,
                 heatRevision: layer == nil ? nil : heatRevision,
+                contentRevision: dataRevision,
+                onGeometryIssue: { unreadableGeometry = $0 },
                 deferContentUpdates:importing,
                 fitRequest:fitRequest,
                 attributionInset: controlsHeight + (recorder.isRecording ? 98 : 20),
@@ -99,13 +103,13 @@ struct MapOverviewView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:.NSPersistentStoreRemoteChange).receive(on:RunLoop.main)) { _ in dataRevision = UUID() }
         .task(id:selection) {
-            totals = nil
+            totals = nil; totalsFailed = false
             guard !selection.busy else { return }
             do {
                 let value = try await StatsModel.checkedSelection(container:context.container,ids:Set(selection.ids))
                 try Task.checkCancellation()
                 totals = value
-            } catch { }
+            } catch { if !Task.isCancelled { totalsFailed = true } }
         }
         .task(id:heatKey.map { HeatRequest(keys:$0,revision:dataRevision) }) {
             if ImportCoordinator.shared.busy && heatEnabled { return }
@@ -193,7 +197,11 @@ struct MapOverviewView: View {
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(MapChrome.ink(colorScheme))
-                        Text(totals == nil ? "Strecke wird geprüft" : "Geprüfte Streckensumme").font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))
+                        Text(totalsFailed ? "Strecke nicht verfügbar" : (totals == nil ? "Strecke wird geprüft" : "Geprüfte Streckensumme")).font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))
+                        if unreadableGeometry > 0 {
+                            Label(de ? "\(unreadableGeometry) Wege nicht lesbar" : "\(unreadableGeometry) unreadable tracks",systemImage:"exclamationmark.triangle")
+                                .font(.caption2).foregroundStyle(MapChrome.muted(colorScheme))
+                        }
                     }
                     .frame(maxWidth:220,alignment:.leading)
                     .padding(12)

@@ -181,15 +181,20 @@ final class OfflineAreaStore {
         areas.removeAll { $0.id == area.id }
         do { try save() } catch { areas = previous; lastError = String(localized: "Offline-Index konnte nicht gespeichert werden."); return }
         let keep = Set(areas.flatMap { OfflineTiles.tiles(minLat: $0.minLat, maxLat: $0.maxLat, minLon: $0.minLon, maxLon: $0.maxLon) })
+        var failures = 0
         for tile in OfflineTiles.tiles(minLat: area.minLat, maxLat: area.maxLat, minLon: area.minLon, maxLon: area.maxLon)
         where !keep.contains(tile) {
-            try? FileManager.default.removeItem(at: OfflineTiles.url(z: tile.z, x: tile.x, y: tile.y))
+            let url = OfflineTiles.url(z:tile.z,x:tile.x,y:tile.y)
+            if FileManager.default.fileExists(atPath:url.path) {
+                do { try FileManager.default.removeItem(at:url) } catch { failures += 1 }
+            }
         }
+        if failures > 0 { lastError = String(localized:"Einige Kacheldateien konnten nicht gelöscht werden.") }
     }
 
     private func save() throws {
         try FileManager.default.createDirectory(at: OfflineTiles.directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(areas).write(to: Self.indexURL, options: .atomic)
+        try JSONEncoder().encode(areas).write(to: Self.indexURL, options:[.atomic,.completeFileProtection])
     }
 
     private nonisolated static func validPNG(_ data: Data) -> Bool {
@@ -207,10 +212,17 @@ final class OfflineAreaStore {
         let url = OfflineTiles.url(z: tile.z, x: tile.x, y: tile.y)
         if let data = try? Data(contentsOf: url), validPNG(data) { return Int64(data.count) }
         do {
-            let (data, response) = try await URLSession.shared.data(from: OfflineTiles.remoteURL(z: tile.z, x: tile.x, y: tile.y))
-            guard (response as? HTTPURLResponse)?.statusCode == 200, validPNG(data), !Task.isCancelled else { return nil }
+            let (bytes,response) = try await URLSession.shared.bytes(from:OfflineTiles.remoteURL(z:tile.z,x:tile.x,y:tile.y))
+            guard (response as? HTTPURLResponse)?.statusCode == 200,response.expectedContentLength <= 4_194_304 else { return nil }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 4_194_304 else { return nil }
+                if data.count.isMultiple(of:4096) { try Task.checkCancellation() }
+                data.append(byte)
+            }
+            guard validPNG(data), !Task.isCancelled else { return nil }
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url, options: .atomic)
+            try data.write(to: url, options:[.atomic,.completeFileProtection])
             return Int64(data.count)
         } catch {
             return nil
