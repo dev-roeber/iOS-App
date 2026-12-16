@@ -32,10 +32,10 @@ final class ReleaseSmokeTests: XCTestCase {
         let app = launch(seed: false)
         let stats = tab("Statistik", english: "Statistics", app: app)
         require(stats, in: app); stats.tap()
-        require(app.staticTexts.matching(NSPredicate(format: "label == %@ OR label == %@", "Noch keine Statistik", "No statistics yet")).firstMatch, in: app)
+        require(app.descendants(matching: .any)["stats.empty"].firstMatch, in: app)
         let days = tab("Tage", english: "Days", app: app)
         require(days, in: app); days.tap()
-        require(app.staticTexts.matching(NSPredicate(format: "label == %@ OR label == %@", "Noch keine Tage", "No days yet")).firstMatch, in: app)
+        require(app.descendants(matching: .any)["days.empty"].firstMatch, in: app)
         let more = tab("Mehr", english: "More", app: app)
         require(more, in: app); more.tap()
         require(app.navigationBars.matching(NSPredicate(format: "identifier == %@ OR identifier == %@", "Mehr", "More")).firstMatch, in: app)
@@ -46,6 +46,7 @@ final class ReleaseSmokeTests: XCTestCase {
         let stats = tab("Statistik", english: "Statistics", app: app)
         require(stats, in: app); stats.tap()
         let checked = app.descendants(matching: .any)["stats.checked"].firstMatch
+        for _ in 0..<4 { if checked.exists { break }; app.swipeUp() }
         require(checked, in: app)
         let wrapped = app.descendants(matching: .any)["stats.wrapped"].firstMatch
         for _ in 0..<6 { if wrapped.isHittable { break }; app.swipeUp() }

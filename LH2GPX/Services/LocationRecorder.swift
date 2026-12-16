@@ -119,10 +119,10 @@ final class LocationRecorder {
         message = reason
     }
 
-    /// Beendet die Aufnahme und speichert den Weg. Gibt nil zurück, wenn zu wenig Punkte da sind.
+    /// Beendet die Aufnahme. Erfolg erst nach bestätigtem Save und Entwurf-Löschung.
     @discardableResult
-    func stop(in context: ModelContext) -> Track? {
-        guard isRecording else { return nil }
+    func stop(in context: ModelContext) -> Bool {
+        guard isRecording else { return false }
         isRecording = false
         generation = UUID()
         updatesTask?.cancel()
@@ -132,13 +132,12 @@ final class LocationRecorder {
         serviceSession?.invalidate()
         serviceSession = nil
 
-        guard points.count >= 2 else {
-            message = String(localized: "Zu wenige Punkte – die Aufnahme wurde nicht gespeichert.")
-            if !points.isEmpty || !waypoints.isEmpty { writeDraft() }
-            recoveryPending = Self.hasDraft || !points.isEmpty || !waypoints.isEmpty
-            return nil
+        guard !points.isEmpty || !waypoints.isEmpty else {
+            do { try Self.clearDraft() } catch { recoveryPending = true }
+            message = String(localized: "Keine GPS-Punkte aufgenommen.")
+            return false
         }
-        let track: Track
+        let track: Track?
         do {
             try persistDraft()
             track = try Self.save(points: points, start: startDate ?? .now, name: nil, waypoints: waypoints, in: context)
@@ -147,7 +146,7 @@ final class LocationRecorder {
         } catch {
             recoveryPending = true
             message = String(localized: "Aufnahme nicht vollständig bestätigt. Entwurf bleibt zur Wiederherstellung erhalten.")
-            return nil
+            return false
         }
         points = []
         waypoints = []
@@ -158,7 +157,8 @@ final class LocationRecorder {
         isPaused = false
         pauseStart = nil
         pausedSeconds = 0
-        do {
+        message = String(localized: "Aufnahme gespeichert.")
+        if let track {
             // Ortsbasierten Titel ermitteln, danach Spotlight aktualisieren.
             Task {
                 await TitleService.titleIfNeeded(track)
@@ -166,20 +166,25 @@ final class LocationRecorder {
                 await SpotlightService.reindexRecent()
             }
         }
-        return track
+        return true
     }
 
     /// Setzt einen Wegpunkt an der aktuellen Position.
     func addWaypoint() {
         guard isRecording else { return }
-        let point = lastLocation.map {
-            TrackPoint(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude, timestamp: .now,
-                       elevation: $0.verticalAccuracy >= 0 ? $0.altitude : nil)
-        } ?? points.last
+        let now = Date.now
+        // Do not turn a stale recorded coordinate into a new location claim.
+        let point = lastLocation.flatMap { location -> TrackPoint? in
+            guard abs(now.timeIntervalSince(location.timestamp)) <= 30 else { return nil }
+            return TrackPoint(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
+                              timestamp: location.timestamp,
+                              elevation: location.verticalAccuracy >= 0 && location.altitude.isFinite ? location.altitude : nil)
+        }
         guard let point else {
             message = String(localized: "Noch keine Position – warte einen Moment.")
             return
         }
+        guard !waypoints.contains(point) else { return }
         waypoints.append(point)
         writeDraft()
     }
@@ -206,11 +211,13 @@ final class LocationRecorder {
               location.timestamp.timeIntervalSinceNow < 10,
               CLLocationCoordinate2DIsValid(location.coordinate) else { return }
         currentSpeed = location.speed.isFinite && location.speed >= 0 ? location.speed : nil
+        // An accepted stationary fix is useful for a waypoint, even when it
+        // does not satisfy minimum track spacing.
         let point = TrackPoint(
             latitude: location.coordinate.latitude,
             longitude: location.coordinate.longitude,
             timestamp: location.timestamp,
-            elevation: location.verticalAccuracy >= 0 ? location.altitude : nil
+            elevation: location.verticalAccuracy >= 0 && location.altitude.isFinite ? location.altitude : nil
         )
         if let last = points.last {
             guard let before = last.timestamp, let after = point.timestamp, after > before else { return }
@@ -225,6 +232,7 @@ final class LocationRecorder {
                 updatePause(moving:true,at:location.timestamp); writeDraft()
                 return
             }
+            lastLocation = location
             let isSlow = location.speed >= 0 && location.speed < Self.pauseSpeed
             guard step >= minSpacing, !(isSlow && step < max(minSpacing, location.horizontalAccuracy)) else {
                 updatePause(moving: false, at: location.timestamp)
@@ -280,7 +288,7 @@ final class LocationRecorder {
         guard !ImportCoordinator.shared.busy, !isRecording else { return }
         guard Self.hasDraft || recoveryPending else { return }
         do {
-            if recoveryPending, !self.points.isEmpty { try persistDraft() }
+            if recoveryPending, !self.points.isEmpty || !self.waypoints.isEmpty { try persistDraft() }
             let draft: Draft
             if FileManager.default.fileExists(atPath: Self.envelopeURL.path) {
                 draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: Self.envelopeURL))
@@ -291,9 +299,9 @@ final class LocationRecorder {
             }
             let points = try PointCodec.decode(draft.points)
             let waypoints = try PointCodec.decode(draft.waypoints)
-            guard points.count >= 2 else {
-                recoveryPending = true
-                message = String(localized: "Entwurf enthält zu wenige Punkte. Du kannst ihn ausdrücklich verwerfen.")
+            guard !points.isEmpty || !waypoints.isEmpty else {
+                try Self.clearDraft(); recoveryPending = false
+                message = String(localized: "Keine GPS-Punkte aufgenommen.")
                 return
             }
             _ = try Self.save(points: points, start: draft.start, name: String(localized: "Wiederhergestellte Aufnahme"), waypoints: waypoints, in: context)
@@ -318,18 +326,12 @@ final class LocationRecorder {
         catch { message = String(localized: "Entwurf konnte nicht gelöscht werden.") }
     }
 
-    private static func save(points: [TrackPoint], start: Date, name: String?, waypoints: [TrackPoint], in context: ModelContext) throws -> Track {
-        guard points.count >= 2 else { throw CocoaError(.fileWriteUnknown) }
+    private static func save(points: [TrackPoint], start: Date, name: String?, waypoints: [TrackPoint], in context: ModelContext) throws -> Track? {
+        guard !points.isEmpty || !waypoints.isEmpty,
+              waypoints.allSatisfy(\.isValid) else { throw CocoaError(.fileWriteUnknown) }
         let context = ModelContext(context.container)
         context.autosaveEnabled = false
         let calendar = Calendar.current
-        let dayStart = calendar.startOfDay(for:start)
-        let descriptor = FetchDescriptor<Day>(predicate:#Predicate { $0.date == dayStart })
-        let first = try context.fetch(descriptor)
-        guard first.count <= 1 else { throw CocoaError(.fileWriteUnknown) }
-        let blob = PointCodec.encode(points)
-        if let existing = first.first?.tracks?.first(where:{ $0.source == .recording && $0.pointData == blob }) { return existing }
-
         var days: [Date:Day] = [:]
         func day(for date:Date) throws -> Day {
             let key = calendar.startOfDay(for:date)
@@ -341,7 +343,7 @@ final class LocationRecorder {
             days[key] = result
             return result
         }
-        let segments = try RecordingSegments.split(points, fallback:start, calendar:calendar)
+        let segments = points.isEmpty ? [] : try RecordingSegments.split(points, fallback:start, calendar:calendar)
         var firstTrack: Track?
         do {
             for segment in segments {
@@ -370,7 +372,6 @@ final class LocationRecorder {
                 context.insert(visit); visit.day = target
             }
             for day in days.values { day.recalculateDistance(); day.aiSummary = nil }
-            guard let firstTrack else { throw CocoaError(.fileWriteUnknown) }
             try context.save()
             return firstTrack
         } catch { context.rollback(); throw error }

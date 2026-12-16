@@ -59,3 +59,28 @@ import Testing
     #expect(last?.partial == 1)
     #expect(records == 1)
 }
+
+@Test func gpxWriterDoesNotBridgeInvalidCoordinates() {
+    let a = TrackPoint(latitude:53,longitude:8)
+    let invalid = TrackPoint(latitude:.nan,longitude:8)
+    let b = TrackPoint(latitude:53,longitude:9)
+    let text = GPXWriter.write([GPXTrack(name:"Gap",points:[a,invalid,b])])
+    #expect(text.components(separatedBy:"<trkseg>").count == 3)
+    #expect(text.components(separatedBy:"<trkpt ").count == 3)
+    #expect(!text.contains("nan"))
+}
+
+@Test func gpxStreamingRejectsWaypointsAfterTracks() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:url) }
+    try Data().write(to:url)
+    let handle = try FileHandle(forWritingTo:url)
+    defer { try? handle.close() }
+    let point = TrackPoint(latitude:53,longitude:8)
+    var stream = try GPXWriter.Stream(handle:handle)
+    try stream.append(tracks:[GPXTrack(name:"Track",points:[point])])
+    #expect(throws: CocoaError.self) {
+        try stream.append(waypoints:[GPXWaypoint(name:"Waypoint",point:point)])
+    }
+    try stream.finish()
+}

@@ -52,7 +52,12 @@ struct GPXExportButton: View {
                             }
                         }
                         Section {
-                            Button("Datei sichern") { saving = true }
+                            Button("Datei sichern") {
+                                guard (try? ExportPolicy.load()) == prepared.policy else {
+                                    failed = true; reviewing = false; return
+                                }
+                                saving = true
+                            }
                             ShareLink(item: prepared, preview: SharePreview(prepared.fileName)) {
                                 Label("Als GPX teilen", systemImage: "square.and.arrow.up")
                             }
@@ -76,7 +81,7 @@ struct GPXExportButton: View {
         .alert("Export nicht möglich", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Prüfe die Privatsphäre-Einstellungen und ob exportierbare Daten übrig bleiben.")
+            Text("Prüfe die Privatsphäre-Einstellungen, den freien Speicher und ob exportierbare Daten übrig bleiben. Erstelle die Datei nach einer Änderung der Schutzeinstellungen neu.")
         }
     }
 }

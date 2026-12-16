@@ -33,11 +33,13 @@ nonisolated struct DayWeatherDetail: Codable, Sendable {
 
 @MainActor
 enum WeatherDetailService {
+    private static var cacheGeneration = UUID()
     /// Liefert das Wetter eines Tages, aus dem Cache oder frisch von WeatherKit.
     static func detail(for day: Day) async -> DayWeatherDetail? {
         guard AppSettings.weatherEnabled,
               let location = DayWeatherService.representativeLocation(of: day),
               let end = Calendar.current.date(byAdding: .day, value: 1, to: day.date) else { return nil }
+        let generation = cacheGeneration
         let url = cacheURL(for: day.date, location: location)
         let isPast = end <= .now
         if let cached = read(url), (isPast && cached.fetchedAt >= end) || cached.fetchedAt > .now.addingTimeInterval(-3600) {
@@ -50,10 +52,11 @@ enum WeatherDetailService {
                 .hourly(startDate: day.date, endDate: end)
             )
             let detail = DayWeatherDetail(day: daily.first, hours: Array(hourly), fetchedAt: .now)
-            guard !Task.isCancelled, AppSettings.weatherEnabled else { return nil }
+            guard !Task.isCancelled, AppSettings.weatherEnabled, generation == cacheGeneration else { return nil }
             write(detail, to: url)
             return detail
         } catch {
+            guard !Task.isCancelled, AppSettings.weatherEnabled, generation == cacheGeneration else { return nil }
             return read(url)
         }
     }
@@ -75,6 +78,7 @@ enum WeatherDetailService {
     }
 
     static func clearCache() throws {
+        cacheGeneration = UUID()
         if FileManager.default.fileExists(atPath:cacheDirectory.path) { try FileManager.default.removeItem(at:cacheDirectory) }
     }
 
@@ -97,7 +101,7 @@ enum WeatherDetailService {
     private static func write(_ detail: DayWeatherDetail, to url: URL) {
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(detail) {
-            try? data.write(to: url, options: .atomic)
+            try? data.write(to: url, options: [.atomic, .completeFileProtection])
         }
     }
 }

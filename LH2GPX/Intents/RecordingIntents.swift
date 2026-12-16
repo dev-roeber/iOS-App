@@ -35,7 +35,7 @@ nonisolated struct StopRecordingIntent: AppIntent {
             return .result(dialog: "Es läuft keine Aufnahme.")
         }
         let distance = Formatting.distance(recorder.distanceMeters)
-        if recorder.stop(in: try DataStore.require().mainContext) == nil {
+        if try !recorder.stop(in: DataStore.require().mainContext) {
             return .result(dialog: "Aufnahme nicht bestätigt. Prüfe den Entwurf in der App.")
         }
         return .result(dialog: "Aufnahme gespeichert: \(distance).")
@@ -86,11 +86,12 @@ struct DistanceIntent: AppIntent {
             return .result(value: 0, dialog: "Keine Daten.")
         }
         let stats = try await StatsModel.load(container: DataStore.require(), year: nil, interval: interval)
-        let recording = LocationRecorder.shared.isRecording ? LocationRecorder.shared.distanceMeters : 0
-        let total = stats.totalMeters + recording
+        // The live track is not committed yet and may cross period boundaries.
+        // Return only the checked stored snapshot, not an overlapping live total.
+        let total = stats.totalMeters
         let label = String(localized: period.localizedTitle)
         let text = Formatting.distance(total)
-        return .result(value: total / 1000, dialog: "\(label): \(text) an \(stats.dayCount) Tagen.")
+        return .result(value: total / 1000, dialog: "\(label): \(text) an \(stats.dayCount) Tagen gespeichert.")
     }
 }
 

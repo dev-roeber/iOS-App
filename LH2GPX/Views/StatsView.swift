@@ -58,6 +58,7 @@ struct StatsView: View {
                         Button("Aktualisierung fehlgeschlagen · erneut versuchen") { invalidate() }.padding()
                     } else {
                         NoDataView(title: "Noch keine Statistik", symbol: "chart.bar")
+                            .accessibilityIdentifier("stats.empty")
                             .padding(.top, Theme.Spacing.xxl)
                     }
                 } else if snapshot == nil, let cached = diskPreview {
@@ -73,8 +74,10 @@ struct StatsView: View {
                             MotionLoadingLabel(title: "Statistik wird aktualisiert …")
                                 .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                         } else if refreshFailed {
-                            Button("Aktualisierung fehlgeschlagen · erneut versuchen") { invalidate() }
-                                .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
+                            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                                Text("Letzte Auswertung · nicht aktuell").font(.caption).foregroundStyle(Theme.ink2)
+                                Button("Aktualisierung fehlgeschlagen · erneut versuchen") { invalidate() }
+                            }.frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                         }
                         overview(stats)
                         if stats.detailsReady { qualitySummary(stats) }
@@ -128,11 +131,13 @@ struct StatsView: View {
             .task(id: revision) { await reload() }
             .onChange(of: year) {
                 snapshot = cache[year ?? 0] ?? previews[year ?? 0]
+                diskPreview = nil
                 selectedMonth = nil
                 selectedWeekday = nil
                 selectedActivity = nil
-                refreshFailed = false
-                failed = false
+                // Changing the year must not hide a failed refresh or falsely
+                // mark an older cache as current.
+                if snapshot == nil && loadingRequest == nil { invalidate() }
             }
             .onChange(of: phase) { if phase == .active, lastCompleted.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true { invalidate() } }
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { notification in
@@ -141,6 +146,7 @@ struct StatsView: View {
             .onChange(of:ImportCoordinator.shared.busy) { _, busy in
                 if busy {
                     cacheValid = false; dayCache = nil; dirtyIDs = nil
+                    diskPreview = nil; try? StatsModel.CachedTotals.clear()
                     pendingRefresh = false; loadingRequest = nil; revision += 1
                 } else { invalidate() }
             }
@@ -220,6 +226,11 @@ struct StatsView: View {
         defer {
             if loadingRequest == token {
                 loadingRequest = nil; refreshing = false
+                if Task.isCancelled {
+                    // In-flight update IDs were consumed but not committed.
+                    // Retry with a full scan on the next appearance.
+                    cacheValid = false; dayCache = nil; dirtyIDs = nil
+                }
                 if pendingRefresh && !Task.isCancelled && !ImportCoordinator.shared.busy && !ImportCoordinator.shared.benchmarkRunning {
                     pendingRefresh = false; revision += 1
                 }
@@ -230,7 +241,10 @@ struct StatsView: View {
             // Only scan the scalar preview on cold start. Keep a completed
             // snapshot (marked stale) visible across subsequent refreshes.
             if cache.isEmpty {
-                diskPreview = await Task.detached(priority:.utility) { StatsModel.CachedTotals.read() }.value
+                let stored = await Task.detached(priority:.utility) { StatsModel.CachedTotals.read() }.value
+                try Task.checkCancellation()
+                guard requested == revision else { return }
+                if year == nil && !pendingRefresh { diskPreview = stored }
                 let raw = try await StatsModel.prepareDashboard(container: context.container)
                 try Task.checkCancellation()
                 guard requested == revision else { return }
@@ -256,6 +270,8 @@ struct StatsView: View {
             } else if result[0]?.dayCount == 0 { try? StatsModel.CachedTotals.clear() }
         } catch {
             if !Task.isCancelled, requested == revision {
+                cacheValid = false; dayCache = nil; dirtyIDs = nil
+                diskPreview = nil
                 if snapshot == nil { failed = true } else { refreshFailed = true }
             }
         }

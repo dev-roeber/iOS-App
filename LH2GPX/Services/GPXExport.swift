@@ -12,10 +12,15 @@ extension UTType {
 struct GPXFile: Transferable, Sendable {
     let fileName: String
     let url: URL
+    let policy: ExportPolicy
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .gpx) { file in
-            SentTransferredFile(file.url, allowAccessingOriginalFile: false)
+            guard try ExportPolicy.load() == file.policy,
+                  FileManager.default.fileExists(atPath: file.url.path) else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            return SentTransferredFile(file.url, allowAccessingOriginalFile: false)
         }.suggestedFileName { $0.fileName }
     }
 }
@@ -74,7 +79,7 @@ enum GPXExport {
             }
             guard count > 0 else { throw CocoaError(.fileWriteUnknown) }
             try stream.finish()
-            return GPXFile(fileName:policy.active ? "LH2GPX.gpx" : name,url:url)
+            return GPXFile(fileName:policy.active ? "LH2GPX.gpx" : name,url:url,policy:policy)
         } catch { try? FileManager.default.removeItem(at:url); throw error }
     }
 

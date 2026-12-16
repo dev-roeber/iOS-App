@@ -31,6 +31,12 @@ struct RootView: View {
         .onChange(of:scenePhase) { _,phase in
             if phase == .background { ImportCoordinator.shared.cancelBenchmark(); LocationRecorder.shared.checkpoint() }
         }
+        .onReceive(NotificationCenter.default.publisher(for:ModelContext.didSave).receive(on:RunLoop.main)) { _ in
+            try? StatsModel.CachedTotals.clear()
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.NSPersistentStoreRemoteChange).receive(on:RunLoop.main)) { _ in
+            try? StatsModel.CachedTotals.clear()
+        }
         .onReceive(NotificationCenter.default.publisher(for:NSPersistentCloudKitContainer.eventChangedNotification).receive(on:RunLoop.main)) { event in
             ImportCoordinator.shared.cloudEvent(event)
         }

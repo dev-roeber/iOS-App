@@ -10,6 +10,9 @@ struct HistoryView: View {
     @State private var question = ""
     @State private var answer: QuestionAnswer?
     @State private var isAsking = false
+    @State private var searchTask: Task<Void,Never>?
+    @State private var searchGeneration = UUID()
+    @State private var submittedQuestion = ""
     @State private var path: [Day] = []
     private var navigation = AppNavigation.shared
 
@@ -17,7 +20,7 @@ struct HistoryView: View {
         NavigationStack(path: $path) {
             Group {
                 if days.isEmpty {
-                    NoDataView(title: "Noch keine Tage", symbol: "point.topleft.down.to.point.bottomright.curvepath")
+                    NoDataView(title: "Noch keine Tage", symbol: "point.topleft.down.to.point.bottomright.curvepath").accessibilityIdentifier("days.empty")
                 } else {
                     List {
                         if isAsking {
@@ -77,10 +80,13 @@ struct HistoryView: View {
             .alert("Tag konnte nicht gelöscht werden",isPresented:$deleteFailed) { Button("OK") {} }
             .searchable(text: $question, prompt: Text("Frag: Wo war ich im Mai?"))
             .onSubmit(of: .search) {
-                Task { await ask() }
+                startSearch()
             }
             .onChange(of: question) {
-                if question.isEmpty { answer = nil }
+                if submittedQuestion != question.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    searchTask?.cancel(); searchGeneration = UUID()
+                    answer = nil; isAsking = false
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -102,6 +108,10 @@ struct HistoryView: View {
             .navigationDestination(for: Day.self) { day in
                 DayDetailView(day: day)
             }
+            .onDisappear { searchTask?.cancel(); searchGeneration = UUID(); isAsking = false }
+            .onChange(of: ImportCoordinator.shared.busy) { _, busy in
+                if busy { searchTask?.cancel(); searchGeneration = UUID(); answer = nil; isAsking = false }
+            }
             .onChange(of: navigation.dayToOpen, initial: true) { openRequestedDay() }
             .onChange(of: days.count) { openRequestedDay() }
             .onChange(of: navigation.searchToApply, initial: true) {
@@ -109,7 +119,7 @@ struct HistoryView: View {
                 navigation.searchToApply = nil
                 path = []
                 question = text
-                Task { await ask() }
+                startSearch()
             }
         }
     }
@@ -121,11 +131,17 @@ struct HistoryView: View {
         path = [day]
     }
 
-    private func ask() async {
-        let text = question.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
+    private func startSearch() {
+        searchTask?.cancel()
+        submittedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = UUID(); searchGeneration = token
+        searchTask = Task { await ask(token) }
+    }
+    private func ask(_ token: UUID) async {
+        let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !ImportCoordinator.shared.busy, token == searchGeneration else { return }
         isAsking = true
-        defer { isAsking = false }
+        defer { if token == searchGeneration { isAsking = false; searchTask = nil } }
 
         var interpretation = QuestionService.Interpretation(interval: nil, place: text)
         var interpreted = false
@@ -133,7 +149,8 @@ struct HistoryView: View {
             interpretation = result
             interpreted = true
         }
-        guard text == question.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        guard !Task.isCancelled, token == searchGeneration,
+              !ImportCoordinator.shared.busy, text == question.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
         let found = QuestionService.matchingDays(days, interpretation: interpretation)
         answer = QuestionAnswer(days: found, summary: Self.summary(for: found, interpretation: interpretation, interpreted: interpreted))
     }

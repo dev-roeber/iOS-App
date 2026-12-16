@@ -23,57 +23,92 @@ public struct GPXWaypoint: Sendable {
 }
 
 public enum GPXWriter {
-    public static func write(_ tracks: [GPXTrack], waypoints: [GPXWaypoint] = [], creator: String = "LH2GPX") -> String {
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime]
-
-        var xml = """
+    private static func header(_ creator: String) -> String {
+        """
         <?xml version="1.0" encoding="UTF-8"?>
         <gpx version="1.1" creator="\(escape(creator))" xmlns="http://www.topografix.com/GPX/1/1">
 
         """
-        for waypoint in waypoints where waypoint.point.isValid {
-            xml += "  <wpt lat=\"\(format(waypoint.point.latitude))\" lon=\"\(format(waypoint.point.longitude))\">"
-            if let time = waypoint.point.timestamp, time.timeIntervalSinceReferenceDate.isFinite { xml += "<time>\(iso.string(from: time))</time>" }
-            if let name = waypoint.name { xml += "<name>\(escape(name))</name>" }
-            xml += "</wpt>\n"
+    }
+    private static let footer = "</gpx>\n"
+    private static func formatter() -> ISO8601DateFormatter {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        return iso
+    }
+    private static func waypointXML(_ waypoint: GPXWaypoint, iso: ISO8601DateFormatter) -> String {
+        guard waypoint.point.isValid else { return "" }
+        var xml = "  <wpt lat=\"\(format(waypoint.point.latitude))\" lon=\"\(format(waypoint.point.longitude))\">"
+        if let time = waypoint.point.timestamp, time.timeIntervalSinceReferenceDate.isFinite {
+            xml += "<time>\(iso.string(from: time))</time>"
         }
-        for track in tracks {
-            xml += "  <trk>\n    <name>\(escape(track.name))</name>\n    <trkseg>\n"
-            for point in track.points where point.isValid {
-                xml += "      <trkpt lat=\"\(format(point.latitude))\" lon=\"\(format(point.longitude))\">"
-                if let elevation = point.elevation, elevation.isFinite {
-                    xml += "<ele>\(String(format: "%.1f", elevation))</ele>"
-                }
-                if let time = point.timestamp, time.timeIntervalSinceReferenceDate.isFinite {
-                    xml += "<time>\(iso.string(from: time))</time>"
-                }
-                xml += "</trkpt>\n"
+        if let name = waypoint.name { xml += "<name>\(escape(name))</name>" }
+        return xml + "</wpt>\n"
+    }
+    private static func pointXML(_ point: TrackPoint, iso: ISO8601DateFormatter) -> String {
+        var xml = "      <trkpt lat=\"\(format(point.latitude))\" lon=\"\(format(point.longitude))\">"
+        if let elevation = point.elevation, elevation.isFinite {
+            xml += "<ele>\(String(format: "%.1f", elevation))</ele>"
+        }
+        if let time = point.timestamp, time.timeIntervalSinceReferenceDate.isFinite {
+            xml += "<time>\(iso.string(from: time))</time>"
+        }
+        return xml + "</trkpt>\n"
+    }
+    private static func renderTrack(_ track: GPXTrack, iso: ISO8601DateFormatter,
+                                    checkpoint: () throws -> Void, emit: (String) throws -> Void) rethrows {
+        try emit("  <trk>\n    <name>\(escape(track.name))</name>\n")
+        var open = false
+        for (index, point) in track.points.enumerated() {
+            if index.isMultiple(of: 512) { try checkpoint() }
+            guard point.isValid else {
+                if open { try emit("    </trkseg>\n"); open = false }
+                continue
             }
-            xml += "    </trkseg>\n  </trk>\n"
+            if !open { try emit("    <trkseg>\n"); open = true }
+            try emit(pointXML(point, iso: iso))
         }
-        xml += "</gpx>\n"
-        return xml
+        if open { try emit("    </trkseg>\n") }
+        try emit("  </trk>\n")
     }
 
+    public static func write(_ tracks: [GPXTrack], waypoints: [GPXWaypoint] = [], creator: String = "LH2GPX") -> String {
+        let iso = formatter()
+        var xml = header(creator)
+        for waypoint in waypoints { xml += waypointXML(waypoint, iso: iso) }
+        for track in tracks { renderTrack(track, iso: iso, checkpoint: {}) { xml += $0 } }
+        return xml + footer
+    }
+
+    /// Keep a bounded XML buffer even when a single source track is huge.
+    /// GPX 1.1 requires waypoints before tracks. Reject order violations.
     public struct Stream {
         private let handle: FileHandle
+        private let iso = GPXWriter.formatter()
         private var closed = false
+        private var startedTracks = false
         private var buffer = Data()
         public init(handle: FileHandle) throws {
             self.handle = handle
-            let header = GPXWriter.write([])
-            try handle.write(contentsOf: Data(header.dropLast("</gpx>\n".count).utf8))
+            try handle.write(contentsOf: Data(GPXWriter.header("LH2GPX").utf8))
         }
         public mutating func append(tracks: [GPXTrack] = [], waypoints: [GPXWaypoint] = []) throws {
             try Task.checkCancellation()
-            guard !closed else { throw CocoaError(.fileWriteUnknown) }
-            let xml = GPXWriter.write(tracks, waypoints: waypoints)
-            guard let start = xml.range(of: "<gpx "), let end = xml.range(of: ">\n", range: start.upperBound..<xml.endIndex) else {
-                throw CocoaError(.fileWriteUnknown)
+            guard !closed, !startedTracks || waypoints.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+            for waypoint in waypoints {
+                try Task.checkCancellation()
+                try emit(GPXWriter.waypointXML(waypoint, iso: iso))
             }
-            let fragment = Data(xml[end.upperBound..<xml.index(xml.endIndex, offsetBy:-7)].utf8)
-            buffer.append(fragment)
+            if !tracks.isEmpty { startedTracks = true }
+            let formatter = iso
+            for track in tracks {
+                try GPXWriter.renderTrack(track, iso: formatter, checkpoint: { try Task.checkCancellation() }) {
+                    try emit($0)
+                }
+            }
+        }
+        private mutating func emit(_ fragment: String) throws {
+            buffer.append(contentsOf: fragment.utf8)
             if buffer.count >= 65536 { try flush() }
         }
         private mutating func flush() throws {
@@ -83,7 +118,7 @@ public enum GPXWriter {
             try Task.checkCancellation()
             guard !closed else { return }
             try flush()
-            try handle.write(contentsOf: Data("</gpx>\n".utf8))
+            try handle.write(contentsOf: Data(GPXWriter.footer.utf8))
             try handle.synchronize()
             closed = true
         }

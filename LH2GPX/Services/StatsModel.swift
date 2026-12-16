@@ -51,8 +51,9 @@ nonisolated struct StatsModel: Sendable {
             guard !AppSettings.uiTestMode, let data = try? Data(contentsOf:url), data.count < 4096,
                   let value = try? JSONDecoder().decode(Self.self,from:data),
                   value.version == 1, value.timeZone == TimeZone.current.identifier,
-                  value.date > .now.addingTimeInterval(-86400), value.meters.isFinite,
-                  value.meters >= 0, value.dayCount > 0 else { return nil }
+                  value.date > .now.addingTimeInterval(-86400), value.date <= .now,
+                  value.meters.isFinite, value.meters >= 0, value.dayCount > 0,
+                  value.tracks >= 0, value.visits >= 0, value.points >= 0 else { return nil }
             return value
         }
         static func store(_ stats: StatsModel) {
