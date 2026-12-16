@@ -72,3 +72,16 @@ public enum MeasurementIssue: String, Sendable {
         return meters * 3.6 / end.timeIntervalSince(start) > 1200 ? .speed : nil
     }
 }
+
+/// Conservative, non-destructive distance eligibility for dashboards. Missing
+/// timing is explicitly unverified rather than treating an untimed GPX as zero.
+public enum DashboardDistance: Equatable, Sendable {
+    case accepted, unverified, excluded
+    public static func assess(meters: Double, start: Date?, end: Date?) -> Self {
+        guard meters.isFinite, meters >= 0 else { return .excluded }
+        if meters == 0 { return .accepted }
+        guard let start, let end, start.timeIntervalSinceReferenceDate.isFinite,
+              end.timeIntervalSinceReferenceDate.isFinite, end > start else { return .unverified }
+        return MeasurementIssue.check(meters: meters, start: start, end: end) == .speed ? .excluded : .accepted
+    }
+}

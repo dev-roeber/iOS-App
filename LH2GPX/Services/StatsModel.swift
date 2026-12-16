@@ -11,6 +11,11 @@ nonisolated struct StatsModel: Sendable {
     let totalMeters: Double
     let averageMeters: Double
     let detailsReady: Bool
+    let rawTotalMeters: Double
+    let excludedTracks: Int
+    let unverifiedTracks: Int
+    let duplicateTracks: Int
+    let duplicateDays: Int
     let trackCount: Int
     let pointCount: Int
     let historyMonths: [StatsRollup.HistoryMonth]
@@ -35,49 +40,97 @@ nonisolated struct StatsModel: Sendable {
         var years = Set<Int>()
         var longestID: PersistentIdentifier?
         var longestTrack: (distanceMeters: Double, name: String)?
+        var rawTotalMeters = 0.0
+        var excludedTracks = 0
+        var unverifiedTracks = 0
+        var duplicateTracks = 0
+        var duplicateDays = 0
         var trackCount = 0
         var pointCount = 0
         var warmest: Double?
         var coldest: Double?
         let calendar = Calendar.current
 
-        mutating func addBase(_ day: Day, year: Int?) {
+        mutating func addBase(_ day: Day, year: Int?, meters: Double? = nil) {
             let date = day.date
             let y = calendar.component(.year, from: date)
             years.insert(y)
-            all.addDay(date: date, meters: day.distanceMeters)
+            all.addDay(date: date, meters: meters ?? day.distanceMeters)
             guard year == nil || year == y else { return }
             let previous = selected.longestDay?.distanceMeters
-            selected.addDay(date: date, meters: day.distanceMeters)
+            selected.addDay(date: date, meters: meters ?? day.distanceMeters)
             if previous != selected.longestDay?.distanceMeters { longestID = day.persistentModelID }
             if let t = day.temperatureMax, t.isFinite { warmest = max(warmest ?? t, t) }
             if let t = day.temperatureMin, t.isFinite { coldest = min(coldest ?? t, t) }
         }
 
-        mutating func addDetails(_ day: Day) {
-            selected.includeVisits(of: day)
-            let tracks = day.tracks ?? []
-            let real = tracks.contains { !$0.isGoogleActivity }
-            for track in tracks where !real || !track.isGoogleActivity {
-                trackCount += 1
-                pointCount += max(0, track.pointCount)
+        /// Group calendar-day records before totaling. Only byte-identical tracks
+        /// with matching metadata are collapsed; other overlapping tracks remain.
+        private struct TrackKey: Hashable {
+            let source: String
+            let activity: String?
+            let start: Date?
+            let end: Date?
+            let meters: UInt64
+            let count: Int
+            init(_ track: Track) {
+                source = track.sourceRaw; activity = track.activityType
+                start = track.startDate; end = track.endDate
+                meters = track.distanceMeters.bitPattern; count = track.pointCount
             }
-            for track in tracks {
-                let meters = track.distanceMeters
-                guard meters.isFinite, meters >= 0 else { continue }
-                if (!real || !track.isGoogleActivity), meters > (longestTrack?.distanceMeters ?? -1) {
-                    longestTrack = (meters, track.activityType.map { ActivityName.display(for: $0) } ?? track.name)
+        }
+
+        mutating func addCheckedDay(_ records: [Day], year: Int?) {
+            guard let day = records.first else { return }
+            let inSelection = year == nil || year == calendar.component(.year, from: day.date)
+            var unique: [Track] = []
+            var byKey: [TrackKey: [Track]] = [:]
+            for record in records {
+                for track in record.tracks ?? [] {
+                    let key = TrackKey(track)
+                    if let matches = byKey[key], let blob = track.pointData,
+                       matches.contains(where: { $0.pointData == blob }) {
+                        if inSelection { duplicateTracks += 1 }
+                        continue
+                    }
+                    byKey[key, default: []].append(track)
+                    unique.append(track)
                 }
+            }
+            if inSelection {
+                duplicateDays += max(0, records.count - 1)
+                for record in records { selected.includeVisits(of: record) }
+                let real = unique.contains { !$0.isGoogleActivity }
+                for track in unique where !real || !track.isGoogleActivity {
+                    trackCount += 1
+                    pointCount += max(0, track.pointCount)
+                }
+            }
+            // Same source precedence as import: Google activity distance or raw
+            // Google paths, never both, plus independent recordings/GPX.
+            let hasActivities = unique.contains { $0.isGoogleActivity }
+            var meters = 0.0
+            for track in unique where !hasActivities || track.isGoogleActivity || track.source != .googleTimeline {
+                let value = track.distanceMeters
+                let assessment = DashboardDistance.assess(meters: value, start: track.startDate, end: track.endDate)
+                if assessment == .excluded || !(meters + value).isFinite {
+                    if inSelection { excludedTracks += 1 }
+                    continue
+                }
+                meters += value
+                guard inSelection else { continue }
+                if assessment == .unverified { unverifiedTracks += 1 }
                 let name: String
                 switch track.source {
                 case .googleTimeline:
-                    guard track.activityType != nil else { continue }
-                    name = ActivityName.display(for: track.activityType)
+                    name = track.activityType.map { ActivityName.display(for: $0) } ?? String(localized: "Aufgezeichneter Verlauf")
                 case .recording: name = String(localized: "Eigene Aufnahmen")
                 case .gpxImport: name = String(localized: "GPX-Import")
                 }
-                selected.addActivity(name: name, meters: meters)
+                if value > (longestTrack?.distanceMeters ?? -1) { longestTrack = (value, name) }
+                selected.addActivity(name: name, meters: value)
             }
+            addBase(day, year: year, meters: meters)
         }
 
         func finish(year: Int?, detailsReady: Bool) -> StatsModel {
@@ -86,7 +139,10 @@ nonisolated struct StatsModel: Sendable {
             return StatsModel(
                 years: years.sorted(by: >), dayCount: selected.days.count,
                 totalMeters: selected.totalMeters, averageMeters: selected.averageMeters,
-                detailsReady: detailsReady, trackCount: trackCount, pointCount: pointCount,
+                detailsReady: detailsReady, rawTotalMeters: detailsReady ? rawTotalMeters : selected.totalMeters,
+                excludedTracks: excludedTracks, unverifiedTracks: unverifiedTracks,
+                duplicateTracks: duplicateTracks, duplicateDays: duplicateDays,
+                trackCount: trackCount, pointCount: pointCount,
                 historyMonths: selected.historyMonths, visitCount: selected.visitCount, longestDay: selected.longestDay,
                 longestID: longestID, longestTrack: longestTrack,
                 weekdays: selected.weekdays, activities: selected.activities, places: selected.topPlaces(),
@@ -136,23 +192,29 @@ nonisolated struct StatsModel: Sendable {
         let context = ModelContext(container)
         context.autosaveEnabled = false
         var descriptor = FetchDescriptor<Day>(sortBy: [SortDescriptor(\Day.date, order: .reverse)])
-        if let year = prepared.year,
-           let start = Calendar.current.date(from: DateComponents(year: year, month: 1, day: 1)),
-           let end = Calendar.current.date(byAdding: .year, value: 1, to: start) {
-            let lower = max(start, prepared.interval?.start ?? start)
-            let upper = min(end, prepared.interval?.end ?? end)
-            descriptor.predicate = #Predicate { $0.date >= lower && $0.date < upper }
-        } else if let interval = prepared.interval {
+        if let interval = prepared.interval {
             let start = interval.start, end = interval.end
             descriptor.predicate = #Predicate { $0.date >= start && $0.date < end }
         }
         descriptor.relationshipKeyPathsForPrefetching = [\Day.tracks, \Day.visits]
-        var builder = prepared.builder
+        // Recompute checked aggregates consistently across the complete requested
+        // history, including both years of the year comparison. No store writes.
+        var builder = Builder()
+        builder.rawTotalMeters = prepared.preview.totalMeters
+        var pending: [Day] = []
+        var date: Date?
         try context.enumerate(descriptor, batchSize: 64) { day in
             try Task.checkCancellation()
-            builder.addDetails(day)
+            let key = Calendar.current.startOfDay(for: day.date)
+            if date != key {
+                builder.addCheckedDay(pending, year: prepared.year)
+                pending.removeAll(keepingCapacity: true)
+                date = key
+            }
+            pending.append(day)
         }
         try Task.checkCancellation()
+        builder.addCheckedDay(pending, year: prepared.year)
         return builder.finish(year: prepared.year, detailsReady: true)
     }
 

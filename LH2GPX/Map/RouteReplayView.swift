@@ -6,19 +6,34 @@ import SwiftUI
 
 struct RouteReplayList: View {
     let tracks: [Track]
+    private var candidates: [Track] {
+        tracks.filter { !$0.isGoogleActivity && (2...50_000).contains($0.pointCount) }
+            .sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
+    }
     var body: some View {
         List {
-            ForEach(tracks.filter { !$0.isGoogleActivity && $0.pointCount >= 2 }) { track in
+            if candidates.isEmpty {
+                ContentUnavailableView("Keine abspielbaren GPS-Wege", systemImage: "location.slash", description: Text("Benötigt einen aufgezeichneten Verlauf mit mindestens zwei Zeitpunkten."))
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(candidates) { track in
                 NavigationLink {
                     RouteReplayView(track: track)
                 } label: {
                     VStack(alignment: .leading) {
-                        Text(track.name)
-                        Text(Formatting.distance(track.distanceMeters)).font(.caption).foregroundStyle(.secondary)
+                        Text(track.name).font(.display(.headline))
+                        Text(Formatting.distance(track.distanceMeters) + " · " + track.pointCount.formatted() + " GPS")
+                            .font(.caption).foregroundStyle(Theme.ink2)
+                        if let start = track.startDate {
+                            Text(start.formatted(date: .omitted, time: .shortened) + (track.endDate.map { " – " + $0.formatted(date: .omitted, time: .shortened) } ?? ""))
+                                .font(.caption).foregroundStyle(Theme.ink2)
+                        }
                     }
-                }
+                }.listRowBackground(Theme.background)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
         .navigationTitle("Streckenwiedergabe")
     }
 }
@@ -53,11 +68,13 @@ private struct RouteReplayView: View {
                 replayContent(replay)
             } else if failed {
                 ContentUnavailableView("Wiedergabe nicht verfügbar", systemImage: "clock.badge.exclamationmark",
-                                       description: Text("Benötigt 2–50.000 gültige GPS-Punkte mit streng aufsteigenden Zeitstempeln."))
+                                       description: Text("Nach Prüfung bleiben zu wenige eindeutige GPS-Zeitpunkte oder der Verlauf enthält ungültige Daten."))
             } else {
                 MotionLoadingLabel(title: "Strecke wird vorbereitet …")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
         .navigationTitle("Streckenwiedergabe")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -68,7 +85,7 @@ private struct RouteReplayView: View {
                     let signposter = OSSignposter(subsystem: "de.roeber.LH2GPX", category: "Replay")
                     let measurement = signposter.beginInterval("Prepare")
                     defer { signposter.endInterval("Prepare", measurement) }
-                    return try RouteReplay(points: PointCodec.decode(data))
+                    return try RouteReplay.preparing(PointCodec.decode(data))
                 }
                 let result = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
                 try Task.checkCancellation()
@@ -178,8 +195,9 @@ private struct RouteReplayView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                if replay.omittedPoints > 0 { Text("\(replay.omittedPoints) Punkte mit gleichen Zeitstempeln zusammengefasst oder ausgelassen. Originaldaten unverändert.").font(.caption).foregroundStyle(.secondary) }
                 if motion.level < .balanced { Text("Automatische Wiedergabe pausiert · Zeitregler bleibt verfügbar.").font(.caption).foregroundStyle(.secondary) }
-                Text("Lücken über 5 Minuten werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.")
+                Text("Lücken über 5 Minuten und widersprüchliche Zeitpunkte werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .cardStyle()

@@ -38,9 +38,12 @@ nonisolated enum Formatting {
     static var distanceUnitSymbol: String { usesMetric ? "km" : "mi" }
 
     static func temperature(_ celsius: Double) -> String {
-        usesMetric
-            ? format(celsius, UnitTemperature.celsius, width: .narrow)
-            : format(celsius * 9 / 5 + 32, UnitTemperature.fahrenheit, width: .narrow)
+        let value = temperatureValue(celsius)
+        let rounded = value.rounded(.toNearestOrEven)
+        let normalized = rounded == 0 ? 0.0 : rounded
+        return usesMetric
+            ? format(normalized, UnitTemperature.celsius, width: .narrow)
+            : format(normalized, UnitTemperature.fahrenheit, width: .narrow)
     }
 
     static func temperatureValue(_ celsius: Double) -> Double {

@@ -10,6 +10,9 @@ struct StatsView: View {
     @Environment(\.motionPolicy) private var motion
     @State private var refreshing = false
     @State private var refreshFailed = false
+    @State private var loadingRequest: Request?
+    @State private var pendingRefresh = false
+    @State private var lastCompleted: Date?
     @State private var selectedActivity: String?
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var phase
@@ -61,6 +64,11 @@ struct StatsView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                         }
                         overview(stats)
+                        if stats.detailsReady { qualitySummary(stats) }
+                        else {
+                            Text("Entfernungen sind noch ungeprüfte gespeicherte Werte. Die Diagramme folgen nach der Plausibilitätsprüfung.")
+                                .font(.caption).foregroundStyle(Theme.ink2).cardStyle()
+                        }
                         NavigationLink {
                             WrappedView()
                         } label: {
@@ -69,18 +77,19 @@ struct StatsView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                         }.buttonStyle(MotionPressStyle())
                         ReviewCard()
-                        monthsCard(stats)
-                        yearComparisonCard(stats)
-                        heatmapLink
+                        if stats.detailsReady {
+                            monthsCard(stats)
+                            yearComparisonCard(stats)
+                        }
                         NavigationLink {
                             QualityInspector()
                         } label: {
                             Label(Locale.current.language.languageCode == .german ? "Datenqualität · alle Jahre" : "Data quality · all years", systemImage: "checkmark.shield")
                                 .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                         }
-                        weekdayCard(stats)
-                        recordsCard(stats)
                         if stats.detailsReady {
+                            weekdayCard(stats)
+                            recordsCard(stats)
                             activitiesCard(stats)
                             placesCard(stats)
                         } else {
@@ -110,14 +119,17 @@ struct StatsView: View {
                 refreshFailed = false
                 failed = false
             }
-            .onChange(of: phase) { if phase == .active { invalidate() } }
-            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in
+            .onChange(of: phase) { if phase == .active, lastCompleted.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true { invalidate() } }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in
                 if !ImportCoordinator.shared.busy { invalidate() }
             }
             .onChange(of:ImportCoordinator.shared.busy) { _, busy in
-                invalidate()
+                if busy {
+                    cache.removeAll(); cacheOrder.removeAll()
+                    pendingRefresh = false; loadingRequest = nil; revision += 1
+                } else { invalidate() }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)) { _ in invalidate() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in invalidate() }
             .navigationDestination(for: PersistentIdentifier.self) { id in
                 StatsDayDestination(id: id)
             }
@@ -150,6 +162,9 @@ struct StatsView: View {
         // Keep the last snapshot for this filter visible during same-filter refresh.
         refreshing = snapshot != nil
         refreshFailed = false
+        // Finish a running scan before processing save/CloudKit bursts. Repeated
+        // notifications request at most one follow-up rather than canceling it.
+        if loadingRequest != nil { pendingRefresh = true; return }
         revision += 1
     }
 
@@ -160,7 +175,17 @@ struct StatsView: View {
         failed = false
         refreshFailed = false
         refreshing = snapshot != nil
-        defer { if requested == Request(year: year, revision: revision) { refreshing = false } }
+        loadingRequest = requested
+        pendingRefresh = false
+        defer {
+            if loadingRequest == requested {
+                loadingRequest = nil
+                refreshing = false
+                if pendingRefresh && !Task.isCancelled && !ImportCoordinator.shared.busy {
+                    pendingRefresh = false; revision += 1
+                }
+            }
+        }
         if let cached = cache[key] {
             snapshot = cached
             return
@@ -181,6 +206,8 @@ struct StatsView: View {
             try Task.checkCancellation()
             guard requested == Request(year: year, revision: revision) else { return }
             snapshot = result
+            lastCompleted = .now
+            guard !pendingRefresh else { return }
             cache[key] = result
             cacheOrder.removeAll { $0 == key }
             cacheOrder.append(key)
@@ -249,34 +276,26 @@ struct StatsView: View {
         }
     }
 
-    private var heatmapLink: some View {
-        NavigationLink {
-            HeatmapView(year: year)
-        } label: {
-            HStack(spacing: Theme.Spacing.m) {
-                Image(systemName: "flame.fill")
-                    .font(.title2)
-                    .foregroundStyle(Color("HeatLine"))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Heatmap")
-                        .font(.display(.headline))
-                        .foregroundStyle(Theme.ink)
-                    Text("Alle Wege auf einer Karte, häufige Strecken leuchten")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.ink2)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(Theme.ink2)
+    private func qualitySummary(_ stats: StatsModel) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Label("Plausibilitätsprüfung", systemImage: "checkmark.shield").font(.display(.headline))
+            Text("Statistik aus gespeicherten Wegen, ohne markierte Extremwerte und byte-identische Mehrfachwege. Originaldaten unverändert.")
+                .font(.caption).foregroundStyle(Theme.ink2)
+            if abs(stats.rawTotalMeters - stats.totalMeters) > 1 {
+                record("Gespeicherte Tagessummen", Formatting.distance(stats.rawTotalMeters), detail: nil)
             }
-            .cardStyle()
-        }
-        .buttonStyle(MotionPressStyle())
+            if stats.excludedTracks > 0 { record("Ausgeschlossene Wege", stats.excludedTracks.formatted(), detail: nil) }
+            if stats.duplicateTracks > 0 { record("Identische Mehrfachwege", stats.duplicateTracks.formatted(), detail: nil) }
+            if stats.duplicateDays > 0 { record("Zusätzliche Tagesdatensätze", stats.duplicateDays.formatted(), detail: nil) }
+            if stats.unverifiedTracks > 0 { record("Ohne prüfbare Dauer", stats.unverifiedTracks.formatted(), detail: nil) }
+            Text("Grenze: 1.200 km/h im Durchschnitt. Fehlende Zeitangaben bleiben enthalten und sind ungeprüft.")
+                .font(.caption2).foregroundStyle(Theme.ink2)
+        }.frame(maxWidth: .infinity, alignment: .leading).cardStyle()
     }
 
     private func overview(_ stats: StatsModel) -> some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.m) {
-            tile("Strecke", Formatting.distance(stats.totalMeters), symbol: "point.topleft.down.to.point.bottomright.curvepath")
+            tile(stats.detailsReady ? "Strecke" : "Strecke · ungeprüft", Formatting.distance(stats.totalMeters), symbol: "point.topleft.down.to.point.bottomright.curvepath")
             tile("Tage", "\(stats.dayCount)", symbol: "calendar")
             tile("Ø pro Tag", Formatting.distance(stats.averageMeters), symbol: "divide")
             tile("Orteinträge", stats.detailsReady ? stats.visitCount.formatted() : "…", symbol: "mappin.and.ellipse")

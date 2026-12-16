@@ -47,7 +47,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented:$showImport) { ImportDashboard().presentationDetents([.large]).presentationDragIndicator(.visible) }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(.never)
         .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { onboardingDone = !$0 })) {
             OnboardingView()
         }

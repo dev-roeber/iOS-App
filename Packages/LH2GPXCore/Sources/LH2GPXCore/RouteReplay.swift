@@ -17,8 +17,44 @@ public struct RouteReplay: Sendable {
     public let segments: [Range<Int>]
     private let offsets: [Double]
     private let distances: [Double]
+    private let breaks: Set<Int>
+    public let omittedPoints: Int
+
+    /// Original coordinates and timestamps stay untouched. Minute-resolution exports
+    /// can repeat times; identical positions collapse, conflicting positions are
+    /// omitted and force a discontinuity rather than inventing time or movement.
+    public static func preparing(_ source: [TrackPoint], maxGap: TimeInterval = 300) throws -> RouteReplay {
+        guard source.count <= 50_000 else { throw Failure.tooLarge }
+        var points: [TrackPoint] = [], breaks = Set<Int>()
+        var i = 0, pendingBreak = false
+        var previous: Date?
+        while i < source.count {
+            if i.isMultiple(of: 512) { try Task.checkCancellation() }
+            let first = source[i]
+            guard first.isValid, let time = first.timestamp, time.timeIntervalSinceReferenceDate.isFinite,
+                  previous.map({ time > $0 }) ?? true else { throw Failure.invalidTrack }
+            var end = i + 1, conflict = false
+            while end < source.count, source[end].timestamp == time {
+                let other = source[end]
+                guard other.isValid else { throw Failure.invalidTrack }
+                if other.latitude != first.latitude || other.longitude != first.longitude { conflict = true }
+                end += 1
+            }
+            if conflict { pendingBreak = true }
+            else {
+                if pendingBreak && !points.isEmpty { breaks.insert(points.count) }
+                points.append(first); pendingBreak = false
+            }
+            previous = time; i = end
+        }
+        return try RouteReplay(points: points, maxGap: maxGap, breaks: breaks, omitted: source.count - points.count)
+    }
 
     public init(points: [TrackPoint], maxGap: TimeInterval = 300) throws {
+        try self.init(points: points, maxGap: maxGap, breaks: [], omitted: 0)
+    }
+
+    private init(points: [TrackPoint], maxGap: TimeInterval, breaks: Set<Int>, omitted: Int) throws {
         guard points.count <= 50_000 else { throw Failure.tooLarge }
         guard maxGap.isFinite, maxGap > 0 else { throw Failure.invalidGap }
         guard points.count >= 2, let start = points.first?.timestamp,
@@ -31,7 +67,7 @@ public struct RouteReplay: Sendable {
             let t = date.timeIntervalSince(start)
             guard t.isFinite, index == 0 || t > offsets[index - 1] else { throw Failure.invalidTrack }
             if index > 0 {
-                if t - offsets[index - 1] > maxGap {
+                if breaks.contains(index) || t - offsets[index - 1] > maxGap {
                     segments.append(segmentStart..<index)
                     segmentStart = index
                 } else {
@@ -44,6 +80,7 @@ public struct RouteReplay: Sendable {
         guard let duration = offsets.last, duration > 0 else { throw Failure.invalidTrack }
         self.points = points; self.duration = duration; self.maxGap = maxGap
         self.offsets = offsets; self.distances = distances; self.segments = segments
+        self.breaks = breaks; self.omittedPoints = omitted
     }
 
     /// O(log n) lookup. No decoding, sorting, or fetching per display tick.
@@ -61,7 +98,7 @@ public struct RouteReplay: Sendable {
             return Sample(point: a, date: date, meters: distances[lo], speed: nil, isInterpolated: false)
         }
         let b = points[lo + 1], dt = offsets[lo + 1] - offsets[lo]
-        guard dt <= maxGap else {
+        guard dt <= maxGap, !breaks.contains(lo + 1) else {
             return Sample(point: nil, date: date, meters: distances[lo], speed: nil, isInterpolated: false)
         }
         let f = (t - offsets[lo]) / dt

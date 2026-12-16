@@ -48,3 +48,16 @@ private func replayPoint(_ seconds: Double, _ lon: Double, elevation: Double? = 
     #expect(path.sample(at: 0).point?.elevation == nil)
     #expect(path.sample(at: 5).point?.elevation == nil)
 }
+
+@Test func replayPreparationHandlesMinuteResolutionWithoutInventingTime() throws {
+    let a = replayPoint(0, 8), b = replayPoint(60, 8.01)
+    let path = try RouteReplay.preparing([a, a, b, replayPoint(60, 8.02), replayPoint(120, 8.03), replayPoint(180, 8.04)])
+    #expect(path.omittedPoints == 3)
+    #expect(path.points.count == 3)
+    #expect(path.segments == [0..<1, 1..<3])
+    #expect(path.sample(at: 60).point == nil)
+    #expect(path.sample(at: 120).point?.longitude == 8.03)
+    #expect(path.sample(at: 150).isInterpolated)
+    #expect(path.sample(at: 120).meters == 0)
+    #expect(throws: RouteReplay.Failure.invalidTrack) { try RouteReplay.preparing([b, a]) }
+}

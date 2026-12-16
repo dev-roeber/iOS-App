@@ -111,3 +111,12 @@ import LH2GPXCore
     #expect(months.map(\.cumulativeMeters) == [200, 510])
     #expect(months.last?.cumulativeMeters == stats.totalMeters)
 }
+
+@Test func dashboardDistancePreservesUntimedTracksAndExcludesImpossibleSpeed() {
+    let start = Date(timeIntervalSince1970: 0), end = start.addingTimeInterval(900)
+    #expect(DashboardDistance.assess(meters: 9_674_000, start: start, end: end) == .excluded)
+    #expect(DashboardDistance.assess(meters: 250_000, start: start, end: end) == .accepted)
+    #expect(DashboardDistance.assess(meters: 500, start: nil, end: nil) == .unverified)
+    #expect(DashboardDistance.assess(meters: .infinity, start: start, end: end) == .excluded)
+    #expect(DashboardDistance.assess(meters: 0, start: nil, end: nil) == .accepted)
+}
