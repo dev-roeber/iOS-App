@@ -19,6 +19,9 @@ nonisolated struct ImportSnapshot: Sendable {
     var skipped = 0
     var metadataEntries = 0
     var partialEntries = 0
+    var invalidGPXPoints = 0
+    var undatedGPXRecords = 0
+    var recoveryCountsMayDiffer = false
     var preparedTracks = 0
     var preparedVisits = 0
     var preparedPoints = 0
@@ -205,20 +208,24 @@ nonisolated enum ImportService {
                     state.bytes = 0; state.totalBytes = 0
                     publish(force:true)
                     let fallback = url.deletingPathExtension().lastPathComponent
-                    try GPXParser.stream(fileAt:local,progress:{ done,total in
+                    let diagnostics = try GPXParser.stream(fileAt:local,progress:{ done,total in
                         state.bytes = done; state.totalBytes = total
                         publish()
                     }) { record in
                         state.entries += 1
                         switch record {
                         case .track(let track):
-                            let date = track.points.compactMap(\.timestamp).min() ?? fallbackDate
+                            let first = track.points.compactMap(\.timestamp).min()
+                            if first == nil { state.undatedGPXRecords += 1 }
+                            let date = first ?? fallbackDate
                             try append(StagedImportRecord(kind:.gpxTrack,date:date,name:track.name.isEmpty ? fallback : track.name,points:track.points))
                         case .waypoint(let w):
+                            if w.point.timestamp == nil { state.undatedGPXRecords += 1 }
                             try append(StagedImportRecord(kind:.gpxWaypoint,date:w.point.timestamp ?? fallbackDate,name:w.name,
                                 latitude:w.point.latitude,longitude:w.point.longitude,start:w.point.timestamp,end:nil,placeID:Visit.importedWaypointMarker))
                         }
                     }
+                    state.invalidGPXPoints += diagnostics.invalidPoints
                 }
                 publish(force:true)
             }
@@ -237,7 +244,7 @@ nonisolated enum ImportService {
                 publish()
                 if state.validatedDays.isMultiple(of:8) { await Task.yield() }
             }
-            var checkpoint = ImportCheckpoint(files:state.files,tracks:state.preparedTracks,visits:state.preparedVisits,points:state.preparedPoints,skipped:state.skipped,batches:batches)
+            var checkpoint = ImportCheckpoint(files:state.files,tracks:state.preparedTracks,visits:state.preparedVisits,points:state.preparedPoints,skipped:state.skipped,batches:batches,metadataEntries:state.metadataEntries,partialEntries:state.partialEntries,undatedGPXRecords:state.undatedGPXRecords,invalidGPXPoints:state.invalidGPXPoints)
             state.activeBatch = nil
             state.phase = .preview
             publish(force:true)
@@ -362,6 +369,11 @@ nonisolated enum ImportService {
         state.file = job.files; state.preparedDays = job.batches.count
         state.preparedTracks = job.tracks; state.preparedVisits = job.visits; state.preparedPoints = job.points
         state.skipped = job.skipped; state.summary = job.counts; state.recovery = true
+        state.metadataEntries = job.metadataEntries ?? 0; state.partialEntries = job.partialEntries ?? 0
+        state.undatedGPXRecords = job.undatedGPXRecords ?? 0; state.invalidGPXPoints = job.invalidGPXPoints ?? 0
+        // A DB commit can survive a crash before its cursor advance. Exact
+        // merge remains safe; historical inserted-vs-duplicate counts are not provable.
+        state.recoveryCountsMayDiffer = true
         state.stagedBytes = job.batches.dropFirst(job.counts.days).reduce(0){ $0+$1.bytes }
         state.phase = .validating
         let began = ContinuousClock.now

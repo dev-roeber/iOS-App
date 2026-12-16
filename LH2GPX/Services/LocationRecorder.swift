@@ -275,7 +275,12 @@ final class LocationRecorder {
     func checkpoint() { if isRecording { writeDraft() } }
     private func persistDraft() throws {
         guard let startDate else { throw CocoaError(.fileWriteUnknown) }
-        try RecordingJournal.append(folder:Self.journalURL,start:startDate,points:points,waypoints:waypoints)
+        var directory = Self.journalURL
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        try FileManager.default.setAttributes([.protectionKey:FileProtectionType.completeUntilFirstUserAuthentication],ofItemAtPath:directory.path)
+        var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        try RecordingJournal.append(folder:directory,start:startDate,points:points,waypoints:waypoints)
         unsavedCount = 0; lastDraftWrite = .now
     }
     private func writeDraft() {
@@ -293,25 +298,25 @@ final class LocationRecorder {
         guard Self.hasDraft || recoveryPending else { return }
         do {
             if recoveryPending, !self.points.isEmpty || !self.waypoints.isEmpty { try persistDraft() }
-            let draft: Draft
+            let start:Date
+            let points:[TrackPoint], waypoints:[TrackPoint]
             if FileManager.default.fileExists(atPath: Self.journalURL.path) {
                 let snapshot = try RecordingJournal.load(folder:Self.journalURL)
-                draft = Draft(start:snapshot.start,points:PointCodec.encode(snapshot.points),waypoints:PointCodec.encode(snapshot.waypoints))
+                start = snapshot.start; points = snapshot.points; waypoints = snapshot.waypoints
             } else if FileManager.default.fileExists(atPath: Self.envelopeURL.path) {
-                draft = try JSONDecoder().decode(Draft.self, from: Data(contentsOf: Self.envelopeURL))
+                let draft = try JSONDecoder().decode(Draft.self,from:Data(contentsOf:Self.envelopeURL))
+                start = draft.start; points = try PointCodec.decode(draft.points); waypoints = try PointCodec.decode(draft.waypoints)
             } else {
-                let blob = try Data(contentsOf: Self.draftURL)
-                let decoded = try PointCodec.decode(blob)
-                draft = Draft(start: UserDefaults.standard.object(forKey: Self.draftStartKey) as? Date ?? decoded.first?.timestamp ?? .now, points: blob, waypoints: PointCodec.encode([]))
+                points = try PointCodec.decode(Data(contentsOf:Self.draftURL))
+                start = UserDefaults.standard.object(forKey:Self.draftStartKey) as? Date ?? points.first?.timestamp ?? .now
+                waypoints = []
             }
-            let points = try PointCodec.decode(draft.points)
-            let waypoints = try PointCodec.decode(draft.waypoints)
             guard !points.isEmpty || !waypoints.isEmpty else {
                 try Self.clearDraft(); recoveryPending = false
                 message = String(localized: "Keine GPS-Punkte aufgenommen.")
                 return
             }
-            _ = try Self.save(points: points, start: draft.start, name: String(localized: "Wiederhergestellte Aufnahme"), waypoints: waypoints, in: context)
+            _ = try Self.save(points: points, start: start, name: String(localized: "Wiederhergestellte Aufnahme"), waypoints: waypoints, in: context)
             try Self.clearDraft()
             recoveryPending = false; self.points = []; self.waypoints = []
             distanceMeters = 0; startDate = nil

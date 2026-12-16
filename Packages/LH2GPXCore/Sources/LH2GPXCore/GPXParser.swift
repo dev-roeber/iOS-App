@@ -81,7 +81,11 @@ extension GPXParser {
 
     /// Streams segments rather than concatenating separate trkseg elements.
     /// Long segments are split with one shared endpoint to preserve distance.
-    public static func stream(fileAt url:URL,progress:((Int64,Int64)->Void)? = nil,onRecord:@escaping (StreamRecord)throws->Void) throws {
+    public struct StreamDiagnostics: Sendable {
+        public let invalidPoints: Int
+    }
+    @discardableResult
+    public static func stream(fileAt url:URL,progress:((Int64,Int64)->Void)? = nil,onRecord:@escaping (StreamRecord)throws->Void) throws -> StreamDiagnostics {
         guard let input = InputStream(url:url) else { throw ParseError.invalidXML("file") }
         let size = Int64((try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
         let delegate = StreamDelegate(emit:onRecord,readProgress:{
@@ -98,6 +102,7 @@ extension GPXParser {
         guard valid,delegate.root,delegate.closed else { throw ParseError.invalidXML("invalid GPX") }
         guard delegate.count>0 else { throw ParseError.noTracks }
         if size>0 { progress?(size,size) }
+        return StreamDiagnostics(invalidPoints:delegate.invalidPoints)
     }
 
     private final class StreamDelegate:NSObject,XMLParserDelegate {
@@ -108,6 +113,7 @@ extension GPXParser {
         var root = false
         var closed:Bool { root && stack.isEmpty }
         var count = 0
+        var invalidPoints = 0
         private var stack:[String] = []
         private var trackName = ""
         private var waypointName:String?
@@ -180,10 +186,11 @@ extension GPXParser {
                     if let point {
                         points.append(point)
                         if points.count >= 20_000 { try flush(keepEnd:true) }
-                    } else { try flush() }
+                    } else { invalidPoints += 1; try flush() }
                     point = nil
                 case "wpt":
                     if let point { try send(.waypoint(GPXWaypoint(name:waypointName,point:point))) }
+                    else { invalidPoints += 1 }
                     point = nil
                 case "trkseg","rte": try flush()
                 default: break

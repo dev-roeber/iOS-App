@@ -323,6 +323,8 @@ struct ImportDashboard: View {
             metric(de ? "JSON ohne nutzbare Datensätze" : "JSON without usable records",progress.skipped,"exclamationmark.triangle")
             if progress.metadataEntries > 0 { metric(de ? "Davon reine Timeline-Metadaten" : "Of these: timeline metadata",progress.metadataEntries,"doc.text") }
             if progress.partialEntries > 0 { metric(de ? "Teilweise ungültige Einträge" : "Partially invalid entries",progress.partialEntries,"exclamationmark.triangle") }
+            if progress.invalidGPXPoints > 0 { metric(de ? "Ungültige GPX-Punkte" : "Invalid GPX points",progress.invalidGPXPoints,"exclamationmark.triangle") }
+            if progress.undatedGPXRecords > 0 { metric(de ? "GPX ohne Datum" : "Undated GPX records",progress.undatedGPXRecords,"calendar.badge.exclamationmark") }
             if progress.extremeTracks > 0 { metric(de ? "Unplausible Wegstrecken" : "Implausible track distances",progress.extremeTracks,"exclamationmark.shield") }
             if progress.untimedTracks > 0 { metric(de ? "Wege ohne prüfbare Dauer" : "Tracks without verifiable duration",progress.untimedTracks,"clock.badge.questionmark") }
         }
@@ -334,6 +336,12 @@ struct ImportDashboard: View {
             VStack(alignment:.leading,spacing:10) {
                 Text(de ? "Importvorschau" : "Import preview").font(.headline)
                 Text(de ? "Alle ausgewählten Dateien und Tagesbatches wurden geprüft. Noch keine Datenbankänderung. Duplikate werden erst beim Speichern ermittelt." : "All selected files and day batches have been validated. No database changes yet. Duplicates are identified during saving.")
+                if progress.undatedGPXRecords > 0 {
+                    Label(de ? "GPX ohne Zeitstempel wird dem Importtag zugeordnet. Die ursprünglichen Zeitstempel bleiben leer. Prüfe dies vor der Freigabe." : "Undated GPX records are assigned to the import day. Original timestamps remain empty. Review before approval.",systemImage:"calendar.badge.exclamationmark").foregroundStyle(.secondary)
+                }
+                if progress.invalidGPXPoints > 0 {
+                    Label(de ? "Ungültige GPS-Punkte wurden ausgelassen. Lücken werden nicht verbunden." : "Invalid GPS points were omitted. Gaps are not connected.",systemImage:"exclamationmark.triangle").foregroundStyle(.secondary)
+                }
                 if progress.replace {
                     Text(de ? "Ersetzen: Google-Daten betroffener Tage werden gelöscht. Keine automatische Wiederaufnahme." : "Replacement deletes Google data on affected days. No automatic resume.").foregroundStyle(.orange)
                 }
@@ -346,6 +354,9 @@ struct ImportDashboard: View {
     }
     @ViewBuilder private var savedCard:some View {
         Text(de ? "Lokal gespeichert" : "Saved locally").font(.headline)
+        if progress.recoveryCountsMayDiffer {
+            Text(de ? "Nach Wiederaufnahme können zuvor bestätigte Speicherungen als Duplikate gezählt werden. Die Daten bleiben erhalten; die Aufteilung neu/dupliziert ist nicht exakt rekonstruierbar." : "After recovery, prior committed records may count as duplicates. Data is retained; the new/duplicate breakdown cannot be reconstructed exactly.").font(.caption).foregroundStyle(.secondary)
+        }
         LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:8) {
             metric(de ? "Tage" : "Days",progress.summary.days,"calendar.badge.checkmark")
             metric(de ? "Neue Wege" : "New tracks",progress.summary.tracks,"checkmark.circle")

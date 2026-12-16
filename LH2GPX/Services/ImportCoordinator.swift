@@ -164,7 +164,7 @@ final class ImportCoordinator {
             }
             self.worker = nil
             let entry = ImportHistoryEntry(date:.now,status:snapshot.phase == .done ? "done" : snapshot.phase == .cancelled ? "cancelled" : "failed",
-                counts:snapshot.summary,files:snapshot.files,elapsed:snapshot.elapsed,resumed:resumeJob)
+                counts:snapshot.summary,files:snapshot.files,elapsed:snapshot.elapsed,resumed:resumeJob,countsMayDiffer:snapshot.recoveryCountsMayDiffer)
             history.insert(entry,at:0)
             history = Array(history.prefix(30))
             saveHistory()
@@ -301,4 +301,5 @@ nonisolated struct ImportHistoryEntry: Codable, Identifiable, Sendable {
     let files:Int
     let elapsed:Double
     let resumed:Bool
+    let countsMayDiffer:Bool?
 }

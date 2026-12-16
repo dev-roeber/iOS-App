@@ -116,3 +116,16 @@ import Testing
     #expect(!MapRenderProfile.joins(a,c))
     #expect(MapRenderProfile.joins(a,c,estimated:true))
 }
+
+@Test func gpxStreamCountsInvalidPointsAndKeepsGap() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:dir) }
+    try Data("""
+    <gpx><trk><trkseg><trkpt lat="53" lon="8"/><trkpt lat="999" lon="8"/><trkpt lat="53" lon="9"/></trkseg></trk></gpx>
+    """.utf8).write(to:dir)
+    var tracks:[GPXTrack] = []
+    let diagnostics = try GPXParser.stream(fileAt:dir) { if case .track(let t) = $0 { tracks.append(t) } }
+    #expect(diagnostics.invalidPoints == 1)
+    #expect(tracks.count == 2)
+    #expect(tracks.allSatisfy { $0.points.count == 1 })
+}

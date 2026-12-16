@@ -15,14 +15,20 @@ public struct ImportCheckpoint: Codable, Sendable {
     public let visits:Int
     public let points:Int
     public let skipped:Int
+    public let metadataEntries:Int?
+    public let partialEntries:Int?
+    public let undatedGPXRecords:Int?
+    public let invalidGPXPoints:Int?
     public let batches:[ImportStaging.BatchReference]
     public var counts = Counts()
     public var approved = false
     public var paused = false
-    public init(files:Int,tracks:Int,visits:Int,points:Int,skipped:Int,batches:[ImportStaging.DayBatch]) {
+    public init(files:Int,tracks:Int,visits:Int,points:Int,skipped:Int,batches:[ImportStaging.DayBatch],metadataEntries:Int? = nil,partialEntries:Int? = nil,undatedGPXRecords:Int? = nil,invalidGPXPoints:Int? = nil) {
         version = 1; id = UUID(); created = .now
         self.files = files; self.tracks = tracks; self.visits = visits; self.points = points; self.skipped = skipped
         self.batches = batches.map(ImportStaging.BatchReference.init)
+        self.metadataEntries = metadataEntries; self.partialEntries = partialEntries
+        self.undatedGPXRecords = undatedGPXRecords; self.invalidGPXPoints = invalidGPXPoints
     }
     private static let name = "checkpoint.json"
     public var remaining:Int { max(0,batches.count-counts.days) }
@@ -67,6 +73,8 @@ public struct ImportCheckpoint: Codable, Sendable {
               (1...ImportStaging.maxDays).contains(value.batches.count),
               (0...value.batches.count).contains(value.counts.days),
               [value.tracks,value.visits,value.points,value.skipped,value.counts.tracks,value.counts.visits,value.counts.points,value.counts.duplicates,value.counts.replaced,value.counts.similarVisits].allSatisfy({ $0>=0 }),
+              [value.metadataEntries,value.partialEntries,value.undatedGPXRecords,value.invalidGPXPoints].compactMap({$0}).allSatisfy({$0 >= 0}),
+              (value.metadataEntries ?? 0) <= value.skipped,
               value.counts.replaced==0,Set(value.batches.map(\.filename)).count==value.batches.count,
               value.batches.allSatisfy({ UUID(uuidString:$0.filename) != nil && $0.bytes>0 && $0.bytes<=ImportStaging.maxDayBytes && $0.records>0 && $0.records<=ImportStaging.maxDayRecords }),
               value.batches.reduce(Int64(0),{ $0+$1.bytes })<=ImportStaging.maxTotalBytes,
