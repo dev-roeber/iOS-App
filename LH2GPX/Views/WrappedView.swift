@@ -35,6 +35,7 @@ struct WrappedView: View {
     @State private var page = 0
     @State private var autoplay = false
     @State private var cacheUsable = true
+    @State private var resultStale = false
 
     private var interval: DateInterval? {
         let calendar = Calendar.current
@@ -51,6 +52,7 @@ struct WrappedView: View {
     }
 
     var body: some View {
+        ScrollViewReader { reader in
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                 selection
@@ -73,7 +75,7 @@ struct WrappedView: View {
                     if result.dayCount == 0 {
                         ContentUnavailableView("Keine Daten im Zeitraum", systemImage: "calendar.badge.exclamationmark")
                     } else {
-                        recap(result, request: request)
+                        recap(result, request: request).id("wrapped.recap")
                     }
                 } else if failed {
                     VStack(alignment:.leading) {
@@ -82,11 +84,19 @@ struct WrappedView: View {
                             .buttonStyle(.glass)
                     }.cardStyle()
                 } else if request != nil {
-                    MotionLoadingLabel(title: "Rückblick wird vorbereitet …")
-                        .frame(maxWidth: .infinity).cardStyle()
+                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                        MotionLoadingLabel(title: "Rückblick wird vorbereitet …")
+                        Button("Abbrechen") { clear() }.buttonStyle(.glass)
+                    }.frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                 }
             }
             .padding(Theme.Spacing.l)
+        }
+        .onChange(of: result?.dayCount) {
+            if let result, result.dayCount > 0 {
+                withAnimation(motion.animation(.navigation)) { reader.scrollTo("wrapped.recap", anchor: .top) }
+            }
+        }
         }
         .background(Theme.background)
         .navigationTitle("LH2GPX Wrapped")
@@ -120,17 +130,17 @@ struct WrappedView: View {
         .onChange(of: scenePhase) { _, value in if value != .active { autoplay = false } }
         .onChange(of: motion.level) { _, value in if value < .balanced { autoplay = false } }
         .onDisappear { autoplay = false }
-        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in cacheUsable = false }
-        .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in cacheUsable = false }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in cacheUsable = false; if request != nil { resultStale = true } }
+        .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in cacheUsable = false; if request != nil { resultStale = true } }
         .onChange(of: period) { clear() }
         .onChange(of: anchor) { clear() }
         .onChange(of: end) { clear() }
-        .onChange(of: ImportCoordinator.shared.busy) { _, busy in if busy { clear() } }
+        .onChange(of: ImportCoordinator.shared.busy) { _, busy in if busy { cacheUsable = false; clear() } }
         .onChange(of: ImportCoordinator.shared.benchmarkRunning) { _, busy in if busy { clear() } }
     }
 
     private func clear() {
-        request = nil; result = nil; failed = false; page = 0; autoplay = false
+        request = nil; result = nil; failed = false; resultStale = false; page = 0; autoplay = false
     }
 
     private var selection: some View {
@@ -166,6 +176,12 @@ struct WrappedView: View {
                  request.interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))
                 .font(.subheadline).foregroundStyle(.secondary)
             Text("Momentaufnahme bei Erstellung · Originaldaten unverändert").font(.caption2).foregroundStyle(Theme.ink2)
+            if resultStale {
+                Label("Daten seit der Erstellung möglicherweise geändert.", systemImage: "arrow.clockwise")
+                    .font(.caption).foregroundStyle(Theme.ink2)
+                Button("Rückblick aktualisieren") { clear(); self.request = Request(interval: request.interval) }
+                    .buttonStyle(.glass)
+            }
             HStack(spacing: 5) {
                 ForEach(0..<4) { index in
                     Capsule().fill(index <= page ? Theme.accent : Theme.ink2.opacity(0.25)).frame(height: 4)

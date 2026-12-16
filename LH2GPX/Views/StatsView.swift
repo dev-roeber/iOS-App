@@ -30,6 +30,7 @@ struct StatsView: View {
     @State private var cacheValid = false
     @State private var monthMetric: MonthMetric = .distance
     @State private var selectedMonth: Date?
+    @State private var showAllMonths = false
     @State private var selectedWeekday: String?
 
     private enum MonthMetric: String, CaseIterable {
@@ -377,7 +378,11 @@ struct StatsView: View {
     }
 
     private func monthsCard(_ stats: StatsModel) -> some View {
-        let months = stats.historyMonths
+        let allMonths = stats.historyMonths
+        let cutoff = allMonths.last.flatMap { Calendar.current.date(byAdding: .month, value: -23, to: $0.month) }
+        let recent = allMonths.filter { month in cutoff.map { month.month >= $0 } ?? true }
+        let canNarrow = recent.count < allMonths.count
+        let months = showAllMonths || !canNarrow ? allMonths : recent
         let selected = selectedMonth.flatMap { date in months.first { Calendar.current.isDate($0.month, equalTo: date, toGranularity: .month) } }
         return card("Monatsverlauf", symbol: "chart.bar.fill") {
             Picker("Kennzahl", selection: $monthMetric) {
@@ -386,6 +391,18 @@ struct StatsView: View {
                 }
             }
             .pickerStyle(.menu)
+            if canNarrow {
+                Toggle("Gesamten Monatsverlauf anzeigen", isOn: $showAllMonths)
+                    .font(.subheadline)
+                if !showAllMonths {
+                    Text("Letzte 24 Monate im Datenbestand. Gesamtsummen bleiben unverändert.")
+                        .font(.caption).foregroundStyle(Theme.ink2)
+                }
+            }
+            if monthMetric == .cumulative {
+                Text("Kumulierte Strecke seit Beginn des gewählten Statistikzeitraums.")
+                    .font(.caption).foregroundStyle(Theme.ink2)
+            }
             Chart {
                 ForEach(months) { month in
                     if monthMetric == .cumulative {
@@ -401,11 +418,14 @@ struct StatsView: View {
                     RuleMark(x: .value("Monat", selected.month)).foregroundStyle(Theme.ink2)
                 }
             }
-            .chartXSelection(value: $selectedMonth)
+            .chartXSelection(value: Binding(get: { selectedMonth }, set: { value in
+                selectedMonth = value.flatMap { Calendar.current.dateInterval(of: .month, for: $0)?.start }
+            }))
+            .onChange(of: showAllMonths) { selectedMonth = nil }
             .animation(motion.charts ? motion.animation(.content) : nil, value: monthMetric)
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }
             .chartYAxisLabel(monthMetric.isDistance ? Formatting.distanceUnitSymbol : "Tage")
-            .frame(height: 200)
+            .frame(height: typeSize.isAccessibilitySize ? 250 : 210)
             Picker("Monat auswählen", selection: $selectedMonth) {
                 Text("Monat auswählen").tag(Date?.none)
                 ForEach(months) { month in

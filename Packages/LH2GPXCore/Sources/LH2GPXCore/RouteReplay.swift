@@ -19,6 +19,7 @@ public struct RouteReplay: Sendable {
     private let distances: [Double]
     private let breaks: Set<Int>
     public let omittedPoints: Int
+    public let implausibleSteps: Int
 
     /// Original coordinates and timestamps stay untouched. Minute-resolution exports
     /// can repeat times; identical positions collapse, conflicting positions are
@@ -60,18 +61,24 @@ public struct RouteReplay: Sendable {
         guard points.count >= 2, let start = points.first?.timestamp,
               start.timeIntervalSinceReferenceDate.isFinite else { throw Failure.invalidTrack }
         var offsets = [Double](), distances = [Double](), segments = [Range<Int>]()
-        var segmentStart = 0, distance = 0.0
+        var segmentStart = 0, distance = 0.0, rejectedSteps = 0
+        var discontinuities = breaks
         for (index, point) in points.enumerated() {
             if index.isMultiple(of: 512) { try Task.checkCancellation() }
             guard point.isValid, let date = point.timestamp, date.timeIntervalSinceReferenceDate.isFinite else { throw Failure.invalidTrack }
             let t = date.timeIntervalSince(start)
             guard t.isFinite, index == 0 || t > offsets[index - 1] else { throw Failure.invalidTrack }
             if index > 0 {
-                if breaks.contains(index) || t - offsets[index - 1] > maxGap {
+                let dt = t - offsets[index - 1]
+                let step = TrackStats.distance(points[index - 1], point)
+                let impossible = dt <= maxGap && !breaks.contains(index) &&
+                    (!step.isFinite || step / dt > 1200 / 3.6)
+                if impossible { rejectedSteps += 1; discontinuities.insert(index) }
+                if discontinuities.contains(index) || dt > maxGap {
                     segments.append(segmentStart..<index)
                     segmentStart = index
                 } else {
-                    distance += TrackStats.distance(points[index - 1], point)
+                    distance += step
                 }
             }
             offsets.append(t); distances.append(distance)
@@ -80,7 +87,7 @@ public struct RouteReplay: Sendable {
         guard let duration = offsets.last, duration > 0 else { throw Failure.invalidTrack }
         self.points = points; self.duration = duration; self.maxGap = maxGap
         self.offsets = offsets; self.distances = distances; self.segments = segments
-        self.breaks = breaks; self.omittedPoints = omitted
+        self.breaks = discontinuities; self.omittedPoints = omitted; self.implausibleSteps = rejectedSteps
     }
 
     /// O(log n) lookup. No decoding, sorting, or fetching per display tick.
@@ -107,7 +114,10 @@ public struct RouteReplay: Sendable {
         lon = a.longitude + f * lon
         if lon > 180 { lon -= 360 }; if lon < -180 { lon += 360 }
         let elevation: Double?
-        if let x = a.elevation, let y = b.elevation, x.isFinite, y.isFinite { elevation = x + (y - x) * f }
+        if let x = a.elevation, let y = b.elevation, x.isFinite, y.isFinite {
+            let value = x * (1 - f) + y * f
+            elevation = value.isFinite ? value : nil
+        }
         else { elevation = nil }
         let delta = distances[lo + 1] - distances[lo]
         return Sample(point: TrackPoint(latitude: a.latitude + (b.latitude - a.latitude) * f, longitude: lon, timestamp: date, elevation: elevation),

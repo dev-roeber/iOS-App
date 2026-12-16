@@ -84,3 +84,8 @@ import Testing
     }
     try stream.finish()
 }
+
+@Test func recordingSegmentsRejectNonfiniteTimestamps() {
+    let point = TrackPoint(latitude:53,longitude:8,timestamp:Date(timeIntervalSince1970:.infinity))
+    #expect(throws: CocoaError.self) { try RecordingSegments.split([point],fallback:.now) }
+}

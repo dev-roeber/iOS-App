@@ -68,14 +68,20 @@ private struct RouteReplayView: View {
     @State private var speed = 10.0
     @State private var playing = false
     @State private var focus = 0
+    @State private var retry = 0
 
     var body: some View {
         Group {
             if let replay {
                 replayContent(replay)
             } else if failed {
-                ContentUnavailableView("Wiedergabe nicht verfügbar", systemImage: "clock.badge.exclamationmark",
-                                       description: Text("Nach Prüfung bleiben zu wenige eindeutige GPS-Zeitpunkte oder der Verlauf enthält ungültige Daten."))
+                ContentUnavailableView {
+                    Label("Wiedergabe nicht verfügbar", systemImage: "clock.badge.exclamationmark")
+                } description: {
+                    Text("Nach Prüfung bleiben zu wenige eindeutige GPS-Zeitpunkte oder der Verlauf enthält ungültige Daten.")
+                } actions: {
+                    Button("Erneut versuchen") { failed = false; retry += 1 }.buttonStyle(.glass)
+                }
             } else {
                 MotionLoadingLabel(title: "Strecke wird vorbereitet …")
             }
@@ -84,7 +90,7 @@ private struct RouteReplayView: View {
         .background(Theme.background)
         .navigationTitle("Streckenwiedergabe")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .task(id: retry) {
             guard replay == nil, !track.isGoogleActivity, (2...50_000).contains(track.pointCount),
                   let data = track.pointData, data.count <= 5 + 50_000 * 32 else { failed = replay == nil; return }
             do {
@@ -136,12 +142,13 @@ private struct RouteReplayView: View {
             Text("Höhenprofil · gemessene Stichproben").font(.caption).foregroundStyle(.secondary)
             Chart {
                 ForEach(elevations) { dot in
-                    PointMark(x: .value("s", dot.seconds), y: .value("m", dot.height))
+                    PointMark(x: .value("s", dot.seconds), y: .value("Höhe", Formatting.elevationValue(dot.height)))
                         .foregroundStyle(Theme.accent)
                 }
                 RuleMark(x: .value("s", elapsed)).foregroundStyle(Theme.ink2)
             }
-            .frame(height: 76)
+            .chartYAxisLabel(Formatting.elevationUnitSymbol)
+            .frame(height: 100)
             .accessibilityLabel("Höhenprofil mit aktueller Wiedergabezeit")
         }
     }
@@ -170,7 +177,7 @@ private struct RouteReplayView: View {
                     Spacer()
                     StatValue(title: "Tempo", value: sample.speed.map { Formatting.speed($0) } ?? "—")
                     Spacer()
-                    StatValue(title: "Höhe", value: sample.point?.elevation.map { String(format: "%.0f m", $0) } ?? "—")
+                    StatValue(title: "Höhe", value: sample.point?.elevation.map { Formatting.elevation($0) } ?? "—")
                 }
                 if !elevations.isEmpty {
                     elevationChart
@@ -203,8 +210,12 @@ private struct RouteReplayView: View {
                     .pickerStyle(.segmented)
                 }
                 if replay.omittedPoints > 0 { Text("\(replay.omittedPoints) Punkte mit gleichen Zeitstempeln zusammengefasst oder ausgelassen. Originaldaten unverändert.").font(.caption).foregroundStyle(.secondary) }
+                if replay.implausibleSteps > 0 {
+                    Label("\(replay.implausibleSteps) unplausible GPS-Sprünge nicht verbunden.", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(Theme.ink2)
+                }
                 if motion.level < .balanced { Text("Automatische Wiedergabe pausiert · Zeitregler bleibt verfügbar.").font(.caption).foregroundStyle(.secondary) }
-                Text("Lücken über 5 Minuten und widersprüchliche Zeitpunkte werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.")
+                Text("Lücken über 5 Minuten, widersprüchliche Zeitpunkte und unplausible GPS-Sprünge werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .cardStyle()

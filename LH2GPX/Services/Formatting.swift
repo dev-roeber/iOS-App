@@ -57,7 +57,8 @@ nonisolated enum Formatting {
     }
 
     static func elevation(_ meters: Double) -> String {
-        usesMetric ? format(meters, UnitLength.meters) : format(meters * 3.28084, UnitLength.feet)
+        guard meters.isFinite else { return "—" }
+        return usesMetric ? format(meters, UnitLength.meters) : format(meters * 3.28084, UnitLength.feet)
     }
 
     static func elevationValue(_ meters: Double) -> Double {

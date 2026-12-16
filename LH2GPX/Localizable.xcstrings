@@ -5130,6 +5130,136 @@
           }
         }
       }
+    },
+    "Keine GPS-Punkte aufgenommen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No GPS points recorded."
+          }
+        }
+      }
+    },
+    "Aufnahme gespeichert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording saved."
+          }
+        }
+      }
+    },
+    "Letzte Auswertung · nicht aktuell": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last analysis · not current"
+          }
+        }
+      }
+    },
+    "%@ an %lld Tagen gespeichert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ saved on %lld days."
+          }
+        }
+      }
+    },
+    "%@: %@ an %lld Tagen gespeichert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@ saved on %lld days."
+          }
+        }
+      }
+    },
+    "Prüfe die Privatsphäre-Einstellungen, den freien Speicher und ob exportierbare Daten übrig bleiben. Erstelle die Datei nach einer Änderung der Schutzeinstellungen neu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check privacy settings, available storage, and whether exportable data remains. Create the file again after changing privacy settings."
+          }
+        }
+      }
+    },
+    "%lld unplausible GPS-Sprünge nicht verbunden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld implausible GPS jumps not connected."
+          }
+        }
+      }
+    },
+    "Lücken über 5 Minuten, widersprüchliche Zeitpunkte und unplausible GPS-Sprünge werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaps over 5 minutes, conflicting timestamps, and implausible GPS jumps are not connected. Distance counts connected GPS sections only."
+          }
+        }
+      }
+    },
+    "Gesamten Monatsverlauf anzeigen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show full monthly history"
+          }
+        }
+      }
+    },
+    "Letzte 24 Monate im Datenbestand. Gesamtsummen bleiben unverändert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 24 months in the dataset. Overall totals remain unchanged."
+          }
+        }
+      }
+    },
+    "Kumulierte Strecke seit Beginn des gewählten Statistikzeitraums.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cumulative distance since the start of the selected statistics period."
+          }
+        }
+      }
+    },
+    "Daten seit der Erstellung möglicherweise geändert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data may have changed since creation."
+          }
+        }
+      }
+    },
+    "Rückblick aktualisieren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh recap"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

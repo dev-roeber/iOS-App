@@ -7,6 +7,7 @@ import SwiftUI
 struct DayDetailView: View {
     @Environment(\.motionPolicy) private var motion
     let day: Day
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.modelContext) private var context
     @State private var weather: DayWeatherDetail?
     @State private var weatherInsight: String?
@@ -66,7 +67,7 @@ struct DayDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 GPXExportButton(days: [day])
-                .disabled(day.tracks?.isEmpty ?? true)
+                .disabled((day.tracks?.isEmpty ?? true) && (day.visits?.isEmpty ?? true))
             }
         }
         .task(id:ImportCoordinator.shared.busy) {
@@ -133,12 +134,12 @@ struct DayDetailView: View {
     }
 
     private var summary: some View {
-        HStack(spacing: Theme.Spacing.xl) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                                 count: typeSize.isAccessibilitySize ? 1 : 2), spacing: Theme.Spacing.m) {
             StatValue(title: "Gespeichert", value: Formatting.distance(day.distanceMeters))
-            StatValue(title: "Wege", value: "\(day.displayTracks.count)")
-            StatValue(title: "Orte", value: "\(day.visits?.count ?? 0)")
-            Spacer()
-            if let symbol = day.weatherSymbol {
+            StatValue(title: "Wege", value: day.displayTracks.count.formatted())
+            StatValue(title: "Orteinträge", value: (day.visits ?? []).filter { !$0.isWaypoint }.count.formatted())
+            if AppSettings.weatherEnabled, let symbol = day.weatherSymbol {
                 VStack(spacing: 2) {
                     Image(systemName: symbol)
                         .symbolRenderingMode(.multicolor)

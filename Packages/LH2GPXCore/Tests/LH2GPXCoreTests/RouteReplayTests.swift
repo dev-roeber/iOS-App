@@ -29,8 +29,8 @@ private func replayPoint(_ seconds: Double, _ lon: Double, elevation: Double? = 
 }
 
 @Test func replayUsesShortLongitudeAcrossDateline() throws {
-    let path = try RouteReplay(points: [replayPoint(0, 179), replayPoint(10, -179)])
-    #expect(abs(path.sample(at: 5).point?.longitude ?? 0) == 180)
+    let path = try RouteReplay(points: [replayPoint(0, 179.99), replayPoint(10, -179.99)])
+    #expect(abs(abs(path.sample(at: 5).point?.longitude ?? 0) - 180) < 0.000001)
 }
 
 @Test func replaySyntheticBenchmark() throws {
@@ -60,4 +60,14 @@ private func replayPoint(_ seconds: Double, _ lon: Double, elevation: Double? = 
     #expect(path.sample(at: 150).isInterpolated)
     #expect(path.sample(at: 120).meters == 0)
     #expect(throws: RouteReplay.Failure.invalidTrack) { try RouteReplay.preparing([b, a]) }
+}
+
+@Test func replayDoesNotInterpolateImplausibleSpeed() throws {
+    let path = try RouteReplay.preparing([replayPoint(0, 8), replayPoint(10, 40), replayPoint(70, 40.01)])
+    #expect(path.implausibleSteps == 1)
+    #expect(path.segments == [0..<1, 1..<3])
+    #expect(path.sample(at: 5).point == nil)
+    #expect(path.sample(at: 10).meters == 0)
+    #expect(path.sample(at: 40).point != nil)
+    #expect(path.sample(at: 70).meters > 0)
 }

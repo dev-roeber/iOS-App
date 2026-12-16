@@ -8,7 +8,10 @@ public enum RecordingSegments {
         public let points: [TrackPoint]
     }
     public static func split(_ points:[TrackPoint],fallback:Date,calendar:Calendar = .current,limit:Int = 20_000) throws -> [Segment] {
-        guard limit >= 2, let first = points.first, points.allSatisfy(\.isValid) else { throw CocoaError(.fileReadCorruptFile) }
+        guard limit >= 2, fallback.timeIntervalSinceReferenceDate.isFinite,
+              let first = points.first, points.allSatisfy({ point in
+                  point.isValid && (point.timestamp?.timeIntervalSinceReferenceDate.isFinite ?? true)
+              }) else { throw CocoaError(.fileReadCorruptFile) }
         var result:[Segment] = []
         var day = calendar.startOfDay(for:first.timestamp ?? fallback)
         var part = [first]
