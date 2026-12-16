@@ -12,7 +12,11 @@ struct LH2GPXApp: App {
                 if let container {
                     RootView()
                         .modifier(MotionEnvironment())
-                        .background(PrivacyAnchor().frame(width: 0, height: 0))
+                        // XCTest records the simulator screen. Its isolated DEBUG store
+                        // contains synthetic data only. Production protection is unchanged.
+                        .background {
+                            if !AppSettings.uiTestMode { PrivacyAnchor().frame(width: 0, height: 0) }
+                        }
                         .modelContainer(container)
                         .task {
                             guard !AppSettings.uiTestMode else { return }
@@ -22,7 +26,7 @@ struct LH2GPXApp: App {
                         }
                 } else if failed {
                     ContentUnavailableView {
-                        Label("Datenbank nicht verfügbar", systemImage: "externaldrive.badge.exclamationmark")
+                        Label("Datenbank nicht verfügbar", systemImage: "externaldrive.badge.exclamationmark").accessibilityIdentifier("startup.databaseError")
                     } description: {
                         Text("Die vorhandenen Daten werden nicht gelöscht oder durch eine leere Datenbank ersetzt. Prüfe den freien Speicher und versuche es erneut.")
                     } actions: {

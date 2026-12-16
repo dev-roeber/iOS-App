@@ -48,7 +48,7 @@ struct RootView: View {
         }
         .sheet(isPresented:$showImport) { ImportDashboard().presentationDetents([.large]).presentationDragIndicator(.visible) }
         .tabBarMinimizeBehavior(.never)
-        .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { onboardingDone = !$0 })) {
+        .fullScreenCover(isPresented: Binding(get: { !AppSettings.uiTestMode && !onboardingDone }, set: { onboardingDone = !$0 })) {
             OnboardingView()
         }
         .sheet(isPresented: $navigation.showAssistant, onDismiss: { navigation.assistantQuestion = nil }) {

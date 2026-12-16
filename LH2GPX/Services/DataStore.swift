@@ -17,7 +17,7 @@ enum DataStore {
         if AppSettings.uiTestMode {
             let config = ModelConfiguration(schema:schema,isStoredInMemoryOnly:true,cloudKitDatabase:.none)
             let container = try ModelContainer(for:schema,configurations:config)
-            if ProcessInfo.processInfo.arguments.contains("--seed-synthetic") { SampleData.insert(into:container.mainContext) }
+            if ProcessInfo.processInfo.arguments.contains("--seed-synthetic") { try SampleData.seed(into:container.mainContext) }
             opened = container
             return container
         }

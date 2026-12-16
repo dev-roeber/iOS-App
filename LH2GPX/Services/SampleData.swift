@@ -7,6 +7,10 @@ import SwiftData
 @MainActor
 enum SampleData {
     static func insert(into context: ModelContext) {
+        try? seed(into: context)
+    }
+
+    static func seed(into context: ModelContext) throws {
         let calendar = Calendar.current
         for offset in 0..<5 {
             guard let date = calendar.date(byAdding: .day, value: -offset, to: .now) else { continue }
@@ -24,6 +28,7 @@ enum SampleData {
                 points.append(TrackPoint(latitude: latitude, longitude: longitude, timestamp: time))
             }
             let track = Track(name: "Beispielweg", source: .recording, points: points, activityType: "walking")
+            context.insert(track)
             track.day = day
 
             let visit = Visit(
@@ -33,10 +38,11 @@ enum SampleData {
                 startDate: start.addingTimeInterval(-3600),
                 endDate: start
             )
+            context.insert(visit)
             visit.day = day
             day.recalculateDistance()
         }
-        try? context.save()
+        try context.save()
     }
 }
 #endif

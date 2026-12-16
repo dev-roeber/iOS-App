@@ -7,6 +7,7 @@ import LocalAuthentication
 @MainActor
 final class PrivacyWindowAnchor: UIView {
     private var cover: UIWindow?
+    private weak var protectedWindow: UIWindow?
     private var authentication: LAContext?
     private var manual = false
     private var locked = false
@@ -16,9 +17,14 @@ final class PrivacyWindowAnchor: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         NotificationCenter.default.removeObserver(self)
+        authentication?.invalidate()
+        authentication = nil
         cover?.isHidden = true
         cover = nil
-        guard let scene = window?.windowScene else { return }
+        protectedWindow?.accessibilityElementsHidden = false
+        protectedWindow = nil
+        guard let window, let scene = window.windowScene else { return }
+        protectedWindow = window
         let shield = UIWindow(windowScene: scene)
         shield.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
         shield.backgroundColor = .systemBackground

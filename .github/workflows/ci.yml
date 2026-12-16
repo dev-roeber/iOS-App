@@ -43,17 +43,26 @@ jobs:
 
   ui-smoke:
     runs-on: xcode-27
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Xcode 27.2 wählen
         run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
       - name: UI-Testbundle kompilieren
-        run: xcodebuild build-for-testing -project LH2GPX.xcodeproj -scheme LH2GPX -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/lh2gpx-ui CODE_SIGNING_ALLOWED=NO
+        run: xcodebuild build-for-testing -project LH2GPX.xcodeproj -scheme LH2GPX -destination 'generic/platform=iOS Simulator' -derivedDataPath "${RUNNER_TEMP}/lh2gpx-ui-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" CODE_SIGNING_ALLOWED=NO
       - name: UI-Smoke auf verfügbarem iPhone-Simulator
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((x["udid"] for k in sorted(d, reverse=True) for x in d[k] if x["name"].startswith("iPhone")), ""))')
           if [ -z "$DEVICE" ]; then
-            echo "::warning::Kein iPhone-Simulator installiert; Testbundle kompiliert, UI-Ausführung nicht geprüft."
-            exit 0
+            echo "::error::Kein iPhone-Simulator installiert; UI-Ausführung nicht geprüft."
+            exit 1
           fi
-          xcodebuild test-without-building -project LH2GPX.xcodeproj -scheme LH2GPX -destination "id=$DEVICE" -derivedDataPath /tmp/lh2gpx-ui -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+          xcodebuild test-without-building -project LH2GPX.xcodeproj -scheme LH2GPX -destination "id=$DEVICE" -derivedDataPath "${RUNNER_TEMP}/lh2gpx-ui-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" -parallel-testing-enabled NO -resultBundlePath "${RUNNER_TEMP}/lh2gpx-smoke.xcresult" CODE_SIGNING_ALLOWED=NO
+      - name: UI-Testdiagnose sichern
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lh2gpx-smoke.xcresult
+          if-no-files-found: warn
+          retention-days: 7
