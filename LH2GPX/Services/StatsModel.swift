@@ -37,6 +37,36 @@ nonisolated struct StatsModel: Sendable {
 
     /// One calendar day, represented by immutable scalar data only. Track blobs
     /// are compared on metadata collisions, not decoded during the scan.
+    struct CachedTotals: Codable, Sendable {
+        let version: Int
+        let date: Date
+        let timeZone: String
+        let dayCount: Int
+        let meters: Double
+        let tracks: Int
+        let visits: Int
+        let points: Int
+        static var url: URL { URL.cachesDirectory.appending(path:"stats-preview-v1.json") }
+        static func read() -> Self? {
+            guard let data = try? Data(contentsOf:url), data.count < 4096,
+                  let value = try? JSONDecoder().decode(Self.self,from:data),
+                  value.version == 1, value.timeZone == TimeZone.current.identifier,
+                  value.date > .now.addingTimeInterval(-86400), value.meters.isFinite,
+                  value.meters >= 0, value.dayCount > 0 else { return nil }
+            return value
+        }
+        static func store(_ stats: StatsModel) {
+            let value = Self(version:1,date:.now,timeZone:TimeZone.current.identifier,
+                dayCount:stats.dayCount,meters:stats.totalMeters,tracks:stats.trackCount,
+                visits:stats.visitCount,points:stats.pointCount)
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            try? data.write(to:url,options:[.atomic,.completeFileProtection])
+        }
+        static func clear() throws {
+            if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) }
+        }
+    }
+
     static func checkedDistance(for day: Day) -> Double { CheckedDay([day]).meters }
 
     private nonisolated struct CheckedDay: Sendable {

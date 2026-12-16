@@ -13,6 +13,7 @@ enum PlaceNameService {
     static func fillNames(for day: Day, in context: ModelContext) async {
         var requests = 0
         for visit in day.visits ?? [] where visit.name == nil {
+            guard !Task.isCancelled, !ImportCoordinator.shared.busy else { return }
             if let known = knownName(for: visit.placeID, in: context) {
                 visit.name = known
                 continue
@@ -22,6 +23,7 @@ enum PlaceNameService {
             else { break }
             requests += 1
             guard let item = try? await request.mapItems.first else { continue }
+            guard !Task.isCancelled, !ImportCoordinator.shared.busy else { return }
             visit.name = item.name ?? item.address?.shortAddress
         }
         try? context.save()

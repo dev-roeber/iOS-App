@@ -320,7 +320,9 @@ struct ImportDashboard: View {
             metric(de ? "Trackpunkte*" : "Track points*",progress.preparedPoints,"location")
             metric(de ? "Orte / Wegpunkte" : "Places / waypoints",progress.preparedVisits,"mappin")
             metric(de ? "Gelesene Einträge" : "Read entries",progress.entries,"doc.text")
-            metric(de ? "Leere JSON-Einträge" : "Empty JSON entries",progress.skipped,"exclamationmark.triangle")
+            metric(de ? "JSON ohne nutzbare Datensätze" : "JSON without usable records",progress.skipped,"exclamationmark.triangle")
+            if progress.extremeTracks > 0 { metric(de ? "Unplausible Wegstrecken" : "Implausible track distances",progress.extremeTracks,"exclamationmark.shield") }
+            if progress.untimedTracks > 0 { metric(de ? "Wege ohne prüfbare Dauer" : "Tracks without verifiable duration",progress.untimedTracks,"clock.badge.questionmark") }
         }
         Text((de ? "Erzeugte Ablagedaten: " : "Staged data written: ")+bytes(progress.stagedBytes))
             .font(.caption).foregroundStyle(.secondary)

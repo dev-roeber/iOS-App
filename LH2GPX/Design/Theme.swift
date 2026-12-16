@@ -71,7 +71,8 @@ struct StatValue: View {
                 .font(.display(.headline))
                 .foregroundStyle(Theme.ink)
                 .monospacedDigit()
-        }
+                .fixedSize(horizontal:false,vertical:true)
+        }.accessibilityElement(children:.combine)
     }
 }
 

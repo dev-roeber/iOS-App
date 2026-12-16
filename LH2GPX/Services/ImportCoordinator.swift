@@ -94,8 +94,8 @@ final class ImportCoordinator {
     private func launch(urls:[URL],google:Bool,replace:Bool,container:ModelContainer,resume:Bool) {
         guard !busy,!benchmarkRunning else { return }
         loadHistory()
-        guard !LocationRecorder.shared.isRecording else {
-            message = de ? "Bitte beende zuerst die laufende Aufnahme. Der Import wurde nicht gestartet." : "Finish the active recording first. The import did not start."
+        guard !LocationRecorder.shared.isRecording, !LocationRecorder.shared.recoveryPending, !LocationRecorder.hasDraft else {
+            message = de ? "Bitte beende die Aufnahme oder kläre den Aufnahme-Entwurf. Der Import wurde nicht gestartet." : "Finish recording or resolve the recording draft first. The import did not start."
             return
         }
         busy = true; cancelling = false; message = nil

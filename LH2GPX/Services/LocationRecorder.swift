@@ -225,7 +225,7 @@ final class LocationRecorder {
         let waypoints: Data
     }
     private static var envelopeURL: URL { draftURL.deletingLastPathComponent().appending(path: "recording-draft-v2.json") }
-    private static var hasDraft: Bool {
+    static var hasDraft: Bool {
         FileManager.default.fileExists(atPath: envelopeURL.path) || FileManager.default.fileExists(atPath: draftURL.path)
     }
     func checkpoint() { if isRecording { writeDraft() } }
@@ -276,6 +276,12 @@ final class LocationRecorder {
             message = String(localized: "Wiederherstellung fehlgeschlagen. Entwurf bleibt erhalten.")
         }
     }
+    func deleteDraftForDataReset() throws {
+        guard !isRecording else { throw CocoaError(.fileWriteUnknown) }
+        try Self.clearDraft()
+        recoveryPending = false; points = []; waypoints = []; startDate = nil; distanceMeters = 0
+    }
+
     func discardDraft() {
         guard !isRecording else { return }
         do { try Self.clearDraft(); recoveryPending = false; points = []; waypoints = []; startDate = nil; distanceMeters = 0 }

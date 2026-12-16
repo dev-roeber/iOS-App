@@ -28,6 +28,14 @@ enum DayWeatherService {
         }
     }
 
+    static func apply(_ detail: DayWeatherDetail, to day: Day) {
+        guard AppSettings.weatherEnabled, let weather = detail.day else { return }
+        day.weatherSymbol = weather.symbolName
+        day.temperatureMax = weather.highTemperature.converted(to:.celsius).value
+        day.temperatureMin = weather.lowTemperature.converted(to:.celsius).value
+        day.weatherFetchedAt = detail.fetchedAt
+    }
+
     static func representativeLocation(of day: Day) -> CLLocation? {
         if let point = day.tracks?.lazy.compactMap({ $0.points.first }).first {
             return CLLocation(latitude: point.latitude, longitude: point.longitude)

@@ -59,10 +59,33 @@ enum PhotoService {
         options.isNetworkAccessAllowed = true
         options.resizeMode = .fast
         let target = CGSize(width: size.width * scale, height: size.height * scale)
-        return await withCheckedContinuation { continuation in
-            manager.requestImage(for: asset, targetSize: target, contentMode: contentMode, options: options) { image, _ in
-                continuation.resume(returning: image)
+        let request = ImageRequest()
+        return await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { continuation in
+                request.continuation = continuation
+                if Task.isCancelled { request.finish(nil); return }
+                request.id = manager.requestImage(for:asset,targetSize:target,contentMode:contentMode,options:options) { image, info in
+                    let degraded = info?[PHImageResultIsDegradedKey] as? Bool ?? false
+                    let failed = (info?[PHImageCancelledKey] as? Bool ?? false) || info?[PHImageErrorKey] != nil
+                    guard !degraded || failed else { return }
+                    Task { @MainActor in request.finish(failed ? nil : image) }
+                }
             }
+        }, onCancel: { Task { @MainActor in request.cancel() } })
+
+    }
+    @MainActor private final class ImageRequest {
+        var id: PHImageRequestID?
+        var continuation: CheckedContinuation<UIImage?,Never>?
+        func finish(_ image: UIImage?) {
+            guard let continuation else { return }
+            self.continuation = nil
+            continuation.resume(returning:image)
+        }
+        func cancel() {
+            if let id { manager.cancelImageRequest(id) }
+            finish(nil)
         }
     }
+
 }

@@ -40,7 +40,7 @@ enum WeatherDetailService {
               let end = Calendar.current.date(byAdding: .day, value: 1, to: day.date) else { return nil }
         let url = cacheURL(for: day.date, location: location)
         let isPast = end <= .now
-        if let cached = read(url), isPast || cached.fetchedAt > .now.addingTimeInterval(-3600) {
+        if let cached = read(url), (isPast && cached.fetchedAt >= end) || cached.fetchedAt > .now.addingTimeInterval(-3600) {
             return cached
         }
         do {
@@ -50,6 +50,7 @@ enum WeatherDetailService {
                 .hourly(startDate: day.date, endDate: end)
             )
             let detail = DayWeatherDetail(day: daily.first, hours: Array(hourly), fetchedAt: .now)
+            guard !Task.isCancelled, AppSettings.weatherEnabled else { return nil }
             write(detail, to: url)
             return detail
         } catch {
@@ -82,7 +83,7 @@ enum WeatherDetailService {
     }
 
     private static func cacheURL(for date: Date, location: CLLocation) -> URL {
-        let day = date.formatted(.iso8601.year().month().day())
+        let day = String(Int(date.timeIntervalSince1970))
         let lat = (location.coordinate.latitude * 100).rounded() / 100
         let lon = (location.coordinate.longitude * 100).rounded() / 100
         return cacheDirectory.appending(path: "\(day)_\(lat)_\(lon).json")
@@ -115,17 +116,21 @@ final class LiveWeatherModel {
     /// Lädt höchstens alle 15 Minuten neu.
     func refresh(fallback: CLLocation?, force: Bool = false) async {
         guard AppSettings.weatherEnabled else { return }
-        if !force, let lastLoad, lastLoad > .now.addingTimeInterval(-900), weather != nil { return }
+        guard !isLoading else { return }
         let manager = CLLocationManager()
         let authorized = [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus)
         guard let target = (authorized ? manager.location : nil) ?? fallback else {
             errorText = String(localized: "Kein Ort für das Wetter bekannt.")
             return
         }
+        if !force, let lastLoad, lastLoad > .now.addingTimeInterval(-900), weather != nil,
+           let location, location.distance(from:target) < 1000 { return }
         isLoading = true
         defer { isLoading = false }
         do {
-            weather = try await WeatherService.shared.weather(for: target)
+            let result = try await WeatherService.shared.weather(for: target)
+            guard !Task.isCancelled, AppSettings.weatherEnabled else { return }
+            weather = result
             location = target
             lastLoad = .now
             errorText = nil

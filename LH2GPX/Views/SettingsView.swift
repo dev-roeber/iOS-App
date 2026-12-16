@@ -209,7 +209,7 @@ struct SettingsView: View {
 
                 Section {
                     Button("Alle Daten löschen", role: .destructive) { confirmDeleteAll = true }
-                        .disabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
+                        .disabled(ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning || LocationRecorder.shared.isRecording)
                 } footer: {
                     Text("Einzelne Tage löschst du in „Tage“ durch Wischen nach links.")
                 }
@@ -219,11 +219,11 @@ struct SettingsView: View {
                     titleVisibility: .visible
                 ) {
                     Button("Alles löschen", role: .destructive) {
-                        guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning else { return }
+                        guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.benchmarkRunning,!LocationRecorder.shared.isRecording else { return }
                         do { try ImportService.discardRecovery(); try ChatArchive.clear() } catch { archiveDeletionFailed = true; return }
                         ImportCoordinator.shared.refreshRecovery()
                         ImportCoordinator.shared.clearHistory()
-                        do { try ProviderAccess.clearAll(); try DataStore.deleteAll(in:context); awaitSpotlightCleanup() } catch { archiveDeletionFailed = true }
+                        do { try StatsModel.CachedTotals.clear(); try LocationRecorder.shared.deleteDraftForDataReset(); try ProviderAccess.clearAll(); try DataStore.deleteAll(in:context); awaitSpotlightCleanup() } catch { archiveDeletionFailed = true }
                     }
                 } message: {
                     Text("Mit iCloud-Sync wird alles auch auf deinen anderen Geräten gelöscht. Lokale Gesprächskopien und Import-Zwischenablage werden ebenfalls entfernt.")

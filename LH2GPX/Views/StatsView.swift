@@ -8,9 +8,11 @@ import SwiftUI
 /// Statistik: Kennzahlen, Monatsverlauf, Fortbewegung, Wochentage, Rekorde und KI-Rückblick.
 struct StatsView: View {
     @Environment(\.motionPolicy) private var motion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var refreshing = false
     @State private var refreshFailed = false
     @State private var loadingRequest: UUID?
+    @State private var diskPreview: StatsModel.CachedTotals?
     @State private var pendingRefresh = false
     @State private var lastCompleted: Date?
     @State private var selectedActivity: String?
@@ -56,6 +58,13 @@ struct StatsView: View {
                         NoDataView(title: "Noch keine Statistik", symbol: "chart.bar")
                             .padding(.top, Theme.Spacing.xxl)
                     }
+                } else if snapshot == nil, let cached = diskPreview {
+                    VStack(alignment:.leading,spacing:Theme.Spacing.m) {
+                        MotionLoadingLabel(title:"Letzte Auswertung · wird überprüft …")
+                        Text(cached.date.formatted()).font(.caption).foregroundStyle(Theme.ink2)
+                        StatValue(title:"Strecke · letzter Stand",value:Formatting.distance(cached.meters))
+                        StatValue(title:"Erfasste Tage",value:cached.dayCount.formatted())
+                    }.frame(maxWidth:.infinity,alignment:.leading).cardStyle().padding()
                 } else if let stats = snapshot {
                     LazyVStack(spacing: Theme.Spacing.m) {
                         if refreshing || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning {
@@ -106,7 +115,7 @@ struct StatsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background.ignoresSafeArea())
             .overlay {
-                if snapshot == nil && !failed {
+                if snapshot == nil && diskPreview == nil && !failed {
                     if ImportCoordinator.shared.busy { Text("Statistik wird nach dem Import aktualisiert.").padding() }
                     else if ImportCoordinator.shared.benchmarkRunning { Text("Statistik wird nach dem Benchmark aktualisiert.").padding() }
                     else { DeferredMapStatsProgress(title: "Statistik wird geladen …") }
@@ -166,6 +175,8 @@ struct StatsView: View {
 
     private func invalidate() {
         cacheValid = false
+        diskPreview = nil
+        try? StatsModel.CachedTotals.clear()
         refreshing = snapshot != nil
         refreshFailed = false
         // Finish a running scan before processing save/CloudKit bursts. Repeated
@@ -200,6 +211,7 @@ struct StatsView: View {
             // Only scan the scalar preview on cold start. Keep a completed
             // snapshot (marked stale) visible across subsequent refreshes.
             if cache.isEmpty {
+                diskPreview = await Task.detached(priority:.utility) { StatsModel.CachedTotals.read() }.value
                 let raw = try await StatsModel.prepareDashboard(container: context.container)
                 try Task.checkCancellation()
                 guard requested == revision else { return }
@@ -207,6 +219,7 @@ struct StatsView: View {
                 years = raw[0]?.years ?? []
                 if let year, !years.contains(year) { self.year = nil }
                 snapshot = raw[year ?? 0] ?? raw[0]
+                diskPreview = nil
             }
             let result = try await StatsModel.completeDashboard(container: context.container)
             try Task.checkCancellation()
@@ -217,6 +230,9 @@ struct StatsView: View {
             snapshot = result[year ?? 0] ?? result[0]
             lastCompleted = .now
             cacheValid = !pendingRefresh
+            if cacheValid, let overall = result[0], overall.dayCount > 0 {
+                StatsModel.CachedTotals.store(overall)
+            } else if result[0]?.dayCount == 0 { try? StatsModel.CachedTotals.clear() }
         } catch {
             if !Task.isCancelled, requested == revision {
                 if snapshot == nil { failed = true } else { refreshFailed = true }
@@ -303,7 +319,7 @@ struct StatsView: View {
     }
 
     private func overview(_ stats: StatsModel) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.m) {
+        LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:typeSize.isAccessibilitySize ? 1 : 2), spacing: Theme.Spacing.m) {
             tile(stats.detailsReady ? "Strecke" : "Strecke · ungeprüft", Formatting.distance(stats.totalMeters), symbol: "point.topleft.down.to.point.bottomright.curvepath")
             tile("Tage", stats.dayCount.formatted(), symbol: "calendar")
             tile(stats.detailsReady ? "Ø pro Tag" : "Ø pro Tag · ungeprüft", Formatting.distance(stats.averageMeters), symbol: "divide")

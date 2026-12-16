@@ -26,6 +26,8 @@ nonisolated struct ImportSnapshot: Sendable {
     var failedPhase:Phase?
     var activeBatch:Int?
     var isolatedPoints = 0
+    var extremeTracks = 0
+    var untimedTracks = 0
     var overallFraction = 0.0
     var summary = ImportSummary()
     var elapsed:Double = 0
@@ -134,6 +136,11 @@ nonisolated enum ImportService {
             if record.isTrack {
                 state.preparedTracks += 1; state.preparedPoints += record.pointCount
                 if record.pointCount == 1 { state.isolatedPoints += 1 }
+                switch DashboardDistance.assess(meters:record.meters,start:record.start,end:record.end) {
+                case .excluded: state.extremeTracks += 1
+                case .unverified: state.untimedTracks += 1
+                case .accepted: break
+                }
             }
             else { state.preparedVisits += 1 }
             publish()

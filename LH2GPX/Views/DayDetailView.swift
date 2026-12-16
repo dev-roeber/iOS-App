@@ -72,8 +72,12 @@ struct DayDetailView: View {
         .task(id:ImportCoordinator.shared.busy) {
             guard !ImportCoordinator.shared.busy else { return }
             photos = PhotoService.photos(for: day)
-            await DayWeatherService.loadIfNeeded(for: day)
-            weather = await WeatherDetailService.detail(for: day)
+            let detail = await WeatherDetailService.detail(for: day)
+            guard !Task.isCancelled, !ImportCoordinator.shared.busy else { return }
+            weather = detail
+            if let detail { DayWeatherService.apply(detail,to:day) }
+            else { await DayWeatherService.loadIfNeeded(for:day) }
+            guard !Task.isCancelled, !ImportCoordinator.shared.busy else { return }
             await PlaceNameService.fillNames(for: day, in: context)
             weatherInsight = WeatherInsightService.cached(for: day)
             if TitleService.isEnabled {
