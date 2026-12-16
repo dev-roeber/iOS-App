@@ -570,11 +570,12 @@ final class AssistantModel {
         let last = end.formatted(date: .abbreviated, time: .omitted)
         let label = first == last ? first : first + " – " + last
         let value = meters.map { Formatting.distance($0) } ?? String(localized: "In diesem Zeitraum gibt es keine Daten.")
-        return label + " · " + value
+        return label + " · " + value + " · " + String(localized:"Plausibilitätsprüfung")
     }
 
     @concurrent
     private static func sum(container: ModelContainer, range: Range<Date>) async throws -> Double? {
-        try StatsRollup.history(ModelContext(container), range: range, visits: false).measuredMeters
+        let stats = try await StatsModel.load(container:container,year:nil,interval:DateInterval(start:range.lowerBound,end:range.upperBound))
+        return stats.dayCount == 0 ? nil : stats.totalMeters
     }
 }

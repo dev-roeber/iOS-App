@@ -2,7 +2,7 @@ import SwiftUI
 import LH2GPXCore
 import LocalAuthentication
 
-struct ExportPolicy: Codable, Equatable {
+nonisolated struct ExportPolicy: Codable, Equatable, Sendable {
     var zones: [PrivacyZone] = []
     var endpoints = 0
     var active: Bool { endpoints != 0 || !zones.isEmpty }

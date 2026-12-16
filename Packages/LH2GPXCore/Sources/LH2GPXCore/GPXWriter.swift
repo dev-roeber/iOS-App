@@ -34,7 +34,7 @@ public enum GPXWriter {
         """
         for waypoint in waypoints where waypoint.point.isValid {
             xml += "  <wpt lat=\"\(format(waypoint.point.latitude))\" lon=\"\(format(waypoint.point.longitude))\">"
-            if let time = waypoint.point.timestamp { xml += "<time>\(iso.string(from: time))</time>" }
+            if let time = waypoint.point.timestamp, time.timeIntervalSinceReferenceDate.isFinite { xml += "<time>\(iso.string(from: time))</time>" }
             if let name = waypoint.name { xml += "<name>\(escape(name))</name>" }
             xml += "</wpt>\n"
         }
@@ -42,10 +42,10 @@ public enum GPXWriter {
             xml += "  <trk>\n    <name>\(escape(track.name))</name>\n    <trkseg>\n"
             for point in track.points where point.isValid {
                 xml += "      <trkpt lat=\"\(format(point.latitude))\" lon=\"\(format(point.longitude))\">"
-                if let elevation = point.elevation {
+                if let elevation = point.elevation, elevation.isFinite {
                     xml += "<ele>\(String(format: "%.1f", elevation))</ele>"
                 }
-                if let time = point.timestamp {
+                if let time = point.timestamp, time.timeIntervalSinceReferenceDate.isFinite {
                     xml += "<time>\(iso.string(from: time))</time>"
                 }
                 xml += "</trkpt>\n"
@@ -56,12 +56,42 @@ public enum GPXWriter {
         return xml
     }
 
+    public struct Stream {
+        private let handle: FileHandle
+        private var closed = false
+        public init(handle: FileHandle) throws {
+            self.handle = handle
+            let header = GPXWriter.write([])
+            try handle.write(contentsOf: Data(header.dropLast("</gpx>\n".count).utf8))
+        }
+        public mutating func append(tracks: [GPXTrack] = [], waypoints: [GPXWaypoint] = []) throws {
+            try Task.checkCancellation()
+            guard !closed else { throw CocoaError(.fileWriteUnknown) }
+            let xml = GPXWriter.write(tracks, waypoints: waypoints)
+            guard let start = xml.range(of: "<gpx "), let end = xml.range(of: ">\n", range: start.upperBound..<xml.endIndex) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try handle.write(contentsOf: Data(xml[end.upperBound..<xml.index(xml.endIndex, offsetBy: -7)].utf8))
+        }
+        public mutating func finish() throws {
+            try Task.checkCancellation()
+            guard !closed else { return }
+            try handle.write(contentsOf: Data("</gpx>\n".utf8))
+            try handle.synchronize()
+            closed = true
+        }
+    }
+
     private static func format(_ value: Double) -> String {
         String(format: "%.7f", value)
     }
 
     static func escape(_ text: String) -> String {
-        text.replacingOccurrences(of: "&", with: "&amp;")
+        String(String.UnicodeScalarView(text.unicodeScalars.filter {
+            $0.value == 9 || $0.value == 10 || $0.value == 13 ||
+            (0x20...0xD7FF).contains($0.value) || (0xE000...0xFFFD).contains($0.value) ||
+            (0x10000...0x10FFFF).contains($0.value)
+        })).replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")

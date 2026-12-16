@@ -5,6 +5,7 @@ import SwiftUI
 struct HistoryView: View {
     @Query(sort: \Day.date, order: .reverse) private var days: [Day]
     @State private var showingExport = false
+    @State private var deleteFailed = false
     @Environment(\.modelContext) private var context
     @State private var question = ""
     @State private var answer: QuestionAnswer?
@@ -56,8 +57,14 @@ struct HistoryView: View {
                                 }
                                 .onDelete { offsets in
                                     guard !ImportCoordinator.shared.busy,!ImportCoordinator.shared.recoveryAvailable,!ImportCoordinator.shared.recoveryError else { return }
-                                    for index in offsets { context.delete(month.days[index]) }
-                                    try? context.save()
+                                    let writer = ModelContext(context.container)
+                                    writer.autosaveEnabled = false
+                                    do {
+                                        for index in offsets {
+                                            if let day = writer.model(for:month.days[index].persistentModelID) as? Day { writer.delete(day) }
+                                        }
+                                        try writer.save()
+                                    } catch { writer.rollback(); deleteFailed = true }
                                 }
                             }
                         }
@@ -67,6 +74,7 @@ struct HistoryView: View {
             }
             .background(Theme.background)
             .navigationTitle("Tage")
+            .alert("Tag konnte nicht gelöscht werden",isPresented:$deleteFailed) { Button("OK") {} }
             .searchable(text: $question, prompt: Text("Frag: Wo war ich im Mai?"))
             .onSubmit(of: .search) {
                 Task { await ask() }

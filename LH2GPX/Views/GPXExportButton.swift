@@ -1,8 +1,12 @@
 import SwiftUI
+import SwiftData
 import UniformTypeIdentifiers
 
 struct GPXExportButton: View {
     let days: [Day]
+    @Environment(\.modelContext) private var context
+    @State private var preparing = false
+    @State private var worker: Task<Void,Never>?
     @State private var prepared: GPXFile?
     @State private var masked = false
     @State private var saving = false
@@ -11,20 +15,31 @@ struct GPXExportButton: View {
 
     var body: some View {
         Button {
+            guard !preparing, !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning,
+                  let start = days.map(\.date).min(), let end = days.map(\.date).max() else { return }
             do {
                 let policy = try ExportPolicy.load()
-                guard let file = GPXExport.file(for: days, policy: policy) else {
-                    failed = true
-                    return
+                let ids = Set(days.map(\.persistentModelID)), name = GPXExport.fileName(for:days)
+                preparing = true
+                worker = Task {
+                    defer { preparing = false; worker = nil }
+                    do {
+                        let file = try await GPXExport.file(container:context.container,ids:ids,range:start...end,policy:policy,name:name)
+                        guard !Task.isCancelled, try ExportPolicy.load() == policy else {
+                            try? FileManager.default.removeItem(at:file.url); return
+                        }
+                        prepared = file; masked = policy.active; reviewing = true
+                    } catch { if !Task.isCancelled { failed = true } }
                 }
-                prepared = file
-                masked = policy.active
-                reviewing = true
             } catch { failed = true }
         } label: {
-            Label("GPX-Datei erstellen", systemImage: "square.and.arrow.up")
+            if preparing { MotionLoadingLabel(title:"GPX wird erstellt …") }
+            else { Label("GPX-Datei erstellen", systemImage: "square.and.arrow.up") }
         }
-        .disabled(days.isEmpty)
+        .disabled(days.isEmpty || preparing || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
+        .onDisappear { worker?.cancel() }
+        .onChange(of:ImportCoordinator.shared.busy) { _, busy in if busy { worker?.cancel() } }
+        .onChange(of:ImportCoordinator.shared.benchmarkRunning) { _, busy in if busy { worker?.cancel() } }
         .sheet(isPresented: $reviewing, onDismiss: { prepared = nil }) {
             if let prepared {
                 NavigationStack {

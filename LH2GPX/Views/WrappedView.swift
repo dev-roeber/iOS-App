@@ -45,7 +45,7 @@ struct WrappedView: View {
             let start = calendar.startOfDay(for: anchor)
             guard end >= start,
                   let upper = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end)),
-                  upper > start, upper.timeIntervalSince(start) <= 366 * 86400 else { return nil }
+                  upper > start, upper <= (calendar.date(byAdding:.day,value:366,to:start) ?? start) else { return nil }
             return DateInterval(start: start, end: upper)
         }
     }
@@ -76,7 +76,11 @@ struct WrappedView: View {
                         recap(result, request: request)
                     }
                 } else if failed {
-                    Label("Rückblick konnte nicht geladen werden", systemImage: "exclamationmark.triangle")
+                    VStack(alignment:.leading) {
+                        Label("Rückblick konnte nicht geladen werden", systemImage: "exclamationmark.triangle")
+                        Button("Erneut versuchen") { if let interval { clear(); request = Request(interval:interval) } }
+                            .buttonStyle(.glass)
+                    }.cardStyle()
                 } else if request != nil {
                     MotionLoadingLabel(title: "Rückblick wird vorbereitet …")
                         .frame(maxWidth: .infinity).cardStyle()

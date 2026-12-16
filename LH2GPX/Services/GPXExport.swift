@@ -1,6 +1,7 @@
 import CoreTransferable
 import Foundation
 import LH2GPXCore
+import SwiftData
 import UniformTypeIdentifiers
 
 extension UTType {
@@ -10,39 +11,66 @@ extension UTType {
 /// Eine fertige GPX-Datei zum Teilen.
 struct GPXFile: Transferable, Sendable {
     let fileName: String
-    let content: String
+    let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .gpx) { file in
-            Data(file.content.utf8)
-        }
-        .suggestedFileName { $0.fileName }
+        FileRepresentation(exportedContentType: .gpx) { file in
+            SentTransferredFile(file.url, allowAccessingOriginalFile: false)
+        }.suggestedFileName { $0.fileName }
     }
 }
 
 enum GPXExport {
-    /// Baut die GPX-Datei für die gegebenen Tage (Wege als Tracks, Aufenthalte als Wegpunkte).
-    static func file(for days: [Day], policy: ExportPolicy) -> GPXFile? {
-        var tracks: [GPXTrack] = []
-        var waypoints: [GPXWaypoint] = []
-        for day in days.sorted(by: { $0.date < $1.date }) {
-            for track in day.displayTracks.sorted(by: { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }) {
-                if policy.active {
-                    tracks += ExportMask.segments(track.points, zones: policy.zones, endpoints: policy.endpoints)
-                } else {
-                    tracks.append(GPXTrack(name: track.name, points: track.points))
+    @concurrent
+    static func file(container: ModelContainer, ids: Set<PersistentIdentifier>, range: ClosedRange<Date>,
+                     policy: ExportPolicy, name: String) async throws -> GPXFile {
+        let directory = URL.cachesDirectory.appending(path: "GPX-Temporary", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Remove abandoned files only, not a recently presented share.
+        for old in (try? FileManager.default.contentsOfDirectory(at:directory, includingPropertiesForKeys:[.contentModificationDateKey])) ?? [] {
+            if let date = try? old.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
+               date < .now.addingTimeInterval(-86400) { try? FileManager.default.removeItem(at:old) }
+        }
+        let url = directory.appending(path: UUID().uuidString + ".gpx")
+        guard FileManager.default.createFile(atPath:url.path,contents:nil,attributes:[.protectionKey:FileProtectionType.complete]) else { throw CocoaError(.fileWriteUnknown) }
+        do {
+            let handle = try FileHandle(forWritingTo:url)
+            defer { try? handle.close() }
+            var stream = try GPXWriter.Stream(handle:handle)
+            let context = ModelContext(container)
+            context.autosaveEnabled = false
+            let start = range.lowerBound, end = range.upperBound
+            let descriptor = FetchDescriptor<Day>(predicate:#Predicate { $0.date >= start && $0.date <= end },sortBy:[SortDescriptor(\Day.date)])
+            var count = 0
+            if !policy.active {
+                try context.enumerate(descriptor,batchSize:32) { day in
+                    try Task.checkCancellation()
+                    guard ids.contains(day.persistentModelID) else { return }
+                    for visit in day.visits ?? [] {
+                        let point = TrackPoint(latitude:visit.latitude,longitude:visit.longitude,timestamp:visit.startDate)
+                        guard point.isValid else { continue }
+                        try stream.append(waypoints:[GPXWaypoint(name:visit.name,point:point)])
+                        count += 1
+                    }
                 }
             }
-            if policy.active { continue }
-            for visit in day.visits ?? [] {
-                waypoints.append(GPXWaypoint(
-                    name: visit.name,
-                    point: TrackPoint(latitude: visit.latitude, longitude: visit.longitude, timestamp: visit.startDate)
-                ))
+            try context.enumerate(descriptor,batchSize:32) { day in
+                try Task.checkCancellation()
+                guard ids.contains(day.persistentModelID) else { return }
+                for track in day.displayTracks.sorted(by:{ ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }) {
+                    try Task.checkCancellation()
+                    guard let blob = track.pointData else { throw CocoaError(.fileReadCorruptFile) }
+                    let points = try PointCodec.decode(blob)
+                    let pieces = policy.active ? ExportMask.segments(points,zones:policy.zones,endpoints:policy.endpoints) : [GPXTrack(name:track.name,points:points)]
+                    for piece in pieces where piece.points.contains(where: \.isValid) {
+                        try stream.append(tracks:[piece]); count += 1
+                    }
+                }
             }
-        }
-        guard !tracks.isEmpty || !waypoints.isEmpty else { return nil }
-        return GPXFile(fileName: policy.active ? "LH2GPX.gpx" : fileName(for: days), content: GPXWriter.write(tracks, waypoints: waypoints))
+            guard count > 0 else { throw CocoaError(.fileWriteUnknown) }
+            try stream.finish()
+            return GPXFile(fileName:policy.active ? "LH2GPX.gpx" : name,url:url)
+        } catch { try? FileManager.default.removeItem(at:url); throw error }
     }
 
     static func fileName(for days: [Day]) -> String {
