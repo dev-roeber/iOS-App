@@ -11,9 +11,18 @@
 - Apple WeatherKit, CloudKit und Apple Karten weiterhin verwenden; bestehende GitHub → Xcode Cloud → TestFlight-Pipeline erhalten.
 - Eigenständige Webanwendung bleibt separat.
 
+## Weitere bestätigte Anforderungen · 16.12.2026
+
+- Native Empfänger: devroeber, Dawarich, OwnTracks, Traccar, generische REST-API, MQTT und Home Assistant; gleichzeitige unabhängige Übertragung an mehrere ausgewählte Ziele.
+- Zusätzliche Messfelder: Geschwindigkeit, Höhe, Bewegungsrichtung, GPS-Genauigkeit, Akkustand, Bewegungsart, Wetterdaten, Luftdruck, Beschleunigung, Schrittzahl; je nach Berechtigung und Gerätesensorik.
+- CloudKit-Synchronisierung: Einstellungen, GPS-Verlauf, aufgezeichnete Strecken, Empfängerkonfiguration ohne Zugangstokens und Statistiken.
+- Apple-Integrationen: Live Activities, Dynamic Island, Home- und Sperrbildschirm-Widgets, Siri/Kurzbefehle, Control Center, CarPlay (vorbehaltlich Apple-Freigabe).
+- Apple Watch als Companion und eigenständig; lokale Aufbewahrung individuell einstellbar.
+- Weitere Produktideen zur Auswahl gewünscht. Die obigen Anforderungen sind Zielumfang, nicht bereits implementierte Funktionen.
+
 ## Ist-Stand dieses Entwicklungsbranches
 
-Vorläufige Basis iOS/iPadOS 17, iPhone/iPad-Zielfamilie, Apple-MapKit-Ansicht des letzten akzeptierten Punkts, GPS-Mindestintervall 1–300 s in der UI (Standard 10 s; pro App-Lauf, nicht persistent). Manual-Tracking und manuelle Einzelziel-Testübermittlung aus 0.1.0; Hintergrundmodus eingerichtet, nicht auf Gerät bestätigt. CloudKit-/Push-/WeatherKit-Entitlements aus der archivierten v2-Konfiguration wieder eingebunden, keine Änderung an Apple Developer Portal, Production-Schema oder Cloud-Daten. Noch kein WeatherKit-Abruf, keine CloudKit-Synchronisierung, kein watchOS-Target, kein vollständiges Liquid-Glass-Redesign. Native Standard-Controls; Systemdesign auf aktuellen OS-Versionen abhängig von SDK und Laufzeit. Kein neuer TestFlight-Auftrag. Neuer iOS-Build und signierte Capabilities offen.
+Vorläufige Basis iOS/iPadOS 17, iPhone/iPad-Zielfamilie, Apple-MapKit-Ansicht des letzten akzeptierten Punkts, GPS-Mindestintervall 1–300 s in der UI (Standard 10 s; pro App-Lauf, nicht persistent). Manual-Tracking und manuelle Einzelziel-Testübermittlung aus 0.1.0; Hintergrundmodus eingerichtet, nicht auf Gerät bestätigt. CloudKit-/Push-/WeatherKit-Entitlements aus der archivierten v2-Konfiguration wieder eingebunden, keine Änderung an Apple Developer Portal, Production-Schema oder Cloud-Daten. Noch kein WeatherKit-Abruf, keine CloudKit-Synchronisierung, kein watchOS-Target, kein vollständiges Liquid-Glass-Redesign. Native Standard-Controls; Systemdesign auf aktuellen OS-Versionen abhängig von SDK und Laufzeit. Erster TestFlight-Build auf ausdrücklichen Nutzerauftrag ausstehend; GitHub-Core- und unsignierter Simulator-Build des letzten Code-Commits 8400388 erfolgreich (Push-Run 49876058372). Signierter Apple-Archiv-Build und Geräteabnahme offen.
 
 ## Vorgeschlagene Umsetzungsreihenfolge (keine Detailfreigabe)
 
@@ -27,4 +36,4 @@ Vorläufige Basis iOS/iPadOS 17, iPhone/iPad-Zielfamilie, Apple-MapKit-Ansicht d
 
 ## Offene Produktentscheidungen
 
-Welche Empfänger-Protokolle zuerst (Dawarich, OwnTracks, Traccar, generische HTTPS-API, eigener Server); welche Datenfelder und Aufbewahrung; ob CloudKit nur Einstellungen oder auch GPS-Historie synchronisiert; ob Apple Watch unabhängig vom iPhone trackt; Mindest-OS und Verhalten bei reduzierter Genauigkeit. Bis zur Freigabe keine produktiven Endpunkte vorkonfigurieren oder automatische Standortweitergabe aktivieren.
+Priorisierung der Empfänger, konkrete Protokollversionen, API-Verträge und Authentifizierung; geräteabhängige Messraten und Berechtigungen; Standardwerte und Aufbewahrungsregeln, CloudKit-Konflikte und Sync-Einwilligung; Mindest-OS, Verhalten bei reduzierter Genauigkeit und weitere Produktideen. Mögliche CarPlay-Freigabe und Watch-Signing gesondert prüfen. Bis zur Freigabe keine produktiven Endpunkte vorkonfigurieren oder automatische Standortweitergabe aktivieren.
