@@ -159,7 +159,7 @@ nonisolated struct StatsModel: Sendable {
                 weekdays: rollup.weekdays, activities: rollup.activities, places: rollup.topPlaces(),
                 streaks: rollup.streaks, currentYear: current, thisYear: curve,
                 lastYear: all.cumulative(year: current - 1),
-                previousMeters: all.total(year: current - 1, untilDayOfYear: curve.last?.dayOfYear ?? 365),
+                previousMeters: all.priorYearMeters(comparedTo: current),
                 warmest: warmest, coldest: coldest)
         }
     }

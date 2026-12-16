@@ -33,7 +33,7 @@ struct DayDetailView: View {
                         .accessibilityLabel(mapExpanded ? Text("Karte verkleinern") : Text("Karte vergrößern"))
                     }
 
-                if day.displayTracks.contains(where: { !$0.isGoogleActivity && (2...50_000).contains($0.pointCount) && $0.startDate != nil && $0.endDate != nil && $0.startDate! < $0.endDate! }) {
+                if day.displayTracks.contains(where: { $0.canPrepareReplay }) {
                     NavigationLink {
                         RouteReplayList(tracks: day.displayTracks)
                     } label: {

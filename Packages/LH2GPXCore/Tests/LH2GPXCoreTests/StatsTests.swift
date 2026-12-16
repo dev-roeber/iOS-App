@@ -132,3 +132,15 @@ import LH2GPXCore
     #expect(TrackProfile.speed(points).count == 1)
     #expect(TrackProfile.ascentDescent(points).ascent == 10)
 }
+
+@Test func priorYearUsesSameCalendarDateAcrossLeapYears() throws {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = try #require(TimeZone(identifier: "UTC"))
+    let style = DistanceQuestion.dateStyle(in: cal.timeZone)
+    var stats = StatsRollup(calendar: cal)
+    stats.addDay(date: try style.parse("2024-02-29"), meters: 10)
+    stats.addDay(date: try style.parse("2024-03-01"), meters: 20)
+    stats.addDay(date: try style.parse("2024-03-02"), meters: 40)
+    #expect(stats.priorYearMeters(comparedTo: 2025, now: try style.parse("2025-03-01")) == 30)
+    #expect(stats.priorYearMeters(comparedTo: 2025, now: try style.parse("2026-03-01")) == 70)
+}

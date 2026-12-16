@@ -54,6 +54,13 @@ final class Track {
         source == .googleTimeline && activityType != nil
     }
 
+    /// Metadata-only preflight; the replay engine validates the actual points.
+    var canPrepareReplay: Bool {
+        guard !isGoogleActivity, (2...50_000).contains(pointCount),
+              let startDate, let endDate else { return false }
+        return endDate > startDate
+    }
+
     var points: [TrackPoint] {
         guard let pointData else { return [] }
         return (try? PointCodec.decode(pointData)) ?? []

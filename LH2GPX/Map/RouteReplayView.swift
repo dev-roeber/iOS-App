@@ -7,11 +7,7 @@ import SwiftUI
 struct RouteReplayList: View {
     let tracks: [Track]
     private var candidates: [Track] {
-        tracks.filter { track in
-            guard !track.isGoogleActivity, (2...50_000).contains(track.pointCount),
-                  let start = track.startDate, let end = track.endDate else { return false }
-            return end > start
-        }
+        tracks.filter(\.canPrepareReplay)
             .sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
     }
     var body: some View {

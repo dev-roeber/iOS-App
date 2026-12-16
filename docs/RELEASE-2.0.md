@@ -1,0 +1,35 @@
+# LH2GPX 2.0 – Stabilisierung und Freigabe
+
+Nutzerentscheidung 16.12.2026: bestehende Funktionen fertigstellen und stabilisieren, keine neue Feature-Offensive bis zur 2.0-Store-Reife. Heatmap ausschließlich auf Hauptkarte. Keine Änderung von Produktion/CloudKit-Schema, keine Datenbereinigung durch Löschen, kein Store-Upload ohne separate Freigabe.
+
+## Befunde und Korrekturen
+
+- Originalexport (lokale Analyse, keine Rohdaten im Repo): 67.947 Einträge; 20.749 Pfade/250.238 Pfadpunkte. 18.567 Pfade mit >=2 Punkten; 6.857 erfüllen strikt steigende Minutenzeiten, 11.710 enthalten gleiche Zeitstempel, 2.968 davon unterschiedliche Positionen. Mit Zusammenfassung gleicher Position und Ausschluss widersprüchlicher Zeitgruppen bleiben 18.288 Pfade mit >=2 Zeitpunkten. 279 bleiben ungeeignet; 2.182 Einpunktpfade unverändert. Das ist eine dateibasierte Reproduktion, keine Datenbank-/Geräteabnahme. Replay bewahrt Originalreihenfolge und Zeitstempel, zeigt Lücken >5 min bzw. Konfliktlücken, interpoliert nur zulässige Abschnitte. Kein erfundener GPS-Verlauf, keine Google-Aktivitäts-Endpunkte. 50k-Obergrenze.
+- Originalexport: 27 Google-Aktivitäten mit mittlerem Tempo >1.200 km/h, insgesamt etwa 88.043 km. Keine exakt gleichen gesamten JSON-Einträge gefunden. Mehrfachzählung im tatsächlichen SwiftData-Bestand ist nicht bewiesen; exakte Track-Blob-Deduplikation mit gleicher Metadatenidentität innerhalb desselben Kalendertags ist jetzt Teil der lesenden Statistik. Weitere Tagesdatensätze werden gezählt, nicht gelöscht. Nicht identische oder überlappende Aufzeichnungen bleiben erhalten. Fehlende Zeit ist ungeprüft, nicht automatisch falsch; kein Ersatz durch erfundene Werte. Fehlende zugehörige Wege bei positiver gespeicherter Summe werden als ungelöst ausgewiesen. Google-Aktivitäten haben bei Distanz weiterhin Vorrang vor zusätzlichen rohen Google-Pfaden, eigene Aufnahmen/GPX separat. GPS-Pfad- und Tagessummen können deshalb unterschiedlich sein. Grenze ist konservative Plausibilitätsprüfung, kein Beweis der exakten Strecke. Visit-Zähler sind gespeicherte Einträge (keine eindeutigen Orte). Roh-Tagessummen in Karte, Tagesdetails, Suche und Originalexport bleiben bewusst erhalten und sind als solche zu unterscheiden. Regional-/Assistentenabfragen können andere definierte Quellen verwenden; deren vollständige Konsistenzabnahme steht aus.
+- Statistik: nur bei kaltem Einstieg skalare Vorschau, eindeutig ungeprüft; Diagramme erst nach Detailprüfung. Ein gemeinsamer Detaildurchlauf statt erneuter Scans bei jedem Jahresfilter. Jahres- und Gesamt-Snapshots im Arbeitsspeicher, keine dauerhafte zweite Kopie der sensiblen Statistik. Save-/Remote-Bursts stornieren laufenden Scan nicht fortwährend, höchstens eine nachgelagerte Aktualisierung je Durchlauf; Import/Benchmark abbrechen die Berechnung. Keine GPS-Dekodierung für die Statistik; Blob-Vergleich ausschließlich bei übereinstimmenden Metadaten. Vorjahreswert gleicher Kalendertag, historischer Vergleich volles Jahr. Reale Gerätezeiten noch messen.
+- Wrapped: Jahresvorschau aus gültigem Statistik-Snapshot, Jahresrückblick wiederverwendet Snapshot, Monats-/Reisezeitraum begrenzt neu berechnet. Vier bestehende Karten, Fortschrittsanzeige, Beschriftung der Momentaufnahme und Plausibilitätsprüfung; keine neuen Exporte oder Reiseinferenz. Bei Datenbankänderungen Jahrescache nicht weiter verwenden. Kein automatisches Teilen.
+- UI: Replay-Liste mit Start/Ende und Punktzahl, konsistente Hintergrundfarben, verständliche Fehler und Quelle; stabile native Tab-Leiste statt minimiertem schwebenden Button; Temperatur-Null normalisiert, nichtfinite Anzeige —; Tagesprofil dekodiert Blobs außerhalb des Main Actors, auf 600 angezeigte Stichproben je Profil begrenzt. Keine produktive Datenänderung.
+
+## Freigabegates (offen bis real geprüft)
+
+| Gate | Akzeptanz |
+|---|---|
+| P0 Datenintegrität | Originalexport importieren, alle auffälligen Tage/Quelltypen prüfen, Roh- und bereinigte Summen nachvollziehbar; Update und wiederholter Import, Mehrfach-Tagesdatensätze, CloudKit-Konflikte, eigene Aufnahme/GPX, Recovery; kein Datenverlust. Keine Aussage über exakte tatsächliche Weglänge ohne Beleg. |
+| P0 Gerät / Stabilität | iPhone mit großem Bestand, kleiner Bestand, leer; Kalt-/Warmstart, schnelles Tab-Wechseln, Scrollen, Filter, Import parallel, Hintergrund/Rückkehr, Flugmodus, iCloud an/aus. Kein Crash, Endlos-Laden oder veralteter Filter; Xcode Organizer/Hang Detection prüfen. |
+| P0 Datenschutz | Datenschutzlink in App und App Store Connect mit tatsächlich veröffentlichter Richtlinie prüfen; Zwecktexte, Privacy Manifest, App-Privacy-Labels, Standort-/Foto-/WeatherKit-/CloudKit-/Siri-/Spotlight-/Drittanbieter-KI-Datenflüsse samt ausdrücklicher Einwilligung prüfen. Keine echten Standortdaten in CI oder Diagnoseexporten. |
+| P1 Performance | Instruments Time Profiler, SwiftUI und Hangs/Hitches, Allocations/Energy; scalar Preview, Complete, Replay-Prepare, Import und Karten-Interaktion separat messen. Zielwerte (noch keine Messung): wiederholter Jahresfilter ohne DB-Scan, kein sichtbarer Hang, bei 4.425 Tagen kalte Vorschau möglichst <1 s, vollständige Statistik möglichst <5 s auf Testgerät. |
+| P1 Replay / Karten | Minuten-Duplikate, widersprüchliche Positionen, lange Lücken, Einpunktwege, Kartenfit/Datumsgrenze, Pause/Speed/Scrubber, manuell bei Reduce Motion, Kartenattribution, Heatmap nur auf Hauptkarte. |
+| P1 UI / Accessibility | Hell/Dunkel, Dynamic Type einschließlich größter Accessibility-Größe, VoiceOver, Reduce Motion, Kontrast, DE/EN, Einheiten, Rotationen und unterstützte Geräte. Keine Tabbar-/Chart-Überlagerungen. Alle Lade-/Fehler-/Leerzustände und Retry. |
+| P1 Bestehende Funktionen | Import/Recovery/Export mit Schutzmasken, Aufnahme, Offline-Gebiete, Wetter und Berechtigungen, KI-Anbieter und Einwilligung, Gesprächsarchiv, Siri/Spotlight, Wrapped, Settings. Keine nicht freigegebene Datenübertragung. |
+| P0 Store | Exakten Release-SHA mit Core/static/Simulator und Xcode Cloud signiert; tatsächliche Installation, CloudKit Production-Schema, App Store Connect Build, Metadaten, Screenshots, Review-Hinweise, Support/Datenschutz-URL und Privacy-Angaben; separate Nutzerfreigabe zur Einreichung. |
+
+## Primärquellen
+
+- Apple App Review Guidelines 2.1, 5.1: https://developer.apple.com/app-store/review/guidelines/
+- Apple SwiftUI performance: https://developer.apple.com/documentation/xcode/understanding-and-improving-swiftui-performance
+- Apple SwiftData FetchDescriptor: https://developer.apple.com/documentation/swiftdata/fetchdescriptor
+- Apple app responsiveness: https://developer.apple.com/documentation/xcode/improving-app-responsiveness
+- Apple accessibility: https://developer.apple.com/design/human-interface-guidelines/accessibility
+- Apple app privacy: https://developer.apple.com/app-store/app-privacy-details/
+
+Keine öffentliche Datenschutzerklärung-URL im geprüften Repo gefunden. Existenz/Erreichbarkeit und korrekte App-Store-Connect-Angaben separat verifizieren. Kein öffentliches Rechtstext- oder Produktionsdeploy im Rahmen dieses Auftrags.

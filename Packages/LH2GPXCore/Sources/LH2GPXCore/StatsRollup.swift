@@ -214,6 +214,22 @@ public struct StatsRollup: Sendable {
         return values
     }
 
+    /// Same month/day cutoff (not ordinal day) for the running year's previous
+    /// year comparison. Clamp leap day to February 28 in non-leap years.
+    public func priorYearMeters(comparedTo year: Int, now: Date = .now) -> Double {
+        let previous = year - 1
+        guard calendar.component(.year, from: now) == year else {
+            return total(year: previous, untilDayOfYear: 366)
+        }
+        let components = calendar.dateComponents([.month, .day], from: now)
+        guard let month = components.month, let day = components.day,
+              let start = calendar.date(from: DateComponents(year: previous, month: month, day: 1)),
+              let range = calendar.range(of: .day, in: .month, for: start),
+              let cutoff = calendar.date(byAdding: .day, value: min(day, range.count) - 1, to: start),
+              let limit = calendar.ordinality(of: .day, in: .year, for: cutoff) else { return 0 }
+        return total(year: previous, untilDayOfYear: limit)
+    }
+
     /// Strecke eines Jahres bis zum gleichen Kalendertag wie heute.
     public func total(year: Int, untilDayOfYear limit: Int) -> Double {
         return days

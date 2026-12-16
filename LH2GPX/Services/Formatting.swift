@@ -21,6 +21,7 @@ nonisolated enum Formatting {
     }
 
     static func distance(_ meters: Double) -> String {
+        guard meters.isFinite, meters >= 0 else { return "—" }
         if usesMetric {
             if meters < 1000 { return format(meters, UnitLength.meters) }
             return format(meters / 1000, UnitLength.kilometers, digits: meters < 100_000 ? 0...1 : 0...0)
@@ -39,6 +40,7 @@ nonisolated enum Formatting {
 
     static func temperature(_ celsius: Double) -> String {
         let value = temperatureValue(celsius)
+        guard value.isFinite else { return "—" }
         let rounded = value.rounded(.toNearestOrEven)
         let normalized = rounded == 0 ? 0.0 : rounded
         return usesMetric
@@ -66,9 +68,11 @@ nonisolated enum Formatting {
 
     /// Geschwindigkeit aus Meter pro Sekunde.
     static func speed(_ metersPerSecond: Double) -> String {
-        usesMetric
+        guard metersPerSecond.isFinite, metersPerSecond >= 0 else { return "—" }
+        let value = usesMetric
             ? format(metersPerSecond * 3.6, UnitSpeed.kilometersPerHour, digits: 0...1)
             : format(metersPerSecond * 2.236936, UnitSpeed.milesPerHour, digits: 0...1)
+        return value.replacingOccurrences(of: "/", with: "\u{2060}/\u{2060}")
     }
 
     static func speedValue(_ metersPerSecond: Double) -> Double {
@@ -98,6 +102,7 @@ nonisolated enum Formatting {
     }
 
     static func duration(_ seconds: TimeInterval) -> String {
-        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        guard seconds.isFinite, seconds >= 0 else { return "—" }
+        return Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
     }
 }

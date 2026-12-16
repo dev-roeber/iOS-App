@@ -178,3 +178,7 @@ Modus-, Ressourcen-, Haptik- und Geräteabnahme: [Motion-Architektur](MOTION-ARC
 | Diagnose | 50k synthetische Punkte/20k Lookups, Abbruch, keine echten Standortdaten; Instruments-Signposts, FPS/RAM/Energie separat messen |
 
 Keine physische Geräteabnahme durch Linux-Core-Tests oder Simulator-Kompilierung ersetzen.
+
+## Release-Polish 2.0 (16.12.2026)
+
+Verbindliche Geräte- und Freigabecheckliste: [RELEASE-2.0.md](RELEASE-2.0.md). Die neue Plausibilitätsprüfung verändert keine gespeicherten Standortdaten. Kein TestFlight-/Store-Release allein aufgrund grüner Core-Tests oder Simulator-Kompilierung. Google-Minutenzeitstempel, Konfliktlücken, identische Mehrfachwege, ungeprüfte Originalsumme, Jahresfilterwechsel während Laden, CloudKit-Save-Bursts, Temperatur nahe null, feste Tab-Leiste, Wrapped-Vorschau und Jahres-Snapshot-Wiederverwendung gesondert testen.

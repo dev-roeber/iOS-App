@@ -1,4 +1,6 @@
 import Charts
+import Combine
+import CoreData
 import LH2GPXCore
 import SwiftData
 import SwiftUI
@@ -32,6 +34,7 @@ struct WrappedView: View {
     @State private var failed = false
     @State private var page = 0
     @State private var autoplay = false
+    @State private var cacheUsable = true
 
     private var interval: DateInterval? {
         let calendar = Calendar.current
@@ -55,7 +58,7 @@ struct WrappedView: View {
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                         Label("Dein persönlicher Rückblick", systemImage: "sparkles.rectangle.stack")
                             .font(.display(.headline))
-                        if period == .year, let stats = yearlySnapshots[Calendar.current.component(.year, from: anchor)] {
+                        if cacheUsable, period == .year, let stats = yearlySnapshots[Calendar.current.component(.year, from: anchor)] {
                             Text(Formatting.distance(stats.totalMeters)).font(.display(.largeTitle)).foregroundStyle(Theme.accent)
                             Text("\(stats.dayCount) erfasste Tage · \(stats.trackCount) Wege")
                                 .font(.subheadline).foregroundStyle(Theme.ink2)
@@ -88,7 +91,7 @@ struct WrappedView: View {
             do {
                 let year = Calendar.current.component(.year, from: request.interval.start)
                 let value: StatsModel
-                if Calendar.current.dateInterval(of: .year, for: request.interval.start) == request.interval,
+                if cacheUsable, Calendar.current.dateInterval(of: .year, for: request.interval.start) == request.interval,
                    let cached = yearlySnapshots[year] {
                     value = cached
                 } else {
@@ -113,6 +116,8 @@ struct WrappedView: View {
         .onChange(of: scenePhase) { _, value in if value != .active { autoplay = false } }
         .onChange(of: motion.level) { _, value in if value < .balanced { autoplay = false } }
         .onDisappear { autoplay = false }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in cacheUsable = false }
+        .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in cacheUsable = false }
         .onChange(of: period) { clear() }
         .onChange(of: anchor) { clear() }
         .onChange(of: end) { clear() }
@@ -155,6 +160,7 @@ struct WrappedView: View {
             Text(request.interval.start.formatted(date: .abbreviated, time: .omitted) + " – " +
                  request.interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))
                 .font(.subheadline).foregroundStyle(.secondary)
+            Text("Momentaufnahme bei Erstellung · Originaldaten unverändert").font(.caption2).foregroundStyle(Theme.ink2)
             HStack(spacing: 5) {
                 ForEach(0..<4) { index in
                     Capsule().fill(index <= page ? Theme.accent : Theme.ink2.opacity(0.25)).frame(height: 4)

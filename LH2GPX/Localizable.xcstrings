@@ -4520,6 +4520,326 @@
           }
         }
       }
+    },
+    "Keine abspielbaren GPS-Wege": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No playable GPS tracks"
+          }
+        }
+      }
+    },
+    "Benötigt einen aufgezeichneten Verlauf mit mindestens zwei Zeitpunkten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires a recorded path with at least two timestamps."
+          }
+        }
+      }
+    },
+    "GPS-Verläufe mit eigenen Zeitstempeln. Die gespeicherte Länge kann von der Tagessumme und der abspielbaren Strecke abweichen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS paths have their own timestamps. The stored length may differ from the daily total and playable distance."
+          }
+        }
+      }
+    },
+    "Nach Prüfung bleiben zu wenige eindeutige GPS-Zeitpunkte oder der Verlauf enthält ungültige Daten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too few unambiguous GPS timestamps remain after validation, or the path contains invalid data."
+          }
+        }
+      }
+    },
+    "Lücken über 5 Minuten und widersprüchliche Zeitpunkte werden nicht verbunden. Die Strecke zählt nur verbundene GPS-Abschnitte.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaps over 5 minutes and conflicting timestamps are not connected. Distance counts connected GPS sections only."
+          }
+        }
+      }
+    },
+    "%lld Punkte mit gleichen Zeitstempeln zusammengefasst oder ausgelassen. Originaldaten unverändert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld points with identical timestamps consolidated or omitted. Original data unchanged."
+          }
+        }
+      }
+    },
+    "Plausibilitätsprüfung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plausibility check"
+          }
+        }
+      }
+    },
+    "Statistik aus gespeicherten Wegen, ohne markierte Extremwerte und byte-identische Mehrfachwege. Originaldaten unverändert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Statistics from stored tracks, excluding flagged extremes and byte-identical duplicate tracks. Original data unchanged."
+          }
+        }
+      }
+    },
+    "Gespeicherte Tagessummen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stored daily totals"
+          }
+        }
+      }
+    },
+    "Ausgeschlossene Wege": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluded tracks"
+          }
+        }
+      }
+    },
+    "Identische Mehrfachwege": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identical duplicate tracks"
+          }
+        }
+      }
+    },
+    "Zusätzliche Tagesdatensätze": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Additional day records"
+          }
+        }
+      }
+    },
+    "Ohne prüfbare Dauer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Without verifiable duration"
+          }
+        }
+      }
+    },
+    "Tage ohne zugehörige Wege": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Days without associated tracks"
+          }
+        }
+      }
+    },
+    "Grenze: 1.200 km/h im Durchschnitt. Fehlende Zeitangaben bleiben enthalten und sind ungeprüft.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit: average 1,200 km/h. Tracks without timing remain included and unverified."
+          }
+        }
+      }
+    },
+    "Entfernungen sind noch ungeprüfte gespeicherte Werte. Die Diagramme folgen nach der Plausibilitätsprüfung.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distances are still unverified stored values. Charts follow after the plausibility check."
+          }
+        }
+      }
+    },
+    "Strecke · ungeprüft": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance · unverified"
+          }
+        }
+      }
+    },
+    "Ø pro Tag · ungeprüft": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily average · unverified"
+          }
+        }
+      }
+    },
+    "Statistik wird nach dem Benchmark aktualisiert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Statistics refresh after the benchmark."
+          }
+        }
+      }
+    },
+    "Dein persönlicher Rückblick": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your personal recap"
+          }
+        }
+      }
+    },
+    "%lld erfasste Tage · %lld Wege": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld recorded days · %lld tracks"
+          }
+        }
+      }
+    },
+    "Strecke, Monatsverlauf, Rekorde und Orte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance, monthly history, records and places"
+          }
+        }
+      }
+    },
+    "Vier Karten mit deinen vorhandenen Daten. Du bestimmst Zeitraum und Wiedergabe.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Four cards with your existing data. You choose the period and playback."
+          }
+        }
+      }
+    },
+    "Plausibilitätsprüfung wie in der Statistik; markierte Extremwerte und identische Mehrfachwege nicht in der Streckensumme.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same plausibility check as Statistics; flagged extremes and identical duplicate tracks are excluded from the distance total."
+          }
+        }
+      }
+    },
+    "Momentaufnahme bei Erstellung · Originaldaten unverändert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snapshot at creation · original data unchanged"
+          }
+        }
+      }
+    },
+    "Tagessumme aus Google-Aktivitäten. GPS-Verläufe können eine andere Länge haben; die Statistik prüft Extremwerte und Mehrfachwege separat.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily total from Google activities. GPS paths may have a different length; Statistics separately checks extremes and duplicates."
+          }
+        }
+      }
+    },
+    "Gespeichert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stored"
+          }
+        }
+      }
+    },
+    "Max. Profiltempo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Max. profile speed"
+          }
+        }
+      }
+    },
+    "Datenqualität wird geprüft …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking data quality …"
+          }
+        }
+      }
+    },
+    "%@ mehr als %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ more than %@"
+          }
+        }
+      }
+    },
+    "%@ weniger als %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ less than %@"
+          }
+        }
+      }
+    },
+    "%@: %lld Tage mit Daten, gespeicherte Tagessummen: %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %lld days with data, stored daily totals: %@."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

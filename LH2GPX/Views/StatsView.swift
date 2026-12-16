@@ -10,7 +10,7 @@ struct StatsView: View {
     @Environment(\.motionPolicy) private var motion
     @State private var refreshing = false
     @State private var refreshFailed = false
-    @State private var loadingRequest: Int?
+    @State private var loadingRequest: UUID?
     @State private var pendingRefresh = false
     @State private var lastCompleted: Date?
     @State private var selectedActivity: String?
@@ -48,11 +48,17 @@ struct StatsView: View {
                     Button("Erneut versuchen") { revision += 1 }
                         .padding()
                 } else if let stats = snapshot, stats.years.isEmpty {
-                    NoDataView(title: "Noch keine Statistik", symbol: "chart.bar")
-                        .padding(.top, Theme.Spacing.xxl)
+                    if refreshing || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning {
+                        MotionLoadingLabel(title: "Statistik wird aktualisiert …").padding()
+                    } else if refreshFailed {
+                        Button("Aktualisierung fehlgeschlagen · erneut versuchen") { invalidate() }.padding()
+                    } else {
+                        NoDataView(title: "Noch keine Statistik", symbol: "chart.bar")
+                            .padding(.top, Theme.Spacing.xxl)
+                    }
                 } else if let stats = snapshot {
                     LazyVStack(spacing: Theme.Spacing.m) {
-                        if refreshing || ImportCoordinator.shared.busy {
+                        if refreshing || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning {
                             MotionLoadingLabel(title: "Statistik wird aktualisiert …")
                                 .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
                         } else if refreshFailed {
@@ -102,6 +108,7 @@ struct StatsView: View {
             .overlay {
                 if snapshot == nil && !failed {
                     if ImportCoordinator.shared.busy { Text("Statistik wird nach dem Import aktualisiert.").padding() }
+                    else if ImportCoordinator.shared.benchmarkRunning { Text("Statistik wird nach dem Benchmark aktualisiert.").padding() }
                     else { DeferredMapStatsProgress(title: "Statistik wird geladen …") }
                 }
             }
@@ -122,6 +129,11 @@ struct StatsView: View {
             .onChange(of:ImportCoordinator.shared.busy) { _, busy in
                 if busy {
                     cacheValid = false
+                    pendingRefresh = false; loadingRequest = nil; revision += 1
+                } else { invalidate() }
+            }
+            .onChange(of: ImportCoordinator.shared.benchmarkRunning) { _, busy in
+                if busy {
                     pendingRefresh = false; loadingRequest = nil; revision += 1
                 } else { invalidate() }
             }
@@ -159,24 +171,26 @@ struct StatsView: View {
         // Finish a running scan before processing save/CloudKit bursts. Repeated
         // notifications request at most one follow-up rather than canceling it.
         if loadingRequest != nil { pendingRefresh = true; return }
+        guard !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
         revision += 1
     }
 
     private func reload() async {
-        guard !ImportCoordinator.shared.busy else { return }
+        guard !ImportCoordinator.shared.busy, !ImportCoordinator.shared.benchmarkRunning else { return }
         let requested = revision
+        let token = UUID()
         failed = false
         refreshFailed = false
         if cacheValid, let cached = cache[year ?? 0] {
             snapshot = cached; refreshing = false; return
         }
         refreshing = snapshot != nil
-        loadingRequest = requested
+        loadingRequest = token
         pendingRefresh = false
         defer {
-            if loadingRequest == requested {
+            if loadingRequest == token {
                 loadingRequest = nil; refreshing = false
-                if pendingRefresh && !Task.isCancelled && !ImportCoordinator.shared.busy {
+                if pendingRefresh && !Task.isCancelled && !ImportCoordinator.shared.busy && !ImportCoordinator.shared.benchmarkRunning {
                     pendingRefresh = false; revision += 1
                 }
             }
@@ -225,11 +239,14 @@ struct StatsView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     if then > 0 {
                         let change = (now - then) / then
+                        let isCurrent = current == calendar.component(.year, from: .now)
                         Group {
                             if change >= 0 {
-                                Text("\(Formatting.percent(change)) mehr als \(String(previous)) bis heute")
+                                if isCurrent { Text("\(Formatting.percent(change)) mehr als \(String(previous)) bis heute") }
+                                else { Text("\(Formatting.percent(change)) mehr als \(String(previous))") }
                             } else {
-                                Text("\(Formatting.percent(-change)) weniger als \(String(previous)) bis heute")
+                                if isCurrent { Text("\(Formatting.percent(-change)) weniger als \(String(previous)) bis heute") }
+                                else { Text("\(Formatting.percent(-change)) weniger als \(String(previous))") }
                             }
                         }
                             .font(.subheadline.weight(.medium))
@@ -288,8 +305,8 @@ struct StatsView: View {
     private func overview(_ stats: StatsModel) -> some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Theme.Spacing.m) {
             tile(stats.detailsReady ? "Strecke" : "Strecke · ungeprüft", Formatting.distance(stats.totalMeters), symbol: "point.topleft.down.to.point.bottomright.curvepath")
-            tile("Tage", "\(stats.dayCount)", symbol: "calendar")
-            tile("Ø pro Tag", Formatting.distance(stats.averageMeters), symbol: "divide")
+            tile("Tage", stats.dayCount.formatted(), symbol: "calendar")
+            tile(stats.detailsReady ? "Ø pro Tag" : "Ø pro Tag · ungeprüft", Formatting.distance(stats.averageMeters), symbol: "divide")
             tile("Orteinträge", stats.detailsReady ? stats.visitCount.formatted() : "…", symbol: "mappin.and.ellipse")
             tile("Wege", stats.detailsReady ? stats.trackCount.formatted() : "…", symbol: "point.topleft.down.to.point.bottomright.curvepath")
             tile("Routenpunkte", stats.detailsReady ? stats.pointCount.formatted() : "…", symbol: "location.fill")
