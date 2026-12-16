@@ -59,7 +59,8 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
             for track in day.tracks ?? [] {
                 try Task.checkCancellation()
                 guard filter?.matches(activity:track.activityType) != false,
-                      track.distanceMeters.isFinite,track.distanceMeters>0,track.pointCount>=2 else { continue }
+                      track.distanceMeters.isFinite,track.distanceMeters>0,track.pointCount>=2,
+                      DashboardDistance.assess(meters:track.distanceMeters,start:track.startDate,end:track.endDate) != .excluded else { continue }
                 if filter?.activity != nil && track.activityType == nil { continue }
                 let old = track.isGoogleActivity ? estimated : recorded
                 guard track.distanceMeters > (old?.0 ?? 0) else { continue }
@@ -88,8 +89,8 @@ nonisolated struct RecordedEvidence: Sendable, Equatable {
         else { lines.append(de ? "Alle Jahre" : "All years") }
         lines += rows.map { $0.date.formatted(date:.abbreviated,time:.omitted) + " · " + $0.text }
         if rows.isEmpty { lines.append(de ? "Keine darstellbaren Wege gefunden." : "No mappable tracks found.") }
-        lines.append(de ? "Gespeicherte Einzelweg-Distanzen, getrennt nach GPS und Google-Aktivitäten. Kein Tagesgesamtwert." :
-                         "Stored individual-track distances, separated by GPS and Google activities. Not a daily total.")
+        lines.append(de ? "Geprüfte Einzelweg-Distanzen, getrennt nach GPS und Google-Aktivitäten. Ohne prüfbare Dauer bleibt ein Weg ungeprüft. Kein Tagesgesamtwert." :
+                         "Checked individual-track distances, separated by GPS and Google activities. Tracks without verifiable duration remain unverified. Not a daily total.")
         return Self(text:lines.joined(separator:"\n"),rows:rows,places:false,
                     mapNote:de ? "GPS-Quellweg bzw. gestrichelte Start–Ziel-Verbindung, keine berechnete Straßenroute." :
                                  "Recorded path or dashed endpoint connection, not a computed road route.",openMap:!rows.isEmpty)

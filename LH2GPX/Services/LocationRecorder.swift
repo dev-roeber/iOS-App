@@ -194,7 +194,15 @@ final class LocationRecorder {
         if let last = points.last {
             guard let before = last.timestamp, let after = point.timestamp, after > before else { return }
             let step = TrackStats.distance(last, point)
-            guard step.isFinite, step / after.timeIntervalSince(before) <= 1200 / 3.6 else { return }
+            let dt = after.timeIntervalSince(before)
+            let maxSpeed:Double = switch AppSettings.recordingMode { case .fitness: 100; case .car: 300; case .other: 600; case .airborne: 1200 }
+            guard step.isFinite, dt > 300 || step / dt <= maxSpeed / 3.6 else { return }
+            if dt > 300 {
+                lastLocation = location
+                points.append(point); unsavedCount += 1
+                updatePause(moving:true,at:location.timestamp); writeDraft()
+                return
+            }
             let isSlow = location.speed >= 0 && location.speed < Self.pauseSpeed
             guard step >= minSpacing, !(isSlow && step < max(minSpacing, location.horizontalAccuracy)) else {
                 updatePause(moving: false, at: location.timestamp)

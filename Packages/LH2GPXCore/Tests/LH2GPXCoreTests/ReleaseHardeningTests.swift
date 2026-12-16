@@ -33,3 +33,14 @@ import Testing
     #expect(!text.contains("inf"))
     #expect(text.contains("A&amp;&lt;B"))
 }
+
+@Test func recordingGapDoesNotCreateInventedStep() throws {
+    let start = Date(timeIntervalSince1970:0)
+    let a = TrackPoint(latitude:53,longitude:8,timestamp:start)
+    let b = TrackPoint(latitude:53,longitude:9,timestamp:start.addingTimeInterval(400))
+    let c = TrackPoint(latitude:53,longitude:9.001,timestamp:start.addingTimeInterval(460))
+    let segments = try RecordingSegments.split([a,b,c],fallback:start)
+    #expect(segments.count == 2)
+    #expect(segments[0].points == [a])
+    #expect(segments[1].points == [b,c])
+}

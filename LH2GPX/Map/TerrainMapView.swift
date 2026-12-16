@@ -113,7 +113,7 @@ struct TerrainMapView: UIViewRepresentable {
         private var hasFittedContent = false
 
         private var contourOverlay: ContourTileOverlay?
-        private var livePolyline: TrackPolyline?
+        private var liveTail: [TrackPolyline] = []
         private var liveCount = 0
         private var liveCommitted = 0
         private var liveChunks: [TrackPolyline] = []
@@ -197,23 +197,36 @@ struct TerrainMapView: UIViewRepresentable {
                 liveChunks = []; liveCommitted = 0
             }
             liveCount = points.count
-            if let livePolyline { map.removeOverlay(livePolyline) }
-            livePolyline = nil
-            func line(_ range: Range<Int>) -> TrackPolyline {
-                let coordinates = points[range].map { CLLocationCoordinate2D(latitude:$0.latitude, longitude:$0.longitude) }
-                let result = TrackPolyline(coordinates:coordinates,count:coordinates.count)
-                result.isLive = true
+            map.removeOverlays(liveTail)
+            liveTail = []
+            func lines(_ range: Range<Int>) -> [TrackPolyline] {
+                var result:[TrackPolyline] = []
+                var part:[CLLocationCoordinate2D] = []
+                var previous:TrackPoint?
+                func flush() {
+                    if part.count >= 2 {
+                        let path = TrackPolyline(coordinates:part,count:part.count); path.isLive = true
+                        result.append(path)
+                    }
+                    part = []
+                }
+                for point in points[range] {
+                    if let previous, let a = previous.timestamp, let b = point.timestamp, b.timeIntervalSince(a) > 300 { flush() }
+                    part.append(CLLocationCoordinate2D(latitude:point.latitude,longitude:point.longitude))
+                    previous = point
+                }
+                flush()
                 return result
             }
             guard points.count > 1 else { return }
             while points.count - liveCommitted > 256 {
-                let part = line(liveCommitted..<(liveCommitted + 257))
-                liveChunks.append(part); map.addOverlay(part,level:.aboveRoads)
+                let paths = lines(liveCommitted..<(liveCommitted + 257))
+                liveChunks += paths; map.addOverlays(paths,level:.aboveRoads)
                 liveCommitted += 256
             }
             if points.count - liveCommitted > 1 {
-                let part = line(liveCommitted..<points.count)
-                livePolyline = part; map.addOverlay(part,level:.aboveRoads)
+                liveTail = lines(liveCommitted..<points.count)
+                map.addOverlays(liveTail,level:.aboveRoads)
             }
         }
 

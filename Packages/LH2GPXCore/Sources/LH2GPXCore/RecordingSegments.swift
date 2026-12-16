@@ -15,10 +15,13 @@ public enum RecordingSegments {
         for point in points.dropFirst() {
             try Task.checkCancellation()
             let next = calendar.startOfDay(for:point.timestamp ?? fallback)
-            if next != day || part.count == limit {
+            let previous = part[part.count-1]
+            let gap = previous.timestamp.flatMap { start in point.timestamp.map { $0.timeIntervalSince(start) } }
+            if let gap, gap > 300 || gap <= 0 {
+                result.append(Segment(day:day,points:part)); part = []; day = next
+            } else if next != day || part.count == limit {
                 result.append(Segment(day:day,points:part))
-                part = [part[part.count-1]]
-                day = next
+                part = [previous]; day = next
             }
             part.append(point)
         }

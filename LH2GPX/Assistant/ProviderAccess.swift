@@ -217,7 +217,6 @@ enum ProviderAccess {
         let revision = telemetryRevision
         metric.result = "Connecting"
         runtime.update(metric)
-        var lastUpdate = 0.0
         defer { runtime.end(metric.id); metric.seconds = elapsed(start); if revision == telemetryRevision { record(metric) } }
         do {
             let (req, session) = try transport(spec)
@@ -225,27 +224,14 @@ enum ProviderAccess {
             metric.sentBytes = req.httpBody?.count ?? 0
             runtime.update(metric)
             defer { session.invalidateAndCancel() }
-            let (bytes,response) = try await session.bytes(for:req)
-            guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
-            metric.http = http.statusCode
-            metric.result = "Receiving"
-            metric.seconds = elapsed(start)
-            runtime.update(metric)
-            guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
-            var data = Data()
-            for try await byte in bytes {
-                try Task.checkCancellation()
-                if metric.receivedBytes.isMultiple(of:4096) {
-                    guard sessionScope(spec) == scope, try request().account == spec.account else { throw Failure.disabled }
-                }
-                metric.receivedBytes += 1
-                if metric.receivedBytes.isMultiple(of:1024) {
-                    let seconds = elapsed(start)
-                    if seconds - lastUpdate >= 0.25 { metric.seconds = seconds; runtime.update(metric); lastUpdate = seconds }
-                }
-                guard data.count < 1048576 else { throw Failure.network }
-                data.append(byte)
-            }
+            let state = NetworkProgress(metric)
+            let data = try await readBody(req,session:session,progress:{ http,count in
+                guard sessionScope(spec) == scope, try request().account == spec.account else { throw Failure.disabled }
+                state.metric.http = http; state.metric.receivedBytes = count
+                state.metric.result = "Receiving"; state.metric.seconds = elapsed(start)
+                runtime.update(state.metric)
+            })
+            metric = state.metric
             try Task.checkCancellation()
             guard sessionScope(spec) == scope, try request().account == spec.account else { throw Failure.disabled }
             if let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any], let usage = obj["usage"] as? [String:Any] {
@@ -261,6 +247,33 @@ enum ProviderAccess {
             metric.result = explanation(error)
             throw error
         }
+    }
+
+    private final class NetworkProgress {
+        var metric: Metric
+        init(_ value:Metric) { metric = value }
+    }
+
+    @concurrent
+    private static func readBody(_ req:URLRequest,session:URLSession,
+                                 progress:@MainActor @Sendable (Int,Int) throws -> Void) async throws -> Data {
+        let (bytes,response) = try await session.bytes(for:req)
+        guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
+        try await progress(http.statusCode,0)
+        guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
+        var data = Data()
+        var last = ContinuousClock.now
+        for try await byte in bytes {
+            guard data.count < 1_048_576 else { throw Failure.network }
+            data.append(byte)
+            if data.count.isMultiple(of:4096) {
+                try Task.checkCancellation()
+                if last.duration(to:.now) >= .milliseconds(250) { try await progress(http.statusCode,data.count); last = .now }
+            }
+        }
+        try Task.checkCancellation()
+        try await progress(http.statusCode,data.count)
+        return data
     }
 
     struct ChatTrace {
@@ -285,13 +298,13 @@ enum ProviderAccess {
         runtime.end(metric.id)
         if revision == telemetryRevision { record(metric) }
     }
-    static func elapsed(_ start: ContinuousClock.Instant) -> Double {
+    nonisolated static func elapsed(_ start: ContinuousClock.Instant) -> Double {
         let parts = start.duration(to: .now).components
         return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     }
 
     /// The caller receives actual provider deltas, never simulated character animation.
-    static func stream(_ spec: ProviderRequest, onDelta: (String) -> Void) async throws -> String? {
+    static func stream(_ spec: ProviderRequest, onDelta: @escaping @MainActor @Sendable (String) -> Void) async throws -> String? {
         guard spec.streaming else { throw Failure.invalidResponse }
         var metric = Metric(provider:spec.provider.rawValue, stage:spec.mode.rawValue)
         metric.modelTag = modelTag(spec)
@@ -300,7 +313,6 @@ enum ProviderAccess {
         let revision = telemetryRevision
         metric.result = "Connecting"
         runtime.update(metric)
-        var lastUpdate = 0.0
         defer { runtime.end(metric.id); metric.seconds = elapsed(start); if revision == telemetryRevision { record(metric) } }
         do {
             let (req, session) = try transport(spec)
@@ -308,50 +320,18 @@ enum ProviderAccess {
             metric.sentBytes = req.httpBody?.count ?? 0
             runtime.update(metric)
             defer { session.invalidateAndCancel() }
-            let (bytes,response) = try await session.bytes(for:req)
-            guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
-            metric.http = http.statusCode
-            metric.result = "Receiving"
-            metric.seconds = elapsed(start)
-            runtime.update(metric)
-            guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
-            guard http.value(forHTTPHeaderField:"Content-Type")?.lowercased().contains("text/event-stream") == true else { throw Failure.invalidResponse }
-            var framer = ProviderSSEFramer()
-            var text = ""
-            for try await byte in bytes {
-                try Task.checkCancellation()
-                if byte == 10 || metric.receivedBytes.isMultiple(of:4096) {
+            let initial = metric
+            let result = try await readStream(req,session:session,spec:spec,initial:initial,start:start,
+                update:{ value,delta in
                     guard sessionScope(spec) == scope, try request().account == spec.account else { throw Failure.disabled }
-                }
-                metric.receivedBytes += 1
-                guard metric.receivedBytes <= 2_097_152 else { throw Failure.network }
-                let seconds = elapsed(start)
-                if (byte == 10 || byte == 13) && seconds - lastUpdate >= 0.25 {
-                    metric.seconds = seconds; runtime.update(metric); lastUpdate = seconds
-                }
-                if let delta = try framer.consume(byte,provider:spec.provider) {
-                    if let input = delta.inputTokens { metric.inputTokens = input }
-                    if let output = delta.outputTokens { metric.outputTokens = output }
-                    if let reason = delta.finishReason { metric.finishReason = reason }
-                    if !delta.text.isEmpty {
-                        if metric.firstText == nil {
-                            metric.firstText = elapsed(start)
-                            metric.result = "Streaming"
-                            metric.seconds = elapsed(start)
-                            runtime.update(metric)
-                        }
-                        text += delta.text
-                        onDelta(delta.text)
-                    }
-                    if delta.finished { break }
-                }
-            }
-            try framer.requireComplete()
-            guard !text.isEmpty else { throw Failure.invalidResponse }
+                    runtime.update(value)
+                    if !delta.isEmpty { onDelta(delta) }
+                })
+            metric = result
             try Task.checkCancellation()
             guard sessionScope(spec) == scope, try request().account == spec.account else { throw Failure.disabled }
             let incomplete = metric.finishReason.map { !["stop","end_turn","stop_sequence"].contains($0) } ?? false
-            if spec.mode == .probe && (incomplete || text.trimmingCharacters(in:.whitespacesAndNewlines).uppercased() != "OK") {
+            if spec.mode == .probe && incomplete {
                 throw ProviderRequest.Failure.response
             }
             metric.result = incomplete ? "Incomplete" : "OK"
@@ -361,4 +341,49 @@ enum ProviderAccess {
             throw error
         }
     }
+    @concurrent
+    private static func readStream(_ req:URLRequest,session:URLSession,spec:ProviderRequest,initial:Metric,
+                                   start:ContinuousClock.Instant,
+                                   update:@MainActor @Sendable (Metric,String) throws -> Void) async throws -> Metric {
+        var metric = initial
+        let (bytes,response) = try await session.bytes(for:req)
+        guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
+        metric.http = http.statusCode; metric.result = "Receiving"; metric.seconds = elapsed(start)
+        try await update(metric,"")
+        guard http.statusCode == 200 else { throw Failure.http(http.statusCode) }
+        guard http.value(forHTTPHeaderField:"Content-Type")?.lowercased().contains("text/event-stream") == true else { throw Failure.invalidResponse }
+        var framer = ProviderSSEFramer()
+        var text = "", pending = ""
+        var last = ContinuousClock.now
+        for try await byte in bytes {
+            metric.receivedBytes += 1
+            guard metric.receivedBytes <= 2_097_152 else { throw Failure.network }
+            if metric.receivedBytes.isMultiple(of:4096) { try Task.checkCancellation() }
+            if let delta = try framer.consume(byte,provider:spec.provider) {
+                if let input = delta.inputTokens { metric.inputTokens = input }
+                if let output = delta.outputTokens { metric.outputTokens = output }
+                if let reason = delta.finishReason { metric.finishReason = reason }
+                if !delta.text.isEmpty {
+                    text += delta.text; pending += delta.text
+                    let first = metric.firstText == nil
+                    if first { metric.firstText = elapsed(start); metric.result = "Streaming" }
+                    if first || pending.utf8.count >= 4096 || last.duration(to:.now) >= .milliseconds(100) {
+                        metric.seconds = elapsed(start); try await update(metric,pending); pending = ""; last = .now
+                    }
+                }
+                if delta.finished { break }
+            }
+            if metric.receivedBytes.isMultiple(of:4096), last.duration(to:.now) >= .milliseconds(250) {
+                metric.seconds = elapsed(start); try await update(metric,pending); pending = ""; last = .now
+            }
+        }
+        try framer.requireComplete()
+        try Task.checkCancellation()
+        guard !text.isEmpty else { throw Failure.invalidResponse }
+        if spec.mode == .probe && text.trimmingCharacters(in:.whitespacesAndNewlines).uppercased() != "OK" { throw ProviderRequest.Failure.response }
+        metric.seconds = elapsed(start)
+        try await update(metric,pending)
+        return metric
+    }
+
 }
