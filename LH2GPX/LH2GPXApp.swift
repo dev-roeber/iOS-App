@@ -15,6 +15,7 @@ struct LH2GPXApp: App {
                         .background(PrivacyAnchor().frame(width: 0, height: 0))
                         .modelContainer(container)
                         .task {
+                            guard !AppSettings.uiTestMode else { return }
                             await CloudKitSchema.runIfPending()
                             LH2GPXShortcuts.updateAppShortcutParameters()
                             await SpotlightService.reindexRecent()

@@ -34,7 +34,7 @@ def fields(path):
 
 settings = (project / "project.pbxproj").read_text()
 release = [s for s in settings.split("buildSettings = {")[1:]
-           if "name = Release;" in s.split("};", 2)[1] and "PRODUCT_BUNDLE_IDENTIFIER" in s.split("};")[0]]
+           if "name = Release;" in s.split("};", 2)[1] and ("PRODUCT_BUNDLE_IDENTIFIER = " + bundle + ";") in s.split("};")[0]]
 require(len(release) == 1, "Release-Konfiguration nicht eindeutig")
 for item in ("PRODUCT_BUNDLE_IDENTIFIER = " + bundle, "MARKETING_VERSION = 2.0",
              "CLOUDKIT_ENVIRONMENT = Production", "CODE_SIGN_ENTITLEMENTS = LH2GPX/LH2GPX.entitlements"):

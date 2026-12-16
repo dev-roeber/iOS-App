@@ -26,7 +26,7 @@ struct RootView: View {
         }
         .tint(Theme.accent)
         .task(id:onboardingDone) {
-            if onboardingDone { await ImportCoordinator.shared.inspectOnLaunch(container:modelContext.container) }
+            if onboardingDone && !AppSettings.uiTestMode { await ImportCoordinator.shared.inspectOnLaunch(container:modelContext.container) }
         }
         .onChange(of:scenePhase) { _,phase in
             if phase == .background { ImportCoordinator.shared.cancelBenchmark(); LocationRecorder.shared.checkpoint() }

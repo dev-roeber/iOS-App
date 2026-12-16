@@ -249,7 +249,7 @@ struct MapOverviewView: View {
             Text(recorder.message ?? "")
         }
         .task(id:ImportCoordinator.shared.busy) {
-            if !ImportCoordinator.shared.busy { recorder.recoverDraft(in:context) }
+            if !ImportCoordinator.shared.busy && !AppSettings.uiTestMode { recorder.recoverDraft(in:context) }
         }
         .task(id: weatherEnabled && showMapWeather) {
             guard weatherEnabled && showMapWeather else { return }

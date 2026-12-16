@@ -88,7 +88,7 @@ struct StatsView: View {
                             Label("LH2GPX Wrapped", systemImage: "sparkles.rectangle.stack")
                                 .font(.display(.headline))
                                 .frame(maxWidth: .infinity, alignment: .leading).cardStyle()
-                        }.buttonStyle(MotionPressStyle())
+                        }.buttonStyle(MotionPressStyle()).accessibilityIdentifier("stats.wrapped")
                         ReviewCard()
                         if stats.detailsReady {
                             monthsCard(stats)
@@ -324,6 +324,7 @@ struct StatsView: View {
     private func qualitySummary(_ stats: StatsModel) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Label("Plausibilitätsprüfung", systemImage: "checkmark.shield").font(.display(.headline))
+                .accessibilityIdentifier("stats.checked")
             Text("Statistik aus gespeicherten Wegen, ohne markierte Extremwerte und byte-identische Mehrfachwege. Originaldaten unverändert.")
                 .font(.caption).foregroundStyle(Theme.ink2)
             if abs(stats.rawTotalMeters - stats.totalMeters) > 1 {

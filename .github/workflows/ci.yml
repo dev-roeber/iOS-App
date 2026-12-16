@@ -39,3 +39,21 @@ jobs:
             -scheme LH2GPX \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
+
+
+  ui-smoke:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode 27.2 wählen
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app && xcodebuild -version
+      - name: UI-Testbundle kompilieren
+        run: xcodebuild build-for-testing -project LH2GPX.xcodeproj -scheme LH2GPX -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/lh2gpx-ui CODE_SIGNING_ALLOWED=NO
+      - name: UI-Smoke auf verfügbarem iPhone-Simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((x["udid"] for k in sorted(d, reverse=True) for x in d[k] if x["name"].startswith("iPhone")), ""))')
+          if [ -z "$DEVICE" ]; then
+            echo "::warning::Kein iPhone-Simulator installiert; Testbundle kompiliert, UI-Ausführung nicht geprüft."
+            exit 0
+          fi
+          xcodebuild test-without-building -project LH2GPX.xcodeproj -scheme LH2GPX -destination "id=$DEVICE" -derivedDataPath /tmp/lh2gpx-ui -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO

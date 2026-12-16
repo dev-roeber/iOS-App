@@ -48,7 +48,7 @@ nonisolated struct StatsModel: Sendable {
         let points: Int
         static var url: URL { URL.cachesDirectory.appending(path:"stats-preview-v1.json") }
         static func read() -> Self? {
-            guard let data = try? Data(contentsOf:url), data.count < 4096,
+            guard !AppSettings.uiTestMode, let data = try? Data(contentsOf:url), data.count < 4096,
                   let value = try? JSONDecoder().decode(Self.self,from:data),
                   value.version == 1, value.timeZone == TimeZone.current.identifier,
                   value.date > .now.addingTimeInterval(-86400), value.meters.isFinite,
@@ -56,6 +56,7 @@ nonisolated struct StatsModel: Sendable {
             return value
         }
         static func store(_ stats: StatsModel) {
+            guard !AppSettings.uiTestMode else { return }
             let value = Self(version:1,date:.now,timeZone:TimeZone.current.identifier,
                 dayCount:stats.dayCount,meters:stats.totalMeters,tracks:stats.trackCount,
                 visits:stats.visitCount,points:stats.pointCount)
@@ -63,6 +64,7 @@ nonisolated struct StatsModel: Sendable {
             try? data.write(to:url,options:[.atomic,.completeFileProtection])
         }
         static func clear() throws {
+            guard !AppSettings.uiTestMode else { return }
             if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) }
         }
     }

@@ -14,6 +14,15 @@ enum DataStore {
 
     static func require() throws -> ModelContainer {
         if let opened { return opened }
+        #if DEBUG && targetEnvironment(simulator)
+        if AppSettings.uiTestMode {
+            let config = ModelConfiguration(schema:schema,isStoredInMemoryOnly:true,cloudKitDatabase:.none)
+            let container = try ModelContainer(for:schema,configurations:config)
+            if ProcessInfo.processInfo.arguments.contains("--seed-synthetic") { SampleData.insert(into:container.mainContext) }
+            opened = container
+            return container
+        }
+        #endif
         let container = try makeContainer(syncEnabled: AppSettings.iCloudSyncEnabled && !CloudKitSchema.isPending)
         opened = container
         return container
@@ -41,6 +50,13 @@ enum DataStore {
 /// Einstellungen (UserDefaults). Schlüssel sind nonisolated, weil auch
 /// Hintergrund-Code (Formatierung, Aufnahme, Intents) sie liest.
 nonisolated enum AppSettings {
+    static var uiTestMode: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        ProcessInfo.processInfo.arguments.contains("--ui-smoke")
+        #else
+        false
+        #endif
+    }
     static let iCloudSyncKey = "iCloudSyncEnabled"
     static let contoursKey = "showContours"
     static let unitsKey = "units"

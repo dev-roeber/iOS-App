@@ -12,6 +12,7 @@
 
 /* Begin PBXFileReference section */
 		A10000000000000000000004 /* LH2GPX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LH2GPX.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000002 /* LH2GPXUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LH2GPXUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -34,6 +35,7 @@
 			path = LH2GPX;
 			sourceTree = "<group>";
 		};
+		B20000000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = LH2GPXUITests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -45,6 +47,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000005 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -52,6 +55,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000005 /* LH2GPX */,
+				B20000000000000000000003 /* LH2GPXUITests */,
 				A10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -60,6 +64,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000004 /* LH2GPX.app */,
+				B20000000000000000000002,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -90,7 +95,21 @@
 			productReference = A10000000000000000000004 /* LH2GPX.app */;
 			productType = "com.apple.product-type.application";
 		};
+        B20000000000000000000001 /* LH2GPXUITests */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = B20000000000000000000007;
+            buildPhases = (B20000000000000000000004,B20000000000000000000005,B20000000000000000000006,);
+            buildRules = ();
+            dependencies = (B2000000000000000000000A,);
+            fileSystemSynchronizedGroups = (B20000000000000000000003,);
+            name = LH2GPXUITests;
+            productName = LH2GPXUITests;
+            productReference = B20000000000000000000002;
+            productType = "com.apple.product-type.bundle.ui-testing";
+        };
 /* End PBXNativeTarget section */
+        B2000000000000000000000B = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000001; proxyType = 1; remoteGlobalIDString = A10000000000000000000007; remoteInfo = LH2GPX; };
+        B2000000000000000000000A = {isa = PBXTargetDependency; target = A10000000000000000000007; targetProxy = B2000000000000000000000B; };
 
 /* Begin PBXProject section */
 		A10000000000000000000001 /* Project object */ = {
@@ -124,6 +143,7 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000007 /* LH2GPX */,
+				B20000000000000000000001,
 			);
 		};
 /* End PBXProject section */
@@ -136,6 +156,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000006 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -146,6 +167,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000004 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -280,6 +302,24 @@
 			};
 			name = Release;
 		};
+        B20000000000000000000008 = {isa = XCBuildConfiguration; buildSettings = {
+                GENERATE_INFOPLIST_FILE = YES;
+                PRODUCT_BUNDLE_IDENTIFIER = de.roeber.LH2GPXWrapper.UITests;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                TEST_TARGET_NAME = LH2GPX;
+                SWIFT_VERSION = 6.0;
+                TARGETED_DEVICE_FAMILY = 1;
+                IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+            }; name = Debug; };
+        B20000000000000000000009 = {isa = XCBuildConfiguration; buildSettings = {
+                GENERATE_INFOPLIST_FILE = YES;
+                PRODUCT_BUNDLE_IDENTIFIER = de.roeber.LH2GPXWrapper.UITests;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                TEST_TARGET_NAME = LH2GPX;
+                SWIFT_VERSION = 6.0;
+                TARGETED_DEVICE_FAMILY = 1;
+                IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+            }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -301,6 +341,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+        B20000000000000000000007 = {isa = XCConfigurationList; buildConfigurations = (B20000000000000000000008,B20000000000000000000009,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */

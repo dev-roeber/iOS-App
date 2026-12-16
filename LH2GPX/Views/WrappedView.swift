@@ -153,6 +153,7 @@ struct WrappedView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)
+            .accessibilityIdentifier("wrapped.create")
             .disabled(interval == nil || (request != nil && result == nil && !failed) || ImportCoordinator.shared.busy || ImportCoordinator.shared.benchmarkRunning)
             Text("Lokale Auswertung der gespeicherten Daten. Keine KI-Anfrage und kein automatisches Teilen.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -170,7 +171,7 @@ struct WrappedView: View {
                     Capsule().fill(index <= page ? Theme.accent : Theme.ink2.opacity(0.25)).frame(height: 4)
                 }
             }.accessibilityHidden(true)
-            Text("Karte \(page + 1) von 4").font(.caption).foregroundStyle(.secondary)
+            Text("Karte \(page + 1) von 4").font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("wrapped.page")
             if stats.excludedTracks > 0 || stats.duplicateTracks > 0 || stats.unverifiedTracks > 0 || stats.unresolvedDays > 0 {
                 Text("Plausibilitätsprüfung wie in der Statistik; markierte Extremwerte und identische Mehrfachwege nicht in der Streckensumme.")
                     .font(.caption).foregroundStyle(Theme.ink2)
