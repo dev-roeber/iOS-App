@@ -17,6 +17,7 @@ struct TrackerScreen: View {
     @State private var endpoint = ""
     @State private var token = ""
     @State private var confirmDelete = false
+    @State private var confirmLive = false
     @State private var confirmSend = false
     @State private var mapPoint: GPSPoint?
 
@@ -30,7 +31,7 @@ struct TrackerScreen: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(model.tracking ? Color.green : Color.secondary)
                         Text(model.status).font(.title2.bold())
-                        Text("Deine Position bleibt lokal, bis du die Übertragung ausdrücklich bestätigst.")
+                        Text(model.liveSince == nil ? "Deine Position bleibt lokal, bis du die Übertragung ausdrücklich bestätigst." : "Live-Versand an LH2GPX Web aktiviert")
                             .font(.subheadline).foregroundStyle(.secondary)
                         Button {
                             if model.tracking { model.stop() } else { model.start() }
@@ -48,6 +49,21 @@ struct TrackerScreen: View {
                         Label("Mit LH2GPX Web koppeln", systemImage: "qrcode.viewfinder")
                             .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                     }.trackerCard().accessibilityIdentifier("web.pair")
+                    .disabled(model.liveSince != nil)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("LH2GPX Web", systemImage: "antenna.radiowaves.left.and.right").font(.headline)
+                        Text(model.liveStatus).font(.subheadline)
+                        Button(model.liveSince == nil ? "Live-Versand starten" : "Live-Versand stoppen") {
+                            if model.liveSince != nil { model.stopLive() } else { confirmLive = true }
+                        }.buttonStyle(.borderedProminent).disabled(!model.tracking)
+                        Text("Im Web Empfang freigeben, dann hier Tracking starten. Die lokale Warteschlange bleibt separat erhalten.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.trackerCard()
+                    .confirmationDialog("Neue GPS-Punkte mit Zeit und Höhe an lh2gpx.devroeber.de senden und dort speichern? Bei Verbindungsproblemen wird bis zum Stopp erneut gesendet.",
+                                        isPresented: $confirmLive, titleVisibility: .visible) {
+                        Button("Live-Versand aktivieren") { model.startLive() }
+                        Button("Abbrechen", role: .cancel) {}
+                    }
                     VStack(alignment: .leading, spacing: 10) {
                         Label("GPS-Intervall", systemImage: "timer").font(.headline)
                         Stepper(value: Binding(get: { model.recordingInterval }, set: { model.setRecordingInterval($0) }), in: 1...300) {

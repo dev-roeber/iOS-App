@@ -3,3 +3,7 @@
 ## In Entwicklung
 
 Web-Kopplung mit VisionKit-Scanner, manueller Eingabe, Bestätigung und gerätegebundenem Schlüsselbund. Kein Eingriff in Aufzeichnung oder bestehende Versandziele.
+
+## Live-Versand · in Entwicklung
+
+Separate Sitzungsfreigabe, Schlüsselbund, Wiederholung mit stabiler Chargen-ID. Physischer Test offen.

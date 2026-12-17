@@ -30,6 +30,76 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private let location = CLLocationManager()
     private var queue: PointQueue?
     private var startRequested = false
+    @Published private(set) var liveSince: Date?
+    @Published private(set) var liveStatus = "Live-Versand aus"
+    private var livePoints: [GPSPoint] = []
+    private var liveTask: Task<Void, Never>?
+
+    func stopLive(_ message: String = "Live-Versand aus") {
+        liveSince = nil
+        liveTask?.cancel()
+        liveTask = nil
+        livePoints.removeAll()
+        liveStatus = message
+    }
+
+    func startLive() {
+        guard tracking, liveSince == nil else { return }
+        guard let key = DeviceKey.read() else {
+            liveStatus = "Gerät zuerst koppeln und im Web bestätigen."
+            return
+        }
+        let since = Date()
+        liveSince = since
+        liveStatus = "Warte auf einen neuen GPS-Punkt …"
+        liveTask = Task {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            config.urlCache = nil
+            let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            var batch: LiveBatch?
+            var delay: UInt64 = 5
+            while !Task.isCancelled && liveSince == since {
+                if batch == nil && !livePoints.isEmpty {
+                    batch = LiveBatch(points: Array(livePoints.prefix(128)), consentSince: since)
+                }
+                if let outgoing = batch {
+                    guard DeviceKey.read() == key else {
+                        stopLive("Schlüssel nicht verfügbar. Versand beendet.")
+                        return
+                    }
+                    do {
+                        let (data, response) = try await session.data(for: outgoing.request(key: key))
+                        guard !Task.isCancelled, liveSince == since else { return }
+                        switch (response as? HTTPURLResponse)?.statusCode {
+                        case 200:
+                            _ = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
+                            livePoints.removeFirst(outgoing.points.count)
+                            liveStatus = "Vom Web bestätigt · noch \(livePoints.count) ausstehend"
+                            batch = nil
+                            delay = 5
+                        case 401, 403:
+                            stopLive("Bitte Gerät und Empfang in Meine Daten freigeben.")
+                            return
+                        case 413:
+                            stopLive("Speicherlimit erreicht. Versand beendet.")
+                            return
+                        case 404, 422:
+                            stopLive("Live-Endpunkt nicht verfügbar oder Daten abgelehnt.")
+                            return
+                        default: throw URLError(.badServerResponse)
+                        }
+                    } catch {
+                        guard !Task.isCancelled && liveSince == since else { return }
+                        delay = min(60, delay * 2)
+                        liveStatus = "Keine Bestätigung · neuer Versuch in \(delay) s"
+                    }
+                }
+                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            }
+        }
+    }
 
     override init() {
         super.init()
@@ -80,6 +150,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     func stop() {
+        stopLive()
         startRequested = false
         requestingPermission = false
         location.stopUpdatingLocation()
@@ -113,6 +184,10 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             guard TrackerPolicy.accepts(point, after: lastPoint, now: Date(), interval: TimeInterval(recordingInterval)) else { continue }
             do {
                 try queue.append(point)
+                if let since = liveSince, point.recordedAt >= since {
+                    if livePoints.count < TrackerPolicy.capacity { livePoints.append(point) }
+                    else { stopLive("Live-Puffer voll. Versand beendet.") }
+                }
                 pending = try queue.count()
                 lastPoint = point
                 acceptedThisSession += 1

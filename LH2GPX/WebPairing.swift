@@ -40,3 +40,44 @@ enum WebPairing {
         return Data(reply.token.utf8)
     }
 }
+
+struct LiveBatch: Encodable {
+    struct Fix: Encodable {
+        let lat, lon: Double
+        let time: Date
+        let altitude: Double?
+    }
+    let batch = UUID()
+    let consent = true
+    let points: [Fix]
+
+    init?(points: [GPSPoint], consentSince: Date?) {
+        guard let since = consentSince, (1...128).contains(points.count),
+              points.allSatisfy({ $0.isValid && $0.recordedAt >= since }) else { return nil }
+        self.points = points.map {
+            Fix(lat: $0.latitude, lon: $0.longitude, time: $0.recordedAt,
+                altitude: $0.altitude.flatMap { (-12000...100000).contains($0) ? $0 : nil })
+        }
+    }
+
+    func request(key: Data) throws -> URLRequest {
+        guard key.count == 43, let token = String(data: key, encoding: .ascii),
+              token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
+        else { throw TrackerError.missingToken }
+        var req = URLRequest(url: URL(string: WebPairing.origin + "/api/v1/live/ingest")!, timeoutInterval: 20)
+        req.httpMethod = "POST"
+        req.setValue(WebPairing.origin, forHTTPHeaderField: "Origin")
+        req.setValue("1", forHTTPHeaderField: "X-Web1")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        let encoder = TrackerPolicy.encoder()
+        encoder.outputFormatting = .sortedKeys
+        req.httpBody = try encoder.encode(self)
+        return req
+    }
+
+    struct Receipt: Decodable {
+        let track: UUID
+        let duplicate: Bool
+    }
+}

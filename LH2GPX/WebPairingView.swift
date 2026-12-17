@@ -3,11 +3,18 @@ import AVFoundation
 import VisionKit
 import Security
 
-private enum DeviceKey {
+enum DeviceKey {
     static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "de.devroeber.lh2gpx.web1",
          kSecAttrAccount as String: "tracker"]
+    }
+    static func read() -> Data? {
+        var item = query
+        item[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
     }
     static var present: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
     static func store(_ token: Data) -> Bool {
