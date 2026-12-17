@@ -49,3 +49,6 @@ Auf dem Startbildschirm „Mit LH2GPX Web koppeln“ wählen. QR-Code aus dem ei
 
 ## Live-Versand · Entwicklung
 Im Web den Empfang pro Gerät freigeben. Tracking starten und separat Live-Versand bestätigen. Nur neu aufgenommene Punkte dieser Freigabe werden übertragen. Bei Netzverlust bleibt die Charge mit gleicher UUID im Arbeitsspeicher und wird mit wachsender Pause wiederholt, solange die Sitzung läuft und iOS die Ausführung erlaubt. Bei Stopp oder Prozessende keine automatische Nachsendung. Bereits laufende Anfragen können noch ankommen. Lokale Punktdateien bleiben in der getrennten Warteschlange. Der bisherige manuelle Versand kann dieselben Punkte enthalten.
+
+## Einzelmessung und Web-Sync
+Bei gestoppter Aufnahme „Messen“ wählen. Position und Genauigkeit kontrollieren. „Senden“ überträgt nach Bestätigung nur diesen Punkt. Die Vorschau verbleibt bis zur nächsten Messung oder zum App-Ende im Speicher. Wiederholungen derselben Messung verwenden dieselbe ID. Die Sync-Anzeige zählt in dieser App-Sitzung bestätigte Punkte. Sie ist kein Online-Status und kein Abgleich des gesamten Webkontos.

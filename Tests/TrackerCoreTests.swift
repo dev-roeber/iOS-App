@@ -78,3 +78,19 @@ extension TrackerCoreTests {
         XCTAssertEqual((body["points"] as? [[String:Any]])?.first?["lat"] as? Double, fix.latitude)
     }
 }
+
+extension TrackerCoreTests {
+    func testOneShotExcludesEarlierPointsAndDecodesReceipt() throws {
+        let before = point(at: now.addingTimeInterval(-1))
+        let current = point(at: now)
+        XCTAssertNil(LiveBatch(points: [before, current], consentSince: now))
+        let one = try XCTUnwrap(LiveBatch(points: [current], consentSince: now))
+        XCTAssertEqual(one.points.count, 1)
+        let id = UUID()
+        let data = try JSONSerialization.data(withJSONObject: ["track": id.uuidString, "duplicate": true])
+        let receipt = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
+        XCTAssertEqual(receipt.track, id)
+        XCTAssertTrue(receipt.duplicate)
+        XCTAssertThrowsError(try JSONDecoder().decode(LiveBatch.Receipt.self, from: Data("{}".utf8)))
+    }
+}
