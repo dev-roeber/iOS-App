@@ -9,3 +9,6 @@ Web-Kopplung mit VisionKit-Scanner, manueller Eingabe, Bestätigung und geräteg
 Separate Sitzungsfreigabe, Schlüsselbund, Wiederholung mit stabiler Chargen-ID. Physischer Test offen.
 
 Einzelmessung mit gesonderter Bestätigung, Anzeige der letzten Serverbestätigung, Live-Puffer und Gelände-Design.
+
+## Standmessung
+Live-Versand und Einzelmessung ohne Bewegungsfilter. Einzelmessung wartet bis zu 30 Sekunden auf frische Daten. Keine Übernahme vor der Freigabe erfasster Punkte.

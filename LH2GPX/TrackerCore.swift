@@ -67,6 +67,11 @@ enum TrackerPolicy {
         return interval.isFinite && (1...300).contains(interval) && point.isValid && age >= -5 && age <= 60 &&
             (previous.map { point.recordedAt.timeIntervalSince($0.recordedAt) >= interval } ?? true)
     }
+    static func acceptsLive(_ point: GPSPoint, since: Date, previous: GPSPoint?, now: Date, interval: TimeInterval) -> Bool {
+        guard point.recordedAt >= since else { return false }
+        let prior = previous.flatMap { $0.recordedAt >= since ? $0 : nil }
+        return accepts(point, after: prior, now: now, interval: interval)
+    }
     static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

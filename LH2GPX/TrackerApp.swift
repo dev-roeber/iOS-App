@@ -63,7 +63,7 @@ struct TrackerScreen: View {
                         Text(model.liveStatus).font(.subheadline)
                         Button(model.liveSince == nil ? "Live-Versand starten" : "Live-Versand stoppen") {
                             if model.liveSince != nil { model.stopLive() } else { confirmLive = true }
-                        }.buttonStyle(.borderedProminent).disabled(!model.tracking)
+                        }.buttonStyle(.borderedProminent).disabled(!model.tracking || model.measuring || model.singleSending)
                         Text("Im Web Empfang freigeben, dann hier Tracking starten. Die lokale Warteschlange bleibt separat erhalten.")
                             .font(.caption).foregroundStyle(.secondary)
                     }.trackerCard()
@@ -74,7 +74,7 @@ struct TrackerScreen: View {
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         Label("Einzelpunkt", systemImage: "scope").font(.headline)
-                        Text(model.singleStatus).font(.subheadline).foregroundStyle(.secondary)
+                        Text(model.liveSince == nil ? model.singleStatus : "Live-Versand übernimmt neue Messungen automatisch.").font(.subheadline).foregroundStyle(.secondary)
                         if let fix = model.singlePoint {
                             Text(String(format: "%.5f   %.5f", fix.latitude, fix.longitude))
                                 .font(.system(.title3, design: .rounded).bold()).monospacedDigit().privacySensitive()
@@ -91,8 +91,8 @@ struct TrackerScreen: View {
                                     Label("Senden", systemImage: "paperplane.fill")
                                 }.buttonStyle(.borderedProminent)
                             }
-                        }.disabled(model.measuring || model.singleSending || model.tracking || model.requestingPermission)
-                        if model.tracking { Text("Für eine Einzelmessung zuerst Tracking stoppen.").font(.caption) }
+                        }.disabled(model.measuring || model.singleSending || model.liveSince != nil || model.requestingPermission)
+                        if model.liveSince != nil { Text("Für einen separaten Einzelpunkt nur den Live-Versand stoppen. Die lokale Aufnahme kann weiterlaufen.").font(.caption) }
                     }.frame(maxWidth: .infinity, alignment: .leading).trackerCard()
                     .confirmationDialog("Nur diesen Punkt mit Zeit und Höhe an lh2gpx.devroeber.de senden und dort speichern?", isPresented: $confirmSingle, titleVisibility: .visible) {
                         Button("Einzelpunkt senden") { Task { await model.sendSingle() } }
