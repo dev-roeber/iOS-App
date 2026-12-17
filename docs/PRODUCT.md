@@ -20,6 +20,14 @@
 - Apple Watch als Companion und eigenständig; lokale Aufbewahrung individuell einstellbar.
 - Weitere Produktideen zur Auswahl gewünscht. Die obigen Anforderungen sind Zielumfang, nicht bereits implementierte Funktionen.
 
+## Weitere bestätigte Anforderungen · 17.12.2026: LH2GPX Web
+
+- Optionale Kopplung der eigenständigen LH2GPX Tracker-App mit einem angemeldeten Benutzerkonto der eigenständigen LH2GPX-Webplattform über kurzlebigen einmaligen QR-Code. Alternative Wege: direkte Kontoanmeldung, manueller Code, Universal Link und manuelle Serverkonfiguration; mehrere Geräte pro Konto.
+- GPS-Übertragung erst nach ausdrücklicher Aktivierung; individuelle widerrufbare Geräte-Credentials, sicher lokal speichern, keine dauerhaften Tokens im QR-Code oder CloudKit. Gastkonten können keine Geräte persistent koppeln.
+- Geräteübersicht, letzte Übertragung, Akku/GPS-Genauigkeit, Punktanzahl, Status, individuelle Gerätenamen, Widerruf und gerätespezifische Statistiken geplant.
+- Die Webplattform bekommt eine eigenständige serverzentrierte API (geplante Pakete 3 und 10); Dawarich ist nicht Teil von LH2GPX Web. Die zuvor bestätigten unabhängigen Drittanbieter-Empfänger des nativen Trackers bleiben davon getrennt.
+- Details: [WEB-PAIRING.md](WEB-PAIRING.md). Kein implementierter QR-/Universal-Link-Flow, keine produktive API-Verbindung, keine neuen Apple-Entitlements oder Signing-Änderungen. Konkrete API-Verträge und Paketgrenzen abzustimmen.
+
 ## Ist-Stand dieses Entwicklungsbranches
 
 Vorläufige Basis iOS/iPadOS 17, iPhone/iPad-Zielfamilie, Apple-MapKit-Ansicht des letzten akzeptierten Punkts, GPS-Mindestintervall 1–300 s in der UI (Standard 10 s; pro App-Lauf, nicht persistent). Manual-Tracking und manuelle Einzelziel-Testübermittlung aus 0.1.0; Hintergrundmodus eingerichtet, nicht auf Gerät bestätigt. CloudKit-/Push-/WeatherKit-Entitlements aus der archivierten v2-Konfiguration wieder eingebunden, keine Änderung an Apple Developer Portal, Production-Schema oder Cloud-Daten. Noch kein WeatherKit-Abruf, keine CloudKit-Synchronisierung, kein watchOS-Target, kein vollständiges Liquid-Glass-Redesign. Native Standard-Controls; Systemdesign auf aktuellen OS-Versionen abhängig von SDK und Laufzeit. Erster TestFlight-Build auf ausdrücklichen Nutzerauftrag ausstehend; GitHub-Core- und unsignierter Simulator-Build des letzten Code-Commits 8400388 erfolgreich (Push-Run 49876058372). Signierter Apple-Archiv-Build und Geräteabnahme offen.
