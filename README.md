@@ -46,3 +46,9 @@ Die eigenständige [LH2GPX-Webanwendung](https://github.com/dev-roeber/LH2GPX_We
 Auf dem Startbildschirm „Mit LH2GPX Web koppeln“ wählen. QR-Code aus dem eigenen Konto unter „Meine Daten“ scannen oder den Einmalcode eingeben. Gerätenamen prüfen, Anfrage senden und im Web nach Aktualisierung bestätigen. Die App speichert den Geräteschlüssel ausschließlich im lokalen iOS-Schlüsselbund. Eine lokale Entfernung ersetzt keinen Widerruf auf dem Server. Kein automatischer GPS-Versand.
 
 Öffentliche API noch gesperrt. Der Tracker kann den Bestätigungsstatus bisher nicht abrufen. Tests mit `swift test` und dem Simulator-Build aus Tracker CI. Auf dem iPhone zusätzlich Kameraablehnung, Fremdcode, Ablauf, Wiederverwendung, Schlüsselablage und Entfernung prüfen. End-to-End-Abnahme ausstehend.
+
+## Live-Versand · Entwicklung
+Im Web den Empfang pro Gerät freigeben. Tracking starten und separat Live-Versand bestätigen. Nur neu aufgenommene Punkte dieser Freigabe werden übertragen. Bei Netzverlust bleibt die Charge mit gleicher UUID im Arbeitsspeicher und wird mit wachsender Pause wiederholt, solange die Sitzung läuft und iOS die Ausführung erlaubt. Bei Stopp oder Prozessende keine automatische Nachsendung. Bereits laufende Anfragen können noch ankommen. Lokale Punktdateien bleiben in der getrennten Warteschlange. Der bisherige manuelle Versand kann dieselben Punkte enthalten.
+
+## Einzelmessung und Web-Sync
+Bei gestoppter Aufnahme „Messen“ wählen. Position und Genauigkeit kontrollieren. „Senden“ überträgt nach Bestätigung nur diesen Punkt. Die Vorschau verbleibt bis zur nächsten Messung oder zum App-Ende im Speicher. Wiederholungen derselben Messung verwenden dieselbe ID. Die Sync-Anzeige zählt in dieser App-Sitzung bestätigte Punkte. Sie ist kein Online-Status und kein Abgleich des gesamten Webkontos.

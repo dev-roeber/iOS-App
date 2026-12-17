@@ -30,6 +30,165 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private let location = CLLocationManager()
     private var queue: PointQueue?
     private var startRequested = false
+    @Published private(set) var liveSince: Date?
+    @Published private(set) var liveStatus = "Live-Versand aus"
+    @Published private(set) var measuring = false
+    @Published private(set) var singlePoint: GPSPoint?
+    @Published private(set) var singleStatus = "Einmal messen, prüfen und bei Bedarf senden."
+    @Published private(set) var singleSending = false
+    @Published private(set) var singleSent = false
+    @Published private(set) var lastSync: Date?
+    @Published private(set) var synced = 0
+    @Published private(set) var lastDelivery = "Noch keine Serverbestätigung"
+    private var singleBatch: LiveBatch?
+    private var singleStart: Date?
+    private var measureTimeout: Task<Void, Never>?
+    var liveWaiting: Int { livePoints.count }
+
+    func measure() {
+        guard !tracking, !requestingPermission, !measuring, !singleSending else { return }
+        measuring = true
+        singlePoint = nil
+        singleSent = false
+        singleBatch = nil
+        singleStart = Date()
+        singleStatus = "Ermittle aktuelle Position …"
+        measureTimeout = Task {
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            if !Task.isCancelled && measuring { endMeasurement("Keine aktuelle Messung. Bitte erneut versuchen.") }
+        }
+        switch location.authorizationStatus {
+        case .notDetermined: location.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways: location.requestLocation()
+        default: endMeasurement("Bitte Standortzugriff in den Einstellungen erlauben.")
+        }
+    }
+
+    private func endMeasurement(_ text: String) {
+        measureTimeout?.cancel()
+        measuring = false
+        location.stopUpdatingLocation()
+        singleStatus = text
+    }
+
+    private func capture(_ locations: [CLLocation]) {
+        guard let since = singleStart else { return }
+        for item in locations.sorted(by: { $0.timestamp > $1.timestamp }) {
+            let point = GPSPoint(id: UUID(), recordedAt: item.timestamp,
+                latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
+                horizontalAccuracy: item.horizontalAccuracy,
+                altitude: item.verticalAccuracy >= 0 ? item.altitude : nil, speed: nil)
+            guard TrackerPolicy.accepts(point, after: nil, now: Date()),
+                  let batch = LiveBatch(points: [point], consentSince: since) else { continue }
+            singlePoint = point
+            singleBatch = batch
+            endMeasurement("Nur auf diesem Bildschirm. Noch nicht gesendet.")
+            return
+        }
+        endMeasurement("Messung zu alt oder ungenau. Bitte erneut messen.")
+    }
+
+    func sendSingle() async {
+        guard !singleSending, !singleSent, !tracking, let batch = singleBatch else { return }
+        guard let key = DeviceKey.read() else { singleStatus = "Zuerst Gerät koppeln."; return }
+        singleSending = true
+        defer { singleSending = false }
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpShouldSetCookies = false
+        let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        singleStatus = "Warte auf Bestätigung …"
+        do {
+            let (data, response) = try await session.data(for: batch.request(key: key))
+            switch (response as? HTTPURLResponse)?.statusCode {
+            case 200:
+                let receipt = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
+                accepted(receipt, count: 1)
+                singleSent = true
+                singleStatus = receipt.duplicate ? "Bereits im Web gespeichert." : "Einzelpunkt im Web gespeichert."
+            case 401, 403: singleStatus = "Gerät bestätigen und Empfang im Web freigeben."
+            case 413: singleStatus = "Speicherkontingent erschöpft."
+            case 429: singleStatus = "Zu viele Anfragen. Bitte später erneut versuchen."
+            default: singleStatus = "Server hat die Anfrage abgelehnt."
+            }
+        } catch { singleStatus = "Keine Bestätigung. Erneut senden ist duplikatsicher." }
+    }
+
+    private func accepted(_ receipt: LiveBatch.Receipt, count: Int) {
+        lastSync = Date()
+        synced += count
+        lastDelivery = receipt.duplicate ? "Bereits gespeichert" : "Vom Server gespeichert"
+    }
+    @Published private var livePoints: [GPSPoint] = []
+    private var liveTask: Task<Void, Never>?
+
+    func stopLive(_ message: String = "Live-Versand aus") {
+        liveSince = nil
+        liveTask?.cancel()
+        liveTask = nil
+        livePoints.removeAll()
+        liveStatus = message
+    }
+
+    func startLive() {
+        guard tracking, liveSince == nil else { return }
+        guard let key = DeviceKey.read() else {
+            liveStatus = "Gerät zuerst koppeln und im Web bestätigen."
+            return
+        }
+        let since = Date()
+        liveSince = since
+        liveStatus = "Warte auf einen neuen GPS-Punkt …"
+        liveTask = Task {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            config.urlCache = nil
+            let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            var batch: LiveBatch?
+            var delay: UInt64 = 5
+            while !Task.isCancelled && liveSince == since {
+                if batch == nil && !livePoints.isEmpty {
+                    batch = LiveBatch(points: Array(livePoints.prefix(128)), consentSince: since)
+                }
+                if let outgoing = batch {
+                    guard DeviceKey.read() == key else {
+                        stopLive("Schlüssel nicht verfügbar. Versand beendet.")
+                        return
+                    }
+                    do {
+                        let (data, response) = try await session.data(for: outgoing.request(key: key))
+                        guard !Task.isCancelled, liveSince == since else { return }
+                        switch (response as? HTTPURLResponse)?.statusCode {
+                        case 200:
+                            let receipt = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
+                            accepted(receipt, count: outgoing.points.count)
+                            livePoints.removeFirst(outgoing.points.count)
+                            liveStatus = "Vom Web bestätigt · noch \(livePoints.count) ausstehend"
+                            batch = nil
+                            delay = 5
+                        case 401, 403:
+                            stopLive("Bitte Gerät und Empfang in Meine Daten freigeben.")
+                            return
+                        case 413:
+                            stopLive("Speicherlimit erreicht. Versand beendet.")
+                            return
+                        case 404, 422:
+                            stopLive("Live-Endpunkt nicht verfügbar oder Daten abgelehnt.")
+                            return
+                        default: throw URLError(.badServerResponse)
+                        }
+                    } catch {
+                        guard !Task.isCancelled && liveSince == since else { return }
+                        delay = min(60, delay * 2)
+                        liveStatus = "Keine Bestätigung · neuer Versuch in \(delay) s"
+                    }
+                }
+                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            }
+        }
+    }
 
     override init() {
         super.init()
@@ -47,7 +206,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     func start() {
-        guard storageReady, !tracking, !requestingPermission else { return }
+        guard storageReady, !measuring, !singleSending, !tracking, !requestingPermission else { return }
         guard pending < TrackerPolicy.capacity else {
             status = TrackerError.queueFull.localizedDescription
             return
@@ -80,6 +239,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     func stop() {
+        stopLive()
         startRequested = false
         requestingPermission = false
         location.stopUpdatingLocation()
@@ -91,8 +251,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
-            if startRequested { begin() }
+            if measuring { location.requestLocation() } else if startRequested { begin() }
         case .denied, .restricted:
+            if measuring { endMeasurement("Standortzugriff verweigert.") }
             stop()
             status = "Standortzugriff nicht erlaubt."
         case .notDetermined: break
@@ -103,6 +264,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if measuring { capture(locations); return }
         guard tracking, let queue else { return }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             let point = GPSPoint(id: UUID(), recordedAt: item.timestamp,
@@ -113,6 +275,10 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             guard TrackerPolicy.accepts(point, after: lastPoint, now: Date(), interval: TimeInterval(recordingInterval)) else { continue }
             do {
                 try queue.append(point)
+                if let since = liveSince, point.recordedAt >= since {
+                    if livePoints.count < TrackerPolicy.capacity { livePoints.append(point) }
+                    else { stopLive("Live-Puffer voll. Versand beendet.") }
+                }
                 pending = try queue.count()
                 lastPoint = point
                 acceptedThisSession += 1
@@ -131,6 +297,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if measuring { endMeasurement("GPS nicht verfügbar. Bitte erneut messen."); return }
         if tracking {
             if (error as? CLError)?.code == .locationUnknown {
                 status = "GPS vorübergehend nicht verfügbar."
@@ -181,11 +348,14 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     func clear() {
-        guard !tracking, !sending, let queue else { return }
+        guard !singleSending, !measuring, !tracking, !sending, let queue else { return }
         do {
             try queue.clear()
             lastPoint = nil
             acceptedThisSession = 0
+            singlePoint = nil
+            singleBatch = nil
+            singleStatus = "Einzelpunkt gelöscht"
             status = "Lokaler Puffer gelöscht"
         } catch { status = "Lokales Löschen nicht vollständig erfolgreich." }
         if let count = try? queue.count() { pending = count }
