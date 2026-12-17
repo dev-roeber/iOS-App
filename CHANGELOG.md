@@ -12,3 +12,5 @@ Einzelmessung mit gesonderter Bestätigung, Anzeige der letzten Serverbestätigu
 
 ## Standmessung
 Live-Versand und Einzelmessung ohne Bewegungsfilter. Einzelmessung wartet bis zu 30 Sekunden auf frische Daten. Keine Übernahme vor der Freigabe erfasster Punkte.
+
+Einfachere Texte zu Aufnahme, Versand, Geräteverbindung und Fehlern. Die App unterscheidet „Aufnahme starten“ und „Live senden“.

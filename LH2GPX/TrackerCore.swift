@@ -39,10 +39,10 @@ enum TrackerError: LocalizedError {
     case invalidEndpoint, missingToken, invalidResponse, queueFull, invalidPoint, http(Int)
     var errorDescription: String? {
         switch self {
-        case .invalidEndpoint: return "Bitte eine gültige HTTPS-Adresse ohne Zugangsdaten, Query oder Fragment eingeben."
-        case .missingToken: return "Bitte einen gültigen Bearer-Token eingeben."
-        case .invalidResponse: return "Ungültige Serverbestätigung. Nicht bestätigte Punkte bleiben lokal."
-        case .queueFull: return "Lokaler Puffer voll. Bitte übertragen oder bewusst löschen."
+        case .invalidEndpoint: return "Gib eine Adresse mit https:// ein. Lass Zugangsdaten und Zusätze ab ? oder # weg."
+        case .missingToken: return "Prüfe den Zugangsschlüssel für deinen Server."
+        case .invalidResponse: return "Der Server hat den Empfang nicht bestätigt. Die Punkte bleiben auf dem iPhone."
+        case .queueFull: return "Die Liste ist voll. Sichere deine Punkte, bevor du sie löschst."
         case .invalidPoint: return "Ungültiger lokaler GPS-Punkt."
         case .http(let code): return "Server antwortet mit HTTP \(code)."
         }

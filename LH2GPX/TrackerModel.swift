@@ -31,7 +31,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private var queue: PointQueue?
     private var startRequested = false
     @Published private(set) var liveSince: Date?
-    @Published private(set) var liveStatus = "Live-Versand aus"
+    @Published private(set) var liveStatus = "Automatisches Senden ist aus."
     @Published private(set) var measuring = false
     @Published private(set) var singlePoint: GPSPoint?
     @Published private(set) var singleStatus = "Einmal messen, prüfen und bei Bedarf senden."
@@ -118,13 +118,13 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 let receipt = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
                 accepted(receipt, count: 1)
                 singleSent = true
-                singleStatus = receipt.duplicate ? "Bereits im Web gespeichert." : "Einzelpunkt im Web gespeichert."
+                singleStatus = receipt.duplicate ? "Bereits im Web gespeichert." : "Einzelner Standort im Web gespeichert."
             case 401, 403: singleStatus = "Gerät bestätigen und Empfang im Web freigeben."
             case 413: singleStatus = "Speicherkontingent erschöpft."
             case 429: singleStatus = "Zu viele Anfragen. Bitte später erneut versuchen."
             default: singleStatus = "Server hat die Anfrage abgelehnt."
             }
-        } catch { singleStatus = "Keine Bestätigung. Erneut senden ist duplikatsicher." }
+        } catch { singleStatus = "Keine Antwort. Du kannst denselben Punkt noch einmal senden. Er wird nur einmal gespeichert." }
     }
 
     private func accepted(_ receipt: LiveBatch.Receipt, count: Int) {
@@ -135,7 +135,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private var livePoints: [GPSPoint] = []
     private var liveTask: Task<Void, Never>?
 
-    func stopLive(_ message: String = "Live-Versand aus") {
+    func stopLive(_ message: String = "Automatisches Senden ist aus.") {
         liveSince = nil
         restoreLocalPolicy()
         liveTask?.cancel()
@@ -147,7 +147,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     func startLive() {
         guard tracking, liveSince == nil, !measuring, !singleSending else { return }
         guard let key = DeviceKey.read() else {
-            liveStatus = "Gerät zuerst koppeln und im Web bestätigen."
+            liveStatus = "Verbinde dein iPhone zuerst mit der Website."
             return
         }
         let since = Date()
@@ -183,13 +183,13 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                             batch = nil
                             delay = 5
                         case 401, 403:
-                            stopLive("Bitte Gerät und Empfang in Meine Daten freigeben.")
+                            stopLive("Öffne auf der Website „Meine Daten“ und erlaube den Empfang für dein iPhone.")
                             return
                         case 413:
                             stopLive("Speicherlimit erreicht. Versand beendet.")
                             return
                         case 404, 422:
-                            stopLive("Live-Endpunkt nicht verfügbar oder Daten abgelehnt.")
+                            stopLive("Die Website konnte die Standorte nicht annehmen.")
                             return
                         default: throw URLError(.badServerResponse)
                         }
@@ -260,7 +260,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         location.stopUpdatingLocation()
         location.allowsBackgroundLocationUpdates = false
         tracking = false
-        status = "Tracking beendet"
+        status = "Aufnahme beendet"
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -300,12 +300,12 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                         if livePoints.isEmpty { liveStatus = "Neuer Punkt erfasst · Übertragung folgt" }
                         livePoints.append(point)
                     }
-                    else { stopLive("Live-Puffer voll. Versand beendet.") }
+                    else { stopLive("Zu viele Punkte warten auf eine Verbindung. Das Senden wurde gestoppt.") }
                 }
                 pending = try queue.count()
                 lastPoint = point
                 acceptedThisSession += 1
-                status = "GPS-Aufzeichnung aktiv"
+                status = "Du zeichnest deinen Weg auf"
                 if pending >= TrackerPolicy.capacity {
                     stop()
                     status = TrackerError.queueFull.localizedDescription
@@ -330,7 +330,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 status = "GPS vorübergehend nicht verfügbar."
             } else {
                 stop()
-                status = "GPS-Fehler. Bitte Tracking erneut starten."
+                status = "Kein GPS-Empfang. Starte die Aufnahme erneut."
             }
         }
     }
@@ -370,7 +370,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         } catch let error as TrackerError {
             transferStatus = error.localizedDescription
         } catch {
-            transferStatus = "Übertragung oder lokale Bestätigungsverarbeitung fehlgeschlagen. Nicht entfernte Punkte bleiben lokal."
+            transferStatus = "Die Übertragung ist unvollständig. Prüfe die übrigen Punkte auf deinem iPhone."
         }
     }
 
@@ -382,7 +382,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             acceptedThisSession = 0
             singlePoint = nil
             singleBatch = nil
-            singleStatus = "Einzelpunkt gelöscht"
+            singleStatus = "Einzelner Standort gelöscht"
             status = "Lokaler Puffer gelöscht"
         } catch { status = "Lokales Löschen nicht vollständig erfolgreich." }
         if let count = try? queue.count() { pending = count }

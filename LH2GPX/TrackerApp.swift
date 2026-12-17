@@ -29,17 +29,17 @@ struct TrackerScreen: View {
                 VStack(alignment: .leading, spacing: 18) {
                     TrailHeader(count: model.synced, waiting: model.liveWaiting)
                     VStack(alignment: .leading, spacing: 12) {
-                        Label(model.tracking ? "TRACKING AKTIV" : "TRACKING AUS",
+                        Label(model.tracking ? "AUFNAHME LÄUFT" : "AUFNAHME AUS",
                               systemImage: model.tracking ? "location.fill" : "location.slash")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(model.tracking ? Color.green : Color.secondary)
                         Text(model.status).font(.title2.bold())
-                        Text(model.liveSince == nil ? "Deine Position bleibt lokal, bis du die Übertragung ausdrücklich bestätigst." : "Live-Versand an LH2GPX Web aktiviert")
+                        Text(model.liveSince == nil ? "Du entscheidest, wann du Standorte sendest." : "Neue Standorte werden an dein Webkonto gesendet.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         Button {
                             if model.tracking { model.stop() } else { model.start() }
                         } label: {
-                            Label(model.tracking ? "Tracking stoppen" : "Tracking starten",
+                            Label(model.tracking ? "Aufnahme stoppen" : "Aufnahme starten",
                                   systemImage: model.tracking ? "stop.fill" : "play.fill")
                                 .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                         }
@@ -49,7 +49,7 @@ struct TrackerScreen: View {
                         .accessibilityIdentifier("tracking.toggle")
                     }.trackerCard()
                     NavigationLink { WebPairingView() } label: {
-                        Label("Mit LH2GPX Web koppeln", systemImage: "qrcode.viewfinder")
+                        Label("Mit der Website verbinden", systemImage: "qrcode.viewfinder")
                             .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                     }.trackerCard().accessibilityIdentifier("web.pair")
                     .disabled(model.liveSince != nil || model.singleSending)
@@ -61,20 +61,20 @@ struct TrackerScreen: View {
                         }
                         Text(model.lastDelivery).font(.caption).foregroundStyle(.secondary)
                         Text(model.liveStatus).font(.subheadline)
-                        Button(model.liveSince == nil ? "Live-Versand starten" : "Live-Versand stoppen") {
+                        Button(model.liveSince == nil ? "Live senden" : "Senden stoppen") {
                             if model.liveSince != nil { model.stopLive() } else { confirmLive = true }
                         }.buttonStyle(.borderedProminent).disabled(!model.tracking || model.measuring || model.singleSending)
-                        Text("Im Web Empfang freigeben, dann hier Tracking starten. Die lokale Warteschlange bleibt separat erhalten.")
+                        Text("Erlaube den Empfang auf der Website. Starte dann hier die Aufnahme und tippe auf „Live senden“. Alte Punkte bleiben auf dem iPhone.")
                             .font(.caption).foregroundStyle(.secondary)
                     }.trackerCard()
-                    .confirmationDialog("Neue GPS-Punkte mit Zeit und Höhe an lh2gpx.devroeber.de senden und dort speichern? Bei Verbindungsproblemen wird bis zum Stopp erneut gesendet.",
+                    .confirmationDialog("Neue Standorte mit Uhrzeit und Höhe in deinem LH2GPX-Konto speichern? Bei Verbindungsproblemen versucht die App es bis zum Stopp erneut.",
                                         isPresented: $confirmLive, titleVisibility: .visible) {
-                        Button("Live-Versand aktivieren") { model.startLive() }
+                        Button("Live senden") { model.startLive() }
                         Button("Abbrechen", role: .cancel) {}
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        Label("Einzelpunkt", systemImage: "scope").font(.headline)
-                        Text(model.liveSince == nil ? model.singleStatus : "Live-Versand übernimmt neue Messungen automatisch.").font(.subheadline).foregroundStyle(.secondary)
+                        Label("Einzelner Standort", systemImage: "scope").font(.headline)
+                        Text(model.liveSince == nil ? model.singleStatus : "Die App sendet neue Standorte automatisch.").font(.subheadline).foregroundStyle(.secondary)
                         if let fix = model.singlePoint {
                             Text(String(format: "%.5f   %.5f", fix.latitude, fix.longitude))
                                 .font(.system(.title3, design: .rounded).bold()).monospacedDigit().privacySensitive()
@@ -92,18 +92,18 @@ struct TrackerScreen: View {
                                 }.buttonStyle(.borderedProminent)
                             }
                         }.disabled(model.measuring || model.singleSending || model.liveSince != nil || model.requestingPermission)
-                        if model.liveSince != nil { Text("Für einen separaten Einzelpunkt nur den Live-Versand stoppen. Die lokale Aufnahme kann weiterlaufen.").font(.caption) }
+                        if model.liveSince != nil { Text("Tippe auf „Senden stoppen“, um einen einzelnen Standort zu messen. Die Aufnahme läuft weiter.").font(.caption) }
                     }.frame(maxWidth: .infinity, alignment: .leading).trackerCard()
-                    .confirmationDialog("Nur diesen Punkt mit Zeit und Höhe an lh2gpx.devroeber.de senden und dort speichern?", isPresented: $confirmSingle, titleVisibility: .visible) {
-                        Button("Einzelpunkt senden") { Task { await model.sendSingle() } }
+                    .confirmationDialog("Diesen Standort mit Uhrzeit und Höhe in deinem LH2GPX-Konto speichern?", isPresented: $confirmSingle, titleVisibility: .visible) {
+                        Button("Standort senden") { Task { await model.sendSingle() } }
                         Button("Abbrechen", role: .cancel) {}
                     }
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("GPS-Intervall", systemImage: "timer").font(.headline)
+                        Label("Abstand zwischen Messungen", systemImage: "timer").font(.headline)
                         Stepper(value: Binding(get: { model.recordingInterval }, set: { model.setRecordingInterval($0) }), in: 1...300) {
                             Text("\(model.recordingInterval) Sekunden Mindestabstand")
                         }.disabled(model.tracking || model.requestingPermission)
-                        Text("Die tatsächliche Messrate hängt von iOS, Bewegung und Signal ab.").font(.caption).foregroundStyle(.secondary)
+                        Text("Je nach Bewegung und GPS-Empfang kann es länger dauern.").font(.caption).foregroundStyle(.secondary)
                     }.trackerCard()
                     HStack(spacing: 12) {
                         metric("PUNKTE", value: "\(model.acceptedThisSession)", icon: "location.circle")
@@ -124,14 +124,14 @@ struct TrackerScreen: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).trackerCard()
                     VStack(alignment: .leading, spacing: 12) {
-                        DisclosureGroup("Weitere HTTPS-Ziele") {
+                        DisclosureGroup("An einen anderen Server senden") {
                         TextField("HTTPS-Zieladresse", text: $endpoint)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .textFieldStyle(.roundedBorder)
                         SecureField("Bearer-Token", text: $token)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .textFieldStyle(.roundedBorder)
-                        Text("Test-API: Ziel und Token werden nicht gespeichert. Maximal 100 Punkte pro Sendevorgang.")
+                        Text("Nur für eigene Server. Du kannst bis zu 100 Punkte auf einmal senden. Die App merkt sich Adresse und Zugangsschlüssel nicht.")
                             .font(.caption).foregroundStyle(.secondary)
                         Button {
                             confirmSend = true
@@ -146,9 +146,9 @@ struct TrackerScreen: View {
                     }.trackerCard()
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Datenschutz", systemImage: "lock.shield").font(.headline)
-                        Text("Hintergrundaufzeichnung nur nach deinem Start. iOS entscheidet, wann GPS-Messungen eintreffen. Nach App-Neustart ist Tracking aus.")
+                        Text("Nach dem Start kann die Aufnahme im Hintergrund weiterlaufen. Wenn du die App neu öffnest, prüfe, ob die Aufnahme läuft.")
                             .font(.footnote).foregroundStyle(.secondary)
-                        Button("Lokalen Puffer löschen", role: .destructive) { confirmDelete = true }
+                        Button("Punkte auf dem iPhone löschen", role: .destructive) { confirmDelete = true }
                             .disabled(model.measuring || model.singleSending || model.tracking || model.sending || model.pending == 0)
                     }.frame(maxWidth: .infinity, alignment: .leading).trackerCard()
                 }.padding()
@@ -166,7 +166,7 @@ struct TrackerScreen: View {
                 }
                 Button("Abbrechen", role: .cancel) {}
             }
-            .confirmationDialog("Alle noch nicht bestätigten lokalen Punkte löschen?",
+            .confirmationDialog("Alle Punkte aus der Liste auf diesem iPhone löschen? Die Daten im Webkonto bleiben erhalten.",
                 isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Unwiderruflich löschen", role: .destructive) { model.clear() }
                 Button("Abbrechen", role: .cancel) {}
@@ -213,7 +213,7 @@ private struct TrailHeader: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("LH2GPX  /  TRACKER", systemImage: "mountain.2.fill")
                 .font(.caption.bold()).tracking(1.3).foregroundStyle(Color.mint)
-            Text("Web-Sync").font(.largeTitle.bold())
+            Text("Meine Standorte").font(.largeTitle.bold())
             HStack(spacing: 24) {
                 VStack(alignment: .leading) {
                     Text(count, format: .number).font(.title2.bold()).monospacedDigit()
@@ -221,7 +221,7 @@ private struct TrailHeader: View {
                 }
                 VStack(alignment: .leading) {
                     Text(waiting, format: .number).font(.title2.bold()).monospacedDigit()
-                    Text("Live-Puffer").font(.caption)
+                    Text("Warten auf Versand").font(.caption)
                 }
             }
             Text("Seit App-Start").font(.caption).opacity(0.85)
