@@ -40,3 +40,9 @@ Die eigenständige [LH2GPX-Webanwendung](https://github.com/dev-roeber/LH2GPX_We
 - LH2GPX.xcodeproj öffnen, Scheme LH2GPX oder LH2GPXWrapper wählen.
 - `swift test` für Core-Validierung; `xcodebuild -project LH2GPX.xcodeproj -scheme LH2GPXWrapper -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build` für Simulator.
 - GitHub CI konfiguriert; Ergebnisse der konkreten Runs separat prüfen. Keine physische Geräte-, Energie-, Sperrbildschirm-, Langzeit- oder Produktions-API-Abnahme allein durch CI.
+
+## LH2GPX Web koppeln · in Entwicklung
+
+Auf dem Startbildschirm „Mit LH2GPX Web koppeln“ wählen. QR-Code aus dem eigenen Konto unter „Meine Daten“ scannen oder den Einmalcode eingeben. Gerätenamen prüfen, Anfrage senden und im Web nach Aktualisierung bestätigen. Die App speichert den Geräteschlüssel ausschließlich im lokalen iOS-Schlüsselbund. Eine lokale Entfernung ersetzt keinen Widerruf auf dem Server. Kein automatischer GPS-Versand.
+
+Öffentliche API noch gesperrt. Der Tracker kann den Bestätigungsstatus bisher nicht abrufen. Tests mit `swift test` und dem Simulator-Build aus Tracker CI. Auf dem iPhone zusätzlich Kameraablehnung, Fremdcode, Ablauf, Wiederverwendung, Schlüsselablage und Entfernung prüfen. End-to-End-Abnahme ausstehend.
