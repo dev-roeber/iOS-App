@@ -3,4 +3,5 @@
 <plist version="1.0"><dict>
 <key>UIBackgroundModes</key><array><string>location</string><string>remote-notification</string></array>
 <key>NSLocationWhenInUseUsageDescription</key><string>LH2GPX Tracker erfasst deinen Standort, wenn du die Aufzeichnung selbst startest, auch bei gesperrtem Bildschirm solange iOS die Aufzeichnung erlaubt.</string>
+<key>NSCameraUsageDescription</key><string>Scanne den einmaligen Kopplungscode von LH2GPX Web. Kamerabilder bleiben auf deinem Gerät.</string>
 </dict></plist>

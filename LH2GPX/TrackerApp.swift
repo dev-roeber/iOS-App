@@ -44,6 +44,10 @@ struct TrackerScreen: View {
                         .disabled(!model.storageReady || model.requestingPermission)
                         .accessibilityIdentifier("tracking.toggle")
                     }.trackerCard()
+                    NavigationLink { WebPairingView() } label: {
+                        Label("Mit LH2GPX Web koppeln", systemImage: "qrcode.viewfinder")
+                            .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                    }.trackerCard().accessibilityIdentifier("web.pair")
                     VStack(alignment: .leading, spacing: 10) {
                         Label("GPS-Intervall", systemImage: "timer").font(.headline)
                         Stepper(value: Binding(get: { model.recordingInterval }, set: { model.setRecordingInterval($0) }), in: 1...300) {
