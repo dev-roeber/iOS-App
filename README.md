@@ -6,6 +6,10 @@ Entwicklungsstand der neu ausgerichteten iOS-App: **0.1.0 – erster Quellcode-P
 
 Bestätigtes Produktziel: Die iOS-App soll künftig als GPS-Tracker dienen, GPS-Daten erfassen und übermitteln. Die Produktausrichtung vom 16.12.2026 ist verbindlich in [docs/PRODUCT.md](docs/PRODUCT.md) dokumentiert.
 
+### Geplante optionale LH2GPX-Web-Kopplung · 17.12.2026
+
+Die App soll per einmaligem QR-Code, direkter Kontoanmeldung, manuellem Kopplungscode oder Universal Link optional mit einem Benutzerkonto der eigenständigen serverzentrierten LH2GPX-Webplattform verbunden werden können. Individuelle widerrufbare Geräteberechtigungen; GPS-Übertragung ausschließlich nach ausdrücklicher Aktivierung. Details in [docs/WEB-PAIRING.md](docs/WEB-PAIRING.md) und [docs/PRODUCT.md](docs/PRODUCT.md). **Geplant, nicht implementiert.** Die native Mehr-Empfänger-Funktion bleibt unabhängig; LH2GPX Web hat keine Dawarich-Abhängigkeit.
+
 ### Ursprünglich vorgeschlagene erste Ausbaustufe (siehe Ist-Stand unten)
 
 - Explizites Starten und Stoppen der Standortaufzeichnung mit sichtbarem Status.
