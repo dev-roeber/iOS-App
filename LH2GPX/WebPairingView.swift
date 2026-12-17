@@ -41,17 +41,17 @@ struct WebPairingView: View {
         Form {
             Section {
                 Label("lh2gpx.devroeber.de", systemImage: "lock.shield")
-                Text("Es werden keine Standortdaten übertragen. Die Kopplung startet kein Tracking.")
+                Text("Beim Verbinden bleibt dein Standort privat. Das Verbinden startet keine Aufnahme.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             if stored {
-                Section("Geräteschlüssel gespeichert") {
-                    Text("Prüfe unter Meine Daten → Tracker koppeln im Web, ob dein Gerät bestätigt ist. Aktualisiere dort die Geräteliste.")
-                    Button("Schlüssel auf diesem Gerät entfernen", role: .destructive) { removing = true }
+                Section("Zugang auf diesem iPhone gespeichert") {
+                    Text("Öffne auf der Website „Meine Daten“ und dann „Geräte verwalten“. Aktualisiere die Liste und bestätige dein iPhone, falls nötig.")
+                    Button("Zugang vom iPhone entfernen", role: .destructive) { removing = true }
                 }
             } else {
                 Section("1 · Einmalcode") {
-                    Text("Öffne im Web Meine Daten → Tracker koppeln und erstelle einen QR-Code.")
+                    Text("Öffne „Meine Daten“ auf der Website. Tippe auf „Geräte verwalten“ und dann auf „QR-Code erstellen“.")
                     Button { Task { await scan() } } label: {
                         Label("QR-Code scannen", systemImage: "qrcode.viewfinder")
                     }
@@ -70,7 +70,7 @@ struct WebPairingView: View {
                         .disabled(WebPairing.claim(code: input, name: name) == nil)
                     if busy { ProgressView("Anfrage läuft …") }
                 } header: { Text("2 · Gerät benennen") } footer: {
-                    Text("Wähle einen Namen mit 1–48 Zeichen. Bestätige diesen Namen anschließend in deiner Websitzung.")
+                    Text("Wähle einen Namen mit bis zu 48 Zeichen. Bestätige ihn danach auf der Website.")
                 }
             }
             if !message.isEmpty { Section { Text(message) } }
@@ -78,7 +78,7 @@ struct WebPairingView: View {
         .disabled(busy)
         .navigationTitle("LH2GPX Web")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("Mit LH2GPX Web koppeln?", isPresented: $approving) {
+        .alert("Mit der Website verbinden?", isPresented: $approving) {
             Button("Abbrechen", role: .cancel) {}
             Button("Anfrage senden") { Task { await claim() } }
         } message: {
@@ -91,7 +91,7 @@ struct WebPairingView: View {
                 else { message = "Schlüssel konnte nicht entfernt werden." }
             }
         } message: {
-            Text("Eine bestehende Gerätefreigabe musst du zusätzlich im Web widerrufen.")
+            Text("Entferne das iPhone auch auf der Website unter „Geräte verwalten“.")
         }
         .sheet(isPresented: $scanning) {
             NavigationStack {
@@ -141,7 +141,7 @@ struct WebPairingView: View {
                     return
                 }
                 stored = true
-                message = "Anfrage gesendet. Bestätigung im Web erforderlich."
+                message = "Anfrage gesendet. Bestätige dein iPhone jetzt auf der Website."
             case 404: message = "Die Kopplung ist auf dem Server noch nicht freigeschaltet."
             case 409: message = "Code ungültig, abgelaufen oder bereits verwendet."
             case 429: message = "Zu viele Versuche. Bitte später erneut versuchen."

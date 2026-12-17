@@ -94,3 +94,18 @@ extension TrackerCoreTests {
         XCTAssertThrowsError(try JSONDecoder().decode(LiveBatch.Receipt.self, from: Data("{}".utf8)))
     }
 }
+
+extension TrackerCoreTests {
+    func testStationaryLiveStartKeepsConsentBoundaryAndInterval() {
+        let local = point(at: now.addingTimeInterval(-1))
+        let first = point(at: now)
+        func allowed(_ point: GPSPoint, _ last: GPSPoint?) -> Bool {
+            TrackerPolicy.acceptsLive(point, since: now, previous: last, now: point.recordedAt, interval: 10)
+        }
+        XCTAssertFalse(allowed(local, nil))
+        XCTAssertTrue(allowed(first, local))
+        XCTAssertFalse(allowed(point(at: now.addingTimeInterval(9)), first))
+        XCTAssertTrue(allowed(point(at: now.addingTimeInterval(10)), first))
+        XCTAssertFalse(allowed(point(at: now, accuracy: 101), nil))
+    }
+}
