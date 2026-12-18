@@ -15,6 +15,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var running = false
     @Published private(set) var message = "Noch kein Abgleich"
     @Published private(set) var stats: [String: JSONValue] = [:]
+    @Published private(set) var allStats: [String: JSONValue] = [:]
     @Published private(set) var onWiFi = false
     @Published var allowCellular = UserDefaults.standard.bool(forKey: "sync.cellular") {
         didSet { UserDefaults.standard.set(allowCellular, forKey: "sync.cellular") }
@@ -80,9 +81,18 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let year = Calendar.current.component(.year, from: Date())
         do {
             let result = try await engine.run(allowBulk: bulkAllowed, year: year, timeZone: TimeZone.current.identifier)
-            message = result.waitingForWiFi > 0
-                ? "Abgeglichen. \(result.waitingForWiFi) große Übertragungen warten auf WLAN."
-                : "Abgeglichen"
+            if result.throttled {
+                let open = store.state.tracks.values.filter { !$0.loaded }.count
+                message = "Erster Abgleich läuft: noch \(open) Strecken werden geladen."
+                retrySoon()
+            } else {
+                message = result.waitingForWiFi > 0
+                    ? "Abgeglichen. \(result.waitingForWiFi) große Übertragungen warten auf WLAN."
+                    : "Abgeglichen"
+            }
+        } catch SyncError.rateLimited {
+            message = SyncError.rateLimited.localizedDescription
+            retrySoon()
         } catch {
             message = error.localizedDescription
         }
@@ -90,6 +100,14 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         state = store.state
         loadStats()
         running = false
+    }
+
+    /// Continues after the server's rate-limit window (one minute) while the app is open.
+    private func retrySoon() {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 65_000_000_000)
+            await self.sync()
+        }
     }
 
     func scheduleBackground() {
@@ -170,9 +188,11 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func loadStats() {
-        let year = Calendar.current.component(.year, from: Date())
-        guard let file = store?.statsFile(year), let data = try? Data(contentsOf: file),
-              let value = try? JSONDecoder().decode([String: JSONValue].self, from: data) else { return }
-        stats = value
+        func read(_ year: Int) -> [String: JSONValue]? {
+            guard let file = store?.statsFile(year), let data = try? Data(contentsOf: file) else { return nil }
+            return try? JSONDecoder().decode([String: JSONValue].self, from: data)
+        }
+        if let value = read(Calendar.current.component(.year, from: Date())) { stats = value }
+        if let value = read(0) { allStats = value }
     }
 }

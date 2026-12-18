@@ -336,6 +336,8 @@ extension URLSession: SyncTransport {
 
 struct SyncSummary: Equatable, Sendable {
     var pulled = 0, pushed = 0, waitingForWiFi = 0
+    /// Downloads paused by the server's rate limit; the next run continues where this one stopped.
+    var throttled = false
 }
 
 /// One sync run: pull every page, load missing points/photos, push the outbox, refresh stats.
@@ -343,6 +345,31 @@ struct SyncEngine: Sendable {
     let api: SyncAPI
     let store: SyncStore
     let transport: SyncTransport
+
+    /// First sync: every track's points in one request (NDJSON, one track per line).
+    private func loadAllPoints() async throws {
+        struct Line: Decodable { let track: UUID; let points: [[Double?]] }
+        let all = "00000000-0000-0000-0000-000000000000"
+        let data: Data
+        do { data = try await call(try api.request("GET", "tracks/\(all)/points")) }
+        catch SyncError.server { return }   // older server: load track by track
+        var lines: [Line] = []
+        for part in data.split(separator: UInt8(ascii: "\n")) where !part.isEmpty {
+            guard let line = try? JSONDecoder().decode(Line.self, from: Data(part)) else { return }
+            lines.append(line)
+        }
+        guard !lines.isEmpty || data.first != UInt8(ascii: "[") else { return }   // older server
+        let pending = Set(store.state.tracks.filter { !$0.value.loaded }.keys)
+        for line in lines where pending.contains(line.track) {
+            try JSONEncoder().encode(line.points).write(to: store.pointsFile(line.track), options: .atomic)
+        }
+        // Tracks without a line have no visible points (e.g. all inside a privacy zone).
+        let delivered = Set(lines.map(\.track))
+        for id in pending.subtracting(delivered) {
+            try Data("[]".utf8).write(to: store.pointsFile(id), options: .atomic)
+        }
+        try store.update { s in for id in pending { s.tracks[id]?.loaded = true } }
+    }
 
     func run(allowBulk: Bool, year: Int, timeZone: String) async throws -> SyncSummary {
         var summary = SyncSummary()
@@ -354,8 +381,10 @@ struct SyncEngine: Sendable {
                 summary.pulled += page.changes.count
                 if !page.more { break }
             }
-            // 2. Bulk downloads.
-            if allowBulk {
+            // 2. Bulk downloads. A first sync can mean hundreds of tracks: on the rate limit,
+            // keep what arrived and continue in the next run.
+            if allowBulk { do {
+                if store.state.tracks.values.filter({ !$0.loaded }).count > 1 { try await loadAllPoints() }
                 for (id, track) in store.state.tracks where !track.loaded {
                     let data = try await call(try api.request("GET", "tracks/\(id.uuidString.lowercased())/points"))
                     try data.write(to: store.pointsFile(id), options: .atomic)
@@ -371,7 +400,7 @@ struct SyncEngine: Sendable {
                     }
                     try store.update { $0.photos[id]?.loaded = true }
                 }
-            }
+            } catch SyncError.rateLimited { summary.throttled = true } }
             // 3. Push, oldest first. Bulk items wait for Wi-Fi unless allowed.
             var index = 0
             while index < store.state.outbox.count {
@@ -394,9 +423,12 @@ struct SyncEngine: Sendable {
                 summary.pushed += 1
             }
             // 4. Statistics of the current year from the server engine.
-            if summary.pulled + summary.pushed > 0 || !FileManager.default.fileExists(atPath: store.statsFile(year).path) {
-                let stats = try await call(try api.request("GET", "stats/\(year)", query: [URLQueryItem(name: "tz", value: timeZone)]))
-                try stats.write(to: store.statsFile(year), options: .atomic)
+            // Year 0 is the server's all-time summary ("Alle Daten").
+            for span in [year, 0] where summary.pulled + summary.pushed > 0
+                || !FileManager.default.fileExists(atPath: store.statsFile(span).path) {
+                let path = "stats/" + String(format: "%04d", span)
+                let stats = try await call(try api.request("GET", path, query: [URLQueryItem(name: "tz", value: timeZone)]))
+                try stats.write(to: store.statsFile(span), options: .atomic)
             }
             if summary.pushed > 0 {
                 // Pick up the server ids of what was just uploaded.

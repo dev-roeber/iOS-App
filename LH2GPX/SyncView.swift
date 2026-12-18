@@ -129,14 +129,17 @@ struct Thumbnail: View {
 
 struct SyncStatsView: View {
     @EnvironmentObject private var sync: SyncModel
+    @State private var all = false
+
+    private var current: [String: JSONValue] { all ? sync.allStats : sync.stats }
 
     private func number(_ key: String) -> Double? {
-        if case .number(let v)? = sync.stats[key] { return v }
+        if case .number(let v)? = current[key] { return v }
         return nil
     }
 
     private var months: [Double] {
-        if case .array(let list)? = sync.stats["months"] {
+        if case .array(let list)? = current["months"], !all {
             return list.map { if case .number(let v) = $0 { return v } else { return 0 } }
         }
         return []
@@ -151,10 +154,16 @@ struct SyncStatsView: View {
 
     var body: some View {
         List {
-            if sync.stats.isEmpty {
+            Picker("Zeitraum", selection: $all) {
+                Text("Dieses Jahr").tag(false)
+                Text("Alle Daten").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("stats.span")
+            if current.isEmpty {
                 Text("Noch keine Statistik. Gleiche einmal mit dem Webkonto ab.").foregroundStyle(.secondary)
             } else {
-                Section("Dieses Jahr") {
+                Section(all ? "Alle Daten" : "Dieses Jahr") {
                     LabeledContent("Strecke", value: distance(number("metres") ?? 0))
                     LabeledContent("Aktive Tage", value: "\(Int(number("active_days") ?? 0))")
                     LabeledContent("Aufstieg", value: "\(Int(number("climb") ?? 0)) m")
