@@ -70,7 +70,6 @@ struct TrackerScreen: View {
                         Label("Webkonto-Abgleich", systemImage: "arrow.triangle.2.circlepath")
                             .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                     }.trackerCard().accessibilityIdentifier("web.sync")
-                    .disabled(model.liveSince != nil || model.singleSending)
                     VStack(alignment: .leading, spacing: 10) {
                         Label("LH2GPX Web", systemImage: "antenna.radiowaves.left.and.right").font(.headline)
                         if let sync = model.lastSync {
