@@ -336,6 +336,8 @@ extension URLSession: SyncTransport {
 
 struct SyncSummary: Equatable, Sendable {
     var pulled = 0, pushed = 0, waitingForWiFi = 0
+    /// Downloads paused by the server's rate limit; the next run continues where this one stopped.
+    var throttled = false
 }
 
 /// One sync run: pull every page, load missing points/photos, push the outbox, refresh stats.
@@ -354,8 +356,9 @@ struct SyncEngine: Sendable {
                 summary.pulled += page.changes.count
                 if !page.more { break }
             }
-            // 2. Bulk downloads.
-            if allowBulk {
+            // 2. Bulk downloads. A first sync can mean hundreds of tracks: on the rate limit,
+            // keep what arrived and continue in the next run.
+            if allowBulk { do {
                 for (id, track) in store.state.tracks where !track.loaded {
                     let data = try await call(try api.request("GET", "tracks/\(id.uuidString.lowercased())/points"))
                     try data.write(to: store.pointsFile(id), options: .atomic)
@@ -371,7 +374,7 @@ struct SyncEngine: Sendable {
                     }
                     try store.update { $0.photos[id]?.loaded = true }
                 }
-            }
+            } catch SyncError.rateLimited { summary.throttled = true } }
             // 3. Push, oldest first. Bulk items wait for Wi-Fi unless allowed.
             var index = 0
             while index < store.state.outbox.count {

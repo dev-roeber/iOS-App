@@ -117,4 +117,20 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertEqual(s.state.outbox.count, 1)
         XCTAssertNotNil(s.state.lastError)
     }
+
+    func testRateLimitPausesDownloadsWithoutFailing() async throws {
+        let s = try store()
+        let server = FakeServer()
+        server.on("GET changes", 200, """
+        {"changes":[{"kind":"track","id":"\(track)","deleted":false,"points":2}],"more":false,"cursor":"1.track.\(track)"}
+        """)
+        server.on("GET tracks/\(track)/points", 429, "{}")
+        server.on("GET stats/2026", 200, "{}")
+        server.on("GET stats/0000", 200, "{}")
+        let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
+        let result = try await engine.run(allowBulk: true, year: 2026, timeZone: "UTC")
+        XCTAssertTrue(result.throttled)
+        XCTAssertEqual(s.state.tracks[UUID(uuidString: track)!]?.loaded, false)
+        XCTAssertEqual(s.state.cursor, "1.track.\(track)")
+    }
 }
