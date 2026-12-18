@@ -1,5 +1,9 @@
 # Änderungen
 
+## Webkonto-Abgleich · in Entwicklung (18.12.2026)
+
+Vollständiger Abgleich mit dem LH2GPX-Webkonto (Server maßgeblich, Vertrag `docs/SYNC-API.md` im Website-Repo): lokale Kopie mit Änderungsfeed und Löschmarkern, Warteschlange offline, Abgleich beim Öffnen, per Knopf und als Hintergrundaktualisierung. Jede Aufnahme wird eine Strecke im Webkonto. Fotos mit Aufnahmeort aus der App, Karte mit schaltbarer Foto-Ebene, Statistik vom Server, Strecken und Privatzonen verwalten, Einheiten als Kontoeinstellung. Große Datenmengen nur im WLAN, optional über Mobilfunk. Anmeldung über die bestehende Kopplung; der Abgleich muss auf der Website pro Gerät erlaubt werden. iCloud vorerst nicht. Kern (`SyncCore.swift`) mit Linux-Tests.
+
 ## In Entwicklung
 
 Web-Kopplung mit VisionKit-Scanner, manueller Eingabe, Bestätigung und gerätegebundenem Schlüsselbund. Kein Eingriff in Aufzeichnung oder bestehende Versandziele.

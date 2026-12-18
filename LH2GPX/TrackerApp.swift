@@ -6,8 +6,22 @@ import MapKit
 @MainActor
 struct TrackerApp: App {
     @StateObject private var model = TrackerModel()
+    @StateObject private var sync = SyncModel()
+    @Environment(\.scenePhase) private var phase
     var body: some Scene {
-        WindowGroup { TrackerScreen(model: model).tint(Color(uiColor: .systemGreen)) }
+        WindowGroup {
+            TrackerScreen(model: model).tint(Color(uiColor: .systemGreen))
+                .environmentObject(sync)
+                .onAppear { sync.attach(model) }
+        }
+        .onChange(of: phase) { _, now in
+            if now == .active { Task { await sync.sync() } }
+            if now == .background { sync.scheduleBackground() }
+        }
+        .backgroundTask(.appRefresh(SyncModel.taskID)) {
+            await sync.sync()
+            await sync.scheduleBackground()
+        }
     }
 }
 
@@ -52,6 +66,10 @@ struct TrackerScreen: View {
                         Label("Mit der Website verbinden", systemImage: "qrcode.viewfinder")
                             .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                     }.trackerCard().accessibilityIdentifier("web.pair")
+                    NavigationLink { SyncScreen() } label: {
+                        Label("Webkonto-Abgleich", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                    }.trackerCard().accessibilityIdentifier("web.sync")
                     .disabled(model.liveSince != nil || model.singleSending)
                     VStack(alignment: .leading, spacing: 10) {
                         Label("LH2GPX Web", systemImage: "antenna.radiowaves.left.and.right").font(.headline)
