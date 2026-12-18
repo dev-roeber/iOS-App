@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>UIBackgroundModes</key><array><string>location</string><string>remote-notification</string></array>
+<key>UIBackgroundModes</key><array><string>fetch</string><string>location</string><string>remote-notification</string></array>
 <key>NSLocationWhenInUseUsageDescription</key><string>LH2GPX Tracker erfasst deinen Standort, wenn du die Aufzeichnung selbst startest, auch bei gesperrtem Bildschirm solange iOS die Aufzeichnung erlaubt.</string>
-<key>NSCameraUsageDescription</key><string>Scanne den einmaligen Kopplungscode von LH2GPX Web. Kamerabilder bleiben auf deinem Gerät.</string>
+<key>NSCameraUsageDescription</key><string>Scanne den Kopplungscode von LH2GPX Web oder nimm Fotos auf. Fotos werden mit ihrem Aufnahmeort in dein Webkonto übertragen, sobald du den Abgleich erlaubt hast; Scans bleiben auf dem Gerät.</string>
+<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>de.roeber.lh2gpx.sync</string></array>
 </dict></plist>
