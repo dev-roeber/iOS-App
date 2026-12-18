@@ -394,9 +394,12 @@ struct SyncEngine: Sendable {
                 summary.pushed += 1
             }
             // 4. Statistics of the current year from the server engine.
-            if summary.pulled + summary.pushed > 0 || !FileManager.default.fileExists(atPath: store.statsFile(year).path) {
-                let stats = try await call(try api.request("GET", "stats/\(year)", query: [URLQueryItem(name: "tz", value: timeZone)]))
-                try stats.write(to: store.statsFile(year), options: .atomic)
+            // Year 0 is the server's all-time summary ("Alle Daten").
+            for span in [year, 0] where summary.pulled + summary.pushed > 0
+                || !FileManager.default.fileExists(atPath: store.statsFile(span).path) {
+                let path = "stats/" + String(format: "%04d", span)
+                let stats = try await call(try api.request("GET", path, query: [URLQueryItem(name: "tz", value: timeZone)]))
+                try stats.write(to: store.statsFile(span), options: .atomic)
             }
             if summary.pushed > 0 {
                 // Pick up the server ids of what was just uploaded.

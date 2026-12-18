@@ -15,6 +15,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var running = false
     @Published private(set) var message = "Noch kein Abgleich"
     @Published private(set) var stats: [String: JSONValue] = [:]
+    @Published private(set) var allStats: [String: JSONValue] = [:]
     @Published private(set) var onWiFi = false
     @Published var allowCellular = UserDefaults.standard.bool(forKey: "sync.cellular") {
         didSet { UserDefaults.standard.set(allowCellular, forKey: "sync.cellular") }
@@ -170,9 +171,11 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func loadStats() {
-        let year = Calendar.current.component(.year, from: Date())
-        guard let file = store?.statsFile(year), let data = try? Data(contentsOf: file),
-              let value = try? JSONDecoder().decode([String: JSONValue].self, from: data) else { return }
-        stats = value
+        func read(_ year: Int) -> [String: JSONValue]? {
+            guard let file = store?.statsFile(year), let data = try? Data(contentsOf: file) else { return nil }
+            return try? JSONDecoder().decode([String: JSONValue].self, from: data)
+        }
+        if let value = read(Calendar.current.component(.year, from: Date())) { stats = value }
+        if let value = read(0) { allStats = value }
     }
 }

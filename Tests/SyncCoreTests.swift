@@ -67,6 +67,7 @@ final class SyncCoreTests: XCTestCase {
         server.on("GET tracks/\(track)/points", 200, "[[0,0,1000,53.1,8.2,null],[0,1,2000,53.2,8.2,4]]")
         server.on("GET photos/\(photo)", 200, "JPEG")
         server.on("GET stats/2026", 200, #"{"metres":100}"#)
+        server.on("GET stats/0000", 200, #"{"metres":900}"#)
         let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
         let first = try await engine.run(allowBulk: true, year: 2026, timeZone: "Europe/Berlin")
         XCTAssertEqual(first.pulled, 3)
@@ -74,6 +75,7 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertEqual(s.state.settings["units"], .string("km"))
         XCTAssertEqual(s.state.cursor, "5.zone.\(track)")
         XCTAssertNotNil(s.state.photos[UUID(uuidString: photo)!]?.taken)
+        XCTAssertEqual(try Data(contentsOf: s.statsFile(0)), Data(#"{"metres":900}"#.utf8))
 
         server.on("GET changes", 200, """
         {"changes":[{"kind":"track","id":"\(track)","deleted":true}],"more":false,"cursor":"6.track.\(track)"}
@@ -91,6 +93,7 @@ final class SyncCoreTests: XCTestCase {
         server.on("GET changes", 200, #"{"changes":[],"more":false,"cursor":""}"#)
         server.on("DELETE zones/\(track)", 200, #"{"deleted":true}"#)
         server.on("GET stats/2026", 200, "{}")
+        server.on("GET stats/0000", 200, "{}")
         let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
         let result = try await engine.run(allowBulk: false, year: 2026, timeZone: "UTC")
         XCTAssertEqual(result.waitingForWiFi, 1)
