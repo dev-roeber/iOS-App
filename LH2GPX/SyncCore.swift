@@ -346,6 +346,31 @@ struct SyncEngine: Sendable {
     let store: SyncStore
     let transport: SyncTransport
 
+    /// First sync: every track's points in one request (NDJSON, one track per line).
+    private func loadAllPoints() async throws {
+        struct Line: Decodable { let track: UUID; let points: [[Double?]] }
+        let all = "00000000-0000-0000-0000-000000000000"
+        let data: Data
+        do { data = try await call(try api.request("GET", "tracks/\(all)/points")) }
+        catch SyncError.server { return }   // older server: load track by track
+        var lines: [Line] = []
+        for part in data.split(separator: UInt8(ascii: "\n")) where !part.isEmpty {
+            guard let line = try? JSONDecoder().decode(Line.self, from: Data(part)) else { return }
+            lines.append(line)
+        }
+        guard !lines.isEmpty || data.first != UInt8(ascii: "[") else { return }   // older server
+        let pending = Set(store.state.tracks.filter { !$0.value.loaded }.keys)
+        for line in lines where pending.contains(line.track) {
+            try JSONEncoder().encode(line.points).write(to: store.pointsFile(line.track), options: .atomic)
+        }
+        // Tracks without a line have no visible points (e.g. all inside a privacy zone).
+        let delivered = Set(lines.map(\.track))
+        for id in pending.subtracting(delivered) {
+            try Data("[]".utf8).write(to: store.pointsFile(id), options: .atomic)
+        }
+        try store.update { s in for id in pending { s.tracks[id]?.loaded = true } }
+    }
+
     func run(allowBulk: Bool, year: Int, timeZone: String) async throws -> SyncSummary {
         var summary = SyncSummary()
         do {
@@ -359,6 +384,7 @@ struct SyncEngine: Sendable {
             // 2. Bulk downloads. A first sync can mean hundreds of tracks: on the rate limit,
             // keep what arrived and continue in the next run.
             if allowBulk { do {
+                if store.state.tracks.values.filter({ !$0.loaded }).count > 1 { try await loadAllPoints() }
                 for (id, track) in store.state.tracks where !track.loaded {
                     let data = try await call(try api.request("GET", "tracks/\(id.uuidString.lowercased())/points"))
                     try data.write(to: store.pointsFile(id), options: .atomic)

@@ -133,4 +133,28 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertEqual(s.state.tracks[UUID(uuidString: track)!]?.loaded, false)
         XCTAssertEqual(s.state.cursor, "1.track.\(track)")
     }
+
+    func testFirstSyncLoadsAllTracksInOneRequest() async throws {
+        let s = try store()
+        let server = FakeServer()
+        let other = "33333333-3333-3333-3333-333333333333"
+        let empty = "44444444-4444-4444-4444-444444444444"
+        server.on("GET changes", 200, """
+        {"changes":[{"kind":"track","id":"\(track)","deleted":false,"points":2},
+        {"kind":"track","id":"\(other)","deleted":false,"points":1},
+        {"kind":"track","id":"\(empty)","deleted":false,"points":0}],"more":false,"cursor":"3.track.\(empty)"}
+        """)
+        server.on("GET tracks/00000000-0000-0000-0000-000000000000/points", 200, """
+        {"track":"\(track)","points":[[0,0,1000,53.1,8.2,null],[0,1,2000,53.2,8.2,4]]}
+        {"track":"\(other)","points":[[0,0,3000,53.3,8.3,null]]}
+
+        """)
+        server.on("GET stats/2026", 200, "{}")
+        server.on("GET stats/0000", 200, "{}")
+        let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
+        _ = try await engine.run(allowBulk: true, year: 2026, timeZone: "UTC")
+        XCTAssertEqual(s.points(UUID(uuidString: track)!).count, 2)
+        XCTAssertEqual(s.points(UUID(uuidString: other)!).count, 1)
+        XCTAssertTrue(s.state.tracks.values.allSatisfy(\.loaded))
+    }
 }
