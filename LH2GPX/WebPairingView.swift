@@ -1,0 +1,190 @@
+import SwiftUI
+import AVFoundation
+import VisionKit
+import Security
+
+enum DeviceKey {
+    static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "de.devroeber.lh2gpx.web1",
+         kSecAttrAccount as String: "tracker"]
+    }
+    static func read() -> Data? {
+        var item = query
+        item[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
+    }
+    static var present: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
+    static func store(_ token: Data) -> Bool {
+        var item = query
+        item[kSecValueData as String] = token
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+    static func remove() -> Bool { SecItemDelete(query as CFDictionary) == errSecSuccess }
+}
+
+struct WebPairingView: View {
+    @State private var input = ""
+    @State private var name = "Mein iPhone"
+    @State private var scanning = false
+    @State private var approving = false
+    @State private var removing = false
+    @State private var busy = false
+    @State private var stored = DeviceKey.present
+    @State private var message = ""
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        Form {
+            Section {
+                Label("lh2gpx.devroeber.de", systemImage: "lock.shield")
+                Text("Beim Verbinden bleibt dein Standort privat. Das Verbinden startet keine Aufnahme.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            if stored {
+                Section("Zugang auf diesem iPhone gespeichert") {
+                    Text("Öffne auf der Website „Meine Daten“ und dann „Geräte verwalten“. Aktualisiere die Liste und bestätige dein iPhone, falls nötig.")
+                    Button("Zugang vom iPhone entfernen", role: .destructive) { removing = true }
+                }
+            } else {
+                Section("1 · Einmalcode") {
+                    Text("Öffne „Meine Daten“ auf der Website. Tippe auf „Geräte verwalten“ und dann auf „QR-Code erstellen“.")
+                    Button { Task { await scan() } } label: {
+                        Label("QR-Code scannen", systemImage: "qrcode.viewfinder")
+                    }
+                    SecureField("Oder Code eingeben", text: $input)
+                        .autocorrectionDisabled().textInputAutocapitalization(.characters)
+                        .keyboardType(.asciiCapable).privacySensitive()
+                    if !input.isEmpty {
+                        Text(WebPairing.code(input, scanned: false) == nil ?
+                             "Erwartet werden 20 Zeichen aus A–Z und 2–7." : "Codeformat erkannt")
+                            .font(.caption)
+                    }
+                }
+                Section {
+                    TextField("Gerätename", text: $name)
+                    Button("Kopplung prüfen") { approving = true }
+                        .disabled(WebPairing.claim(code: input, name: name) == nil)
+                    if busy { ProgressView("Anfrage läuft …") }
+                } header: { Text("2 · Gerät benennen") } footer: {
+                    Text("Wähle einen Namen mit bis zu 48 Zeichen. Bestätige ihn danach auf der Website.")
+                }
+            }
+            if !message.isEmpty { Section { Text(message) } }
+        }
+        .disabled(busy)
+        .navigationTitle("LH2GPX Web")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Mit der Website verbinden?", isPresented: $approving) {
+            Button("Abbrechen", role: .cancel) {}
+            Button("Anfrage senden") { Task { await claim() } }
+        } message: {
+            Text("Einmalcode und Gerätename „\(name)“ an lh2gpx.devroeber.de senden? Verwende nur einen Code aus deinem eigenen Konto.")
+        }
+        .alert("Schlüssel entfernen?", isPresented: $removing) {
+            Button("Abbrechen", role: .cancel) {}
+            Button("Entfernen", role: .destructive) {
+                if DeviceKey.remove() { stored = false; message = "" }
+                else { message = "Schlüssel konnte nicht entfernt werden." }
+            }
+        } message: {
+            Text("Entferne das iPhone auch auf der Website unter „Geräte verwalten“.")
+        }
+        .sheet(isPresented: $scanning) {
+            NavigationStack {
+                PairScanner { result in
+                    scanning = false
+                    input = result.flatMap { WebPairing.code($0, scanned: true) } ?? ""
+                    message = input.isEmpty ? "Kein gültiger LH2GPX-Code. Bitte erneut scannen oder manuell eingeben." : ""
+                }
+                .navigationTitle("QR-Code scannen").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Abbrechen") { scanning = false } }
+            }
+        }
+        .onChange(of: phase) { _, value in
+            if value == .background { input = ""; scanning = false; approving = false }
+        }
+    }
+
+    @MainActor private func scan() async {
+        guard DataScannerViewController.isSupported,
+              await AVCaptureDevice.requestAccess(for: .video),
+              DataScannerViewController.isAvailable else {
+            message = "Kamera nicht verfügbar. Prüfe den Kamerazugriff oder gib den Code manuell ein."
+            return
+        }
+        input = ""
+        message = ""
+        scanning = true
+    }
+
+    @MainActor private func claim() async {
+        guard !busy, !stored, let request = WebPairing.claim(code: input, name: name) else { return }
+        busy = true
+        defer { busy = false }
+        input = ""
+        message = ""
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, response) = try await session.data(for: request)
+            switch (response as? HTTPURLResponse)?.statusCode {
+            case 200:
+                guard let key = WebPairing.token(data), DeviceKey.store(key) else {
+                    message = "Schlüssel nicht gespeichert. Anfrage nicht bestätigen. Erstelle einen neuen Code."
+                    return
+                }
+                stored = true
+                message = "Anfrage gesendet. Bestätige dein iPhone jetzt auf der Website."
+            case 404: message = "Die Kopplung ist auf dem Server noch nicht freigeschaltet."
+            case 409: message = "Code ungültig, abgelaufen oder bereits verwendet."
+            case 429: message = "Zu viele Versuche. Bitte später erneut versuchen."
+            default: message = "Anfrage abgelehnt. Bitte neuen Code erstellen."
+            }
+        } catch { message = "Verbindung fehlgeschlagen. Prüfe das Netzwerk und erstelle einen neuen Code." }
+    }
+}
+
+private struct PairScanner: UIViewControllerRepresentable {
+    let finish: (String?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(finish) }
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                                               recognizesMultipleItems: false, isHighlightingEnabled: true)
+        let delegate = context.coordinator
+        scanner.delegate = delegate
+        DispatchQueue.main.async {
+            guard scanner.delegate != nil else { return }
+            do { try scanner.startScanning() } catch { delegate.stop(nil) }
+        }
+        return scanner
+    }
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        scanner.delegate = nil
+        scanner.stopScanning()
+    }
+    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        var finish: ((String?) -> Void)?
+        init(_ finish: @escaping (String?) -> Void) { self.finish = finish }
+        func stop(_ result: String?) { let action = finish; finish = nil; action?(result) }
+        func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            for case .barcode(let barcode) in addedItems {
+                scanner.stopScanning()
+                stop(barcode.payloadStringValue)
+                break
+            }
+        }
+        func dataScanner(_ scanner: DataScannerViewController,
+                         becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            stop(nil)
+        }
+    }
+}
