@@ -89,6 +89,14 @@ struct AccountTabView: View {
             }
 
             if sync.paired {
+                if let act = sync.activity {
+                    AnimatedProgressCard(activity: act) {
+                        sync.dismissActivity()
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                }
+
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Status")

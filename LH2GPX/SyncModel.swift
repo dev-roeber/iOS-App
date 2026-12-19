@@ -6,6 +6,44 @@ import ImageIO
 import Network
 import UIKit
 
+/// Rich, phase-aware progress snapshot shared across sync, import, export, and photo uploads.
+struct ActivityProgress: Equatable, Identifiable {
+    enum State: Equatable { case running, succeeded, failed }
+
+    struct Metric: Equatable, Identifiable {
+        let id: String
+        let label: String
+        let value: String
+
+        init(_ label: String, _ value: String) {
+            self.id = label
+            self.label = label
+            self.value = value
+        }
+    }
+
+    let id: UUID
+    let title: String
+    let icon: String
+    let steps: [String]
+    var activeStep: Int
+    /// 0...1 or nil for animated indeterminate bar.
+    var fraction: Double?
+    var phaseTitle: String
+    var detail: String
+    var metrics: [Metric]
+    var state: State
+    let startedAt: Date
+
+    static func formatBytes(_ bytes: Int64) -> String {
+        if bytes < 1024 { return "\(bytes) B" }
+        let kb = Double(bytes) / 1024.0
+        if kb < 1024 { return "\(Int(kb.rounded())) KB" }
+        let mb = kb / 1024.0
+        return mb.formatted(.number.precision(.fractionLength(0...2))) + " MB"
+    }
+}
+
 /// App side of the Webkonto sync: local copy, triggers (open, button, background refresh/processing),
 /// network policy, photo downscaling + EXIF extraction, and import/export.
 @MainActor
@@ -16,6 +54,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var state = SyncState()
     @Published private(set) var running = false
     @Published private(set) var message = "Noch kein Abgleich"
+    @Published private(set) var activity: ActivityProgress?
     @Published private(set) var statsByYear: [Int: [String: JSONValue]] = [:]
     @Published private(set) var loadingStatsYear: Int?
     @Published private(set) var onWiFi = false
@@ -46,6 +85,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var activeRecording: UUID?
     private var attached = false
     private var retryTask: Task<Void, Never>?
+    private var dismissActivityTask: Task<Void, Never>?
     private let locator = CLLocationManager()
     private var locationWait: CheckedContinuation<CLLocation?, Never>?
     private var waitingForAuth = false
@@ -97,6 +137,87 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    func dismissActivity() {
+        dismissActivityTask?.cancel()
+        dismissActivityTask = nil
+        activity = nil
+    }
+
+    private func beginActivity(
+        title: String,
+        icon: String,
+        steps: [String],
+        phaseTitle: String,
+        detail: String,
+        fraction: Double? = nil,
+        metrics: [ActivityProgress.Metric] = []
+    ) -> UUID {
+        dismissActivityTask?.cancel()
+        dismissActivityTask = nil
+        let id = UUID()
+        activity = ActivityProgress(
+            id: id,
+            title: title,
+            icon: icon,
+            steps: steps,
+            activeStep: 0,
+            fraction: fraction,
+            phaseTitle: phaseTitle,
+            detail: detail,
+            metrics: metrics,
+            state: .running,
+            startedAt: Date()
+        )
+        return id
+    }
+
+    private func updateActivity(
+        _ id: UUID,
+        step: Int? = nil,
+        fraction: Double? = nil,
+        clearFraction: Bool = false,
+        phaseTitle: String? = nil,
+        detail: String? = nil,
+        metrics: [ActivityProgress.Metric]? = nil
+    ) {
+        guard var current = activity, current.id == id else { return }
+        if let step { current.activeStep = step }
+        if clearFraction { current.fraction = nil }
+        else if let fraction { current.fraction = min(1.0, max(0.0, fraction)) }
+        if let phaseTitle { current.phaseTitle = phaseTitle }
+        if let detail { current.detail = detail }
+        if let metrics { current.metrics = metrics }
+        activity = current
+    }
+
+    private func finishActivity(
+        _ id: UUID,
+        succeeded: Bool,
+        phaseTitle: String,
+        detail: String,
+        metrics: [ActivityProgress.Metric]? = nil,
+        autoHideSeconds: UInt64 = 4
+    ) {
+        guard var current = activity, current.id == id else { return }
+        current.state = succeeded ? .succeeded : .failed
+        if succeeded {
+            current.fraction = 1.0
+            current.activeStep = max(0, current.steps.count - 1)
+        }
+        current.phaseTitle = phaseTitle
+        current.detail = detail
+        if let metrics { current.metrics = metrics }
+        activity = current
+        dismissActivityTask?.cancel()
+        if autoHideSeconds > 0 {
+            dismissActivityTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: autoHideSeconds * 1_000_000_000)
+                guard !Task.isCancelled, self?.activity?.id == id else { return }
+                self?.activity = nil
+            }
+        }
+    }
+
     func sync(manual: Bool = false) async {
         guard !running, let store else { return }
         guard let key = DeviceKey.read(), let api = SyncAPI(key: key) else {
@@ -108,6 +229,16 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         running = true
         message = "Abgleich läuft …"
 
+        let actID = beginActivity(
+            title: "Webkonto-Abgleich",
+            icon: "arrow.triangle.2.circlepath",
+            steps: SyncPhase.allCases.map(\.shortTitle),
+            phaseTitle: SyncPhase.pullFeed.headline,
+            detail: "Verbinde mit lh2gpx.devroeber.de …",
+            fraction: nil,
+            metrics: [ActivityProgress.Metric("Netz", onWiFi ? "WLAN" : (allowCellular ? "Mobilfunk" : "Nur kleine Pakete"))]
+        )
+
         let bgID = UIApplication.shared.beginBackgroundTask(withName: "lh2gpx.sync")
         defer {
             if bgID != .invalid { UIApplication.shared.endBackgroundTask(bgID) }
@@ -116,29 +247,78 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
         let engine = SyncEngine(api: api, store: store, transport: session)
         let year = Calendar.current.component(.year, from: Date())
+        let started = Date()
         do {
             let result = try await engine.run(
                 allowBulk: bulkAllowed,
                 year: year,
                 timeZone: TimeZone.current.identifier,
-                activeRecording: activeRecording
+                activeRecording: activeRecording,
+                onProgress: { [weak self] prog in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        var metrics: [ActivityProgress.Metric] = [
+                            ActivityProgress.Metric("Phase", "\(prog.phase.index + 1)/\(SyncPhase.allCases.count) · \(prog.phase.shortTitle)")
+                        ]
+                        if prog.totalUnits > 0, !prog.unitLabel.isEmpty {
+                            metrics.append(ActivityProgress.Metric(prog.unitLabel, "\(prog.completedUnits) / \(prog.totalUnits)"))
+                        } else if prog.completedUnits > 0, !prog.unitLabel.isEmpty {
+                            metrics.append(ActivityProgress.Metric(prog.unitLabel, "\(prog.completedUnits)"))
+                        }
+                        if prog.bytesTransferred > 0 {
+                            metrics.append(ActivityProgress.Metric("Daten", ActivityProgress.formatBytes(prog.bytesTransferred)))
+                            let dt = Date().timeIntervalSince(started)
+                            if dt >= 1.0 {
+                                let bps = Int64(Double(prog.bytesTransferred) / dt)
+                                if bps > 0 {
+                                    metrics.append(ActivityProgress.Metric("Tempo", "\(ActivityProgress.formatBytes(bps))/s"))
+                                }
+                            }
+                        }
+                        self.updateActivity(
+                            actID,
+                            step: prog.phase.index,
+                            fraction: prog.overallFraction,
+                            clearFraction: prog.overallFraction == nil,
+                            phaseTitle: prog.phase.headline,
+                            detail: prog.detail,
+                            metrics: metrics
+                        )
+                    }
+                }
             )
             if result.throttled {
                 let open = store.state.tracks.values.filter { !$0.loaded }.count
                 message = "Abgleich pausiert (Server-Limit) · noch \(open) Strecken offen"
+                finishActivity(actID, succeeded: false, phaseTitle: "Server-Limit erreicht", detail: message,
+                               metrics: [ActivityProgress.Metric("Offen", "\(open) Strecken")], autoHideSeconds: 7)
                 retrySoon(seconds: result.retryAfterSeconds ?? 65)
             } else if let rejected = result.rejectedReason {
                 message = rejected
+                finishActivity(actID, succeeded: false, phaseTitle: "Teilweise abgelehnt", detail: rejected, autoHideSeconds: 8)
             } else if result.waitingForWiFi > 0 {
                 message = "Abgeglichen · \(result.waitingForWiFi) große Pakete warten auf WLAN"
+                finishActivity(actID, succeeded: true, phaseTitle: "Abgeglichen (WLAN ausstehend)", detail: message,
+                               metrics: [ActivityProgress.Metric("Warten auf WLAN", "\(result.waitingForWiFi)")], autoHideSeconds: 5)
             } else {
                 message = "Abgeglichen"
+                let summaryDetail = (result.pulled + result.pushed == 0)
+                    ? "Alles ist bereits auf dem aktuellen Server-Stand."
+                    : "\(result.pulled) empfangen · \(result.pushed) gesendet."
+                finishActivity(actID, succeeded: true, phaseTitle: "Abgleich abgeschlossen", detail: summaryDetail,
+                               metrics: [
+                                ActivityProgress.Metric("Strecken", "\(store.state.tracks.count)"),
+                                ActivityProgress.Metric("Fotos", "\(store.state.photos.count)")
+                               ],
+                               autoHideSeconds: manual ? 4 : 2)
             }
         } catch SyncError.rateLimited(let retry) {
             message = SyncError.rateLimited(retry).localizedDescription
+            finishActivity(actID, succeeded: false, phaseTitle: "Server-Limit", detail: message, autoHideSeconds: 6)
             retrySoon(seconds: retry ?? 65)
         } catch {
             message = error.localizedDescription
+            finishActivity(actID, succeeded: false, phaseTitle: "Abgleich fehlgeschlagen", detail: message, autoHideSeconds: 8)
         }
         session.finishTasksAndInvalidate()
         state = store.state
@@ -267,6 +447,15 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     func addPhoto(image: UIImage, rawData: Data? = nil, fallbackPoint: GPSPoint? = nil, name: String? = nil) async -> PhotoUploadResult {
         guard let store else { return PhotoUploadResult(saved: false, hasLocation: false, note: "Speicher nicht bereit.") }
 
+        let actID = beginActivity(
+            title: "Foto verarbeiten & senden",
+            icon: "photo.badge.arrow.down",
+            steps: ["EXIF & GPS", "Skalieren", "Senden"],
+            phaseTitle: "EXIF-Zeit & GPS-Ort prüfen",
+            detail: "Lese Bildmetadaten und Aufnahmeort aus …",
+            fraction: 0.15
+        )
+
         let exif = rawData.flatMap(Self.extractEXIF)
         let taken = exif?.taken ?? Date()
         var lat = exif?.lat
@@ -282,8 +471,18 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             }
         }
 
+        let located = lat != nil && lon != nil
+        updateActivity(actID, step: 1, fraction: 0.45, phaseTitle: "Bild auf 1600 px optimieren",
+                       detail: "Verkleinere Foto und komprimiere als JPEG …",
+                       metrics: [
+                        ActivityProgress.Metric("Aufnahmeort", located ? "GPS erkannt" : "Ohne GPS"),
+                        ActivityProgress.Metric("Original", "\(Int(image.size.width))×\(Int(image.size.height)) px")
+                       ])
+
         let resized = Self.downscale(image, maxDimension: 1600)
         guard let jpeg = resized.jpegData(compressionQuality: 0.85) else {
+            finishActivity(actID, succeeded: false, phaseTitle: "Verarbeitung fehlgeschlagen",
+                           detail: "Bild konnte nicht als JPEG kodiert werden.", autoHideSeconds: 6)
             return PhotoUploadResult(saved: false, hasLocation: false, note: "Bild konnte nicht verarbeitet werden.")
         }
         let cleanName = name?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -291,14 +490,21 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             _ = try store.addPhoto(jpeg, taken: taken, lat: lat, lon: lon, name: cleanName?.isEmpty == true ? nil : cleanName)
             state = store.state
             revision += 1
+            updateActivity(actID, step: 2, fraction: 0.75, phaseTitle: "An Server übertragen",
+                           detail: "Foto (\(ActivityProgress.formatBytes(Int64(jpeg.count)))) wird synchronisiert …",
+                           metrics: [
+                            ActivityProgress.Metric("Größe", ActivityProgress.formatBytes(Int64(jpeg.count))),
+                            ActivityProgress.Metric("Aufnahmeort", located ? "GPS vorhanden" : "Ohne GPS")
+                           ])
             await sync()
-            let located = lat != nil && lon != nil
             return PhotoUploadResult(
                 saved: true,
                 hasLocation: located,
                 note: located ? "Foto mit Aufnahmeort in Sync-Warteschlange." : "Foto ohne GPS-Ort gespeichert."
             )
         } catch {
+            finishActivity(actID, succeeded: false, phaseTitle: "Speichern fehlgeschlagen",
+                           detail: error.localizedDescription, autoHideSeconds: 7)
             return PhotoUploadResult(saved: false, hasLocation: false, note: error.localizedDescription)
         }
     }
@@ -365,20 +571,51 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func importFile(url: URL) async -> Result<(tracks: Int, points: Int), Error> {
         guard let store else { return .failure(ImportError.parseFailed("Lokaler Speicher nicht bereit.")) }
+        let fileName = url.lastPathComponent
+        let actID = beginActivity(
+            title: "Import · \(fileName)",
+            icon: "square.and.arrow.down",
+            steps: ["Lesen", "Parsen", "Aufteilen", "Server-Sync"],
+            phaseTitle: "Datei einlesen",
+            detail: "Öffne \(fileName) …",
+            fraction: 0.1
+        )
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url)
-            let tracks = try TrackImporter.parse(data: data, filename: url.lastPathComponent)
+            let sizeText = ActivityProgress.formatBytes(Int64(data.count))
+            updateActivity(actID, step: 1, fraction: 0.3, phaseTitle: "GPS-Daten parsen & prüfen",
+                           detail: "Analysiere \(fileName) (\(sizeText)) …",
+                           metrics: [ActivityProgress.Metric("Dateigröße", sizeText)])
+            let tracks = try await Task.detached(priority: .userInitiated) {
+                try TrackImporter.parse(data: data, filename: fileName)
+            }.value
             var totalPoints = 0
-            for trk in tracks {
+            for (idx, trk) in tracks.enumerated() {
                 totalPoints += try store.importFixes(trk.fixes, recording: UUID())
+                let frac = 0.45 + 0.3 * (Double(idx + 1) / Double(max(1, tracks.count)))
+                updateActivity(actID, step: 2, fraction: frac, phaseTitle: "In Sync-Pakete aufteilen",
+                               detail: "Bereite Strecke \(idx + 1) von \(tracks.count) vor (\(totalPoints.formatted()) Punkte) …",
+                               metrics: [
+                                ActivityProgress.Metric("Strecken", "\(idx + 1) / \(tracks.count)"),
+                                ActivityProgress.Metric("Punkte", totalPoints.formatted())
+                               ])
             }
             state = store.state
             revision += 1
+            updateActivity(actID, step: 3, fraction: 0.8, phaseTitle: "An Server übertragen",
+                           detail: "\(tracks.count) Strecken mit \(totalPoints.formatted()) Punkten werden synchronisiert …",
+                           metrics: [
+                            ActivityProgress.Metric("Strecken", "\(tracks.count)"),
+                            ActivityProgress.Metric("Punkte", totalPoints.formatted()),
+                            ActivityProgress.Metric("Dateigröße", sizeText)
+                           ])
             await sync(manual: true)
             return .success((tracks: tracks.count, points: totalPoints))
         } catch {
+            finishActivity(actID, succeeded: false, phaseTitle: "Import fehlgeschlagen",
+                           detail: error.localizedDescription, autoHideSeconds: 8)
             return .failure(error)
         }
     }
@@ -394,13 +631,33 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 .sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
                 .map(\.key)
         }
+        let actID = beginActivity(
+            title: "Export (\(format.displayName))",
+            icon: "square.and.arrow.up",
+            steps: ["Strecken laden", "\(format.displayName) erzeugen", "Bereit"],
+            phaseTitle: "Strecken zusammenstellen",
+            detail: "Sammle Punkte aus \(ids.count) Strecken …",
+            fraction: 0.25,
+            metrics: [ActivityProgress.Metric("Strecken", "\(ids.count)"), ActivityProgress.Metric("Format", format.displayName)]
+        )
         let items: [ExportableTrack] = ids.compactMap { id in
             let pts = store.points(id).compactMap(TrackPoint.init)
             guard !pts.isEmpty else { return nil }
             let label = state.tracks[id]?.first?.formatted(date: .abbreviated, time: .shortened) ?? id.uuidString.lowercased()
             return ExportableTrack(id: id, name: "LH2GPX \(label)", points: pts)
         }
-        guard !items.isEmpty else { return nil }
+        guard !items.isEmpty else {
+            finishActivity(actID, succeeded: false, phaseTitle: "Keine Daten",
+                           detail: "Keine geladenen Strecken zum Exportieren vorhanden.", autoHideSeconds: 4)
+            return nil
+        }
+        let pointCount = items.reduce(0) { $0 + $1.points.count }
+        updateActivity(actID, step: 1, fraction: 0.65, phaseTitle: "\(format.displayName)-Datei erzeugen",
+                       detail: "Schreibe \(pointCount.formatted()) Punkte aus \(items.count) Strecken …",
+                       metrics: [
+                        ActivityProgress.Metric("Strecken", "\(items.count)"),
+                        ActivityProgress.Metric("Punkte", pointCount.formatted())
+                       ])
         let payload = TrackExporter.export(items, format: format)
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd-HHmm"
@@ -410,8 +667,18 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         do {
             try payload.write(to: out, options: .atomic)
+            finishActivity(actID, succeeded: true, phaseTitle: "Export bereit",
+                           detail: "\(name) ist fertig zum Teilen.",
+                           metrics: [
+                            ActivityProgress.Metric("Größe", ActivityProgress.formatBytes(Int64(payload.count))),
+                            ActivityProgress.Metric("Strecken", "\(items.count)"),
+                            ActivityProgress.Metric("Punkte", pointCount.formatted())
+                           ],
+                           autoHideSeconds: 4)
             return out
         } catch {
+            finishActivity(actID, succeeded: false, phaseTitle: "Export fehlgeschlagen",
+                           detail: error.localizedDescription, autoHideSeconds: 6)
             return nil
         }
     }

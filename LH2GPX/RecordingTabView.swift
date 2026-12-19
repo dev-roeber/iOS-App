@@ -28,6 +28,10 @@ struct RecordingTabView: View {
 
                     recordingControlCard
 
+                    if model.liveSince != nil || model.liveWaiting > 0 {
+                        LiveTransferProgressCard(model: model)
+                    }
+
                     if model.tracking || model.acceptedThisSession > 0 {
                         liveMetricsGrid
                     }

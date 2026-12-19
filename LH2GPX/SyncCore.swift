@@ -433,19 +433,103 @@ struct SyncSummary: Equatable, Sendable {
     var rejectedReason: String?
 }
 
+/// Ordered phases of one server sync run, exposed for animated progress UIs.
+enum SyncPhase: String, CaseIterable, Equatable, Sendable {
+    case pullFeed
+    case downloadTracks
+    case downloadPhotos
+    case pushOutbox
+    case loadStats
+
+    var index: Int {
+        switch self {
+        case .pullFeed: return 0
+        case .downloadTracks: return 1
+        case .downloadPhotos: return 2
+        case .pushOutbox: return 3
+        case .loadStats: return 4
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .pullFeed: return "Abgleich"
+        case .downloadTracks: return "Strecken"
+        case .downloadPhotos: return "Fotos"
+        case .pushOutbox: return "Senden"
+        case .loadStats: return "Statistik"
+        }
+    }
+
+    var headline: String {
+        switch self {
+        case .pullFeed: return "Änderungen vom Server prüfen"
+        case .downloadTracks: return "Strecken vom Server laden"
+        case .downloadPhotos: return "Fotos vom Server laden"
+        case .pushOutbox: return "Lokale Daten an Server senden"
+        case .loadStats: return "Statistiken aktualisieren"
+        }
+    }
+}
+
+/// Live snapshot of the current sync phase and progress metrics.
+struct SyncProgress: Equatable, Sendable {
+    let phase: SyncPhase
+    /// Overall fraction in 0...1, or nil when indeterminate.
+    let overallFraction: Double?
+    /// Phase-local fraction in 0...1, or nil when indeterminate.
+    let phaseFraction: Double?
+    let detail: String
+    let completedUnits: Int
+    let totalUnits: Int
+    let unitLabel: String
+    let bytesTransferred: Int64
+}
+
 /// One sync run: pull every page, load missing points/photos, push the outbox, refresh stats.
 struct SyncEngine: Sendable {
     let api: SyncAPI
     let store: SyncStore
     let transport: SyncTransport
 
+    private func emit(
+        _ onProgress: (@Sendable (SyncProgress) -> Void)?,
+        phase: SyncPhase,
+        phaseFraction: Double?,
+        detail: String,
+        completed: Int = 0,
+        total: Int = 0,
+        unit: String = "",
+        bytes: Int64 = 0
+    ) {
+        guard let onProgress else { return }
+        let base = Double(phase.index) / Double(SyncPhase.allCases.count)
+        let span = 1.0 / Double(SyncPhase.allCases.count)
+        let overall = phaseFraction.map { min(1.0, max(0.0, base + $0 * span)) }
+        onProgress(SyncProgress(
+            phase: phase,
+            overallFraction: overall,
+            phaseFraction: phaseFraction,
+            detail: detail,
+            completedUnits: completed,
+            totalUnits: total,
+            unitLabel: unit,
+            bytesTransferred: bytes
+        ))
+    }
+
     /// First sync: every track's points in one request (NDJSON, one track per line).
-    private func loadAllPoints() async throws {
+    private func loadAllPoints(bytes: inout Int64, onProgress: (@Sendable (SyncProgress) -> Void)?) async throws {
         struct Line: Decodable { let track: UUID; let points: [[Double?]] }
         let all = "00000000-0000-0000-0000-000000000000"
+        let pendingCount = store.state.tracks.values.filter { !$0.loaded }.count
+        emit(onProgress, phase: .downloadTracks, phaseFraction: 0.1,
+             detail: "Lade \(pendingCount) Strecken gebündelt vom Server …",
+             completed: 0, total: pendingCount, unit: "Strecken", bytes: bytes)
         let data: Data
         do { data = try await call(try api.request("GET", "tracks/\(all)/points")) }
         catch SyncError.server { return }   // older server: load track by track
+        bytes += Int64(data.count)
         var lines: [Line] = []
         for part in data.split(separator: UInt8(ascii: "\n")) where !part.isEmpty {
             guard let line = try? JSONDecoder().decode(Line.self, from: Data(part)) else { return }
@@ -462,14 +546,25 @@ struct SyncEngine: Sendable {
             try Data("[]".utf8).write(to: store.pointsFile(id), options: .atomic)
         }
         try store.update { s in for id in pending { s.tracks[id]?.loaded = true } }
+        emit(onProgress, phase: .downloadTracks, phaseFraction: 1.0,
+             detail: "\(pending.count) Strecken komplett geladen.",
+             completed: pending.count, total: pending.count, unit: "Strecken", bytes: bytes)
     }
 
     /// Loads one track's points; automatically paginates tracks larger than 50,000 points.
-    private func loadTrackPoints(_ id: UUID, expectedPoints: Int) async throws {
+    private func loadTrackPoints(
+        _ id: UUID,
+        expectedPoints: Int,
+        trackIndex: Int,
+        trackTotal: Int,
+        bytes: inout Int64,
+        onProgress: (@Sendable (SyncProgress) -> Void)?
+    ) async throws {
         let path = "tracks/\(id.uuidString.lowercased())/points"
         if expectedPoints <= 150_000 {
             do {
                 let data = try await call(try api.request("GET", path))
+                bytes += Int64(data.count)
                 try data.write(to: store.pointsFile(id), options: .atomic)
                 try store.update { $0.tracks[id]?.loaded = true }
                 return
@@ -481,43 +576,87 @@ struct SyncEngine: Sendable {
         var combined: [[Double?]] = []
         var afterSeg: Int?
         var afterSeq: Int?
+        var page = 1
         while true {
             var q = [URLQueryItem(name: "limit", value: String(pageSize))]
             if let s = afterSeg, let n = afterSeq {
                 q.append(URLQueryItem(name: "after_segment", value: String(s)))
                 q.append(URLQueryItem(name: "after_seq", value: String(n)))
             }
+            emit(onProgress, phase: .downloadTracks,
+                 phaseFraction: Double(trackIndex) / Double(max(1, trackTotal)),
+                 detail: "Strecke \(trackIndex + 1)/\(trackTotal) · Block \(page) (\(combined.count) Punkte geladen) …",
+                 completed: trackIndex, total: trackTotal, unit: "Strecken", bytes: bytes)
             let data = try await call(try api.request("GET", path, query: q))
+            bytes += Int64(data.count)
             let rows = try decode([[Double?]].self, data)
             combined.append(contentsOf: rows)
             if rows.count < pageSize { break }
             guard let last = rows.last, last.count >= 2, let seg = last[0], let seq = last[1] else { break }
             afterSeg = Int(seg)
             afterSeq = Int(seq)
+            page += 1
         }
         try JSONEncoder().encode(combined).write(to: store.pointsFile(id), options: .atomic)
         try store.update { $0.tracks[id]?.loaded = true }
     }
 
-    private func loadMissingMedia(allowBulk: Bool) async throws {
+    private func loadMissingMedia(
+        allowBulk: Bool,
+        bytes: inout Int64,
+        onProgress: (@Sendable (SyncProgress) -> Void)?
+    ) async throws {
         guard allowBulk else { return }
-        if store.state.tracks.values.filter({ !$0.loaded }).count > 1 { try await loadAllPoints() }
-        for (id, track) in store.state.tracks where !track.loaded {
-            try await loadTrackPoints(id, expectedPoints: track.points)
+        let missingTracks = store.state.tracks.filter { !$0.value.loaded }
+        if missingTracks.count > 1 {
+            try await loadAllPoints(bytes: &bytes, onProgress: onProgress)
         }
-        for (id, photo) in store.state.photos where !photo.loaded {
-            if let client = photo.client {
-                let outgoing = store.existingOutgoingFile(client)
-                if let local = try? Data(contentsOf: outgoing) {
-                    try local.write(to: store.photoFile(id), options: .atomic)
-                    try? FileManager.default.removeItem(at: outgoing)
-                    try store.update { $0.photos[id]?.loaded = true }
-                    continue
-                }
+        let remainingTracks = Array(store.state.tracks.filter { !$0.value.loaded })
+        if !remainingTracks.isEmpty {
+            for (idx, entry) in remainingTracks.enumerated() {
+                emit(onProgress, phase: .downloadTracks,
+                     phaseFraction: Double(idx) / Double(remainingTracks.count),
+                     detail: "Lade Strecke \(idx + 1) von \(remainingTracks.count) (\(entry.value.points) Punkte) …",
+                     completed: idx, total: remainingTracks.count, unit: "Strecken", bytes: bytes)
+                try await loadTrackPoints(
+                    entry.key,
+                    expectedPoints: entry.value.points,
+                    trackIndex: idx,
+                    trackTotal: remainingTracks.count,
+                    bytes: &bytes,
+                    onProgress: onProgress
+                )
             }
-            let data = try await call(try api.request("GET", "photos/\(id.uuidString.lowercased())"))
-            try data.write(to: store.photoFile(id), options: .atomic)
-            try store.update { $0.photos[id]?.loaded = true }
+            emit(onProgress, phase: .downloadTracks, phaseFraction: 1.0,
+                 detail: "\(remainingTracks.count) Strecken geladen.",
+                 completed: remainingTracks.count, total: remainingTracks.count, unit: "Strecken", bytes: bytes)
+        }
+        let missingPhotos = Array(store.state.photos.filter { !$0.value.loaded })
+        if !missingPhotos.isEmpty {
+            for (idx, entry) in missingPhotos.enumerated() {
+                let (id, photo) = entry
+                let label = (photo.name?.isEmpty == false) ? photo.name! : "Foto \(idx + 1)"
+                emit(onProgress, phase: .downloadPhotos,
+                     phaseFraction: Double(idx) / Double(missingPhotos.count),
+                     detail: "Lade \(label) (\(idx + 1) von \(missingPhotos.count)) …",
+                     completed: idx, total: missingPhotos.count, unit: "Fotos", bytes: bytes)
+                if let client = photo.client {
+                    let outgoing = store.existingOutgoingFile(client)
+                    if let local = try? Data(contentsOf: outgoing) {
+                        try local.write(to: store.photoFile(id), options: .atomic)
+                        try? FileManager.default.removeItem(at: outgoing)
+                        try store.update { $0.photos[id]?.loaded = true }
+                        continue
+                    }
+                }
+                let data = try await call(try api.request("GET", "photos/\(id.uuidString.lowercased())"))
+                bytes += Int64(data.count)
+                try data.write(to: store.photoFile(id), options: .atomic)
+                try store.update { $0.photos[id]?.loaded = true }
+            }
+            emit(onProgress, phase: .downloadPhotos, phaseFraction: 1.0,
+                 detail: "\(missingPhotos.count) Fotos lokal bereit.",
+                 completed: missingPhotos.count, total: missingPhotos.count, unit: "Fotos", bytes: bytes)
         }
     }
 
@@ -528,20 +667,38 @@ struct SyncEngine: Sendable {
         return data
     }
 
-    func run(allowBulk: Bool, year: Int, timeZone: String, activeRecording: UUID? = nil) async throws -> SyncSummary {
+    func run(
+        allowBulk: Bool,
+        year: Int,
+        timeZone: String,
+        activeRecording: UUID? = nil,
+        onProgress: (@Sendable (SyncProgress) -> Void)? = nil
+    ) async throws -> SyncSummary {
         var summary = SyncSummary()
+        var bytes: Int64 = 0
         do {
             // 1. Pull (server wins). The cursor is saved with each page.
+            var feedPage = 0
+            emit(onProgress, phase: .pullFeed, phaseFraction: nil,
+                 detail: "Frage neue Änderungen vom Server ab …", bytes: bytes)
             while true {
-                let page = try decode(SyncPage.self, try await call(api.changes(after: store.state.cursor)))
+                feedPage += 1
+                let raw = try await call(api.changes(after: store.state.cursor))
+                bytes += Int64(raw.count)
+                let page = try decode(SyncPage.self, raw)
                 try store.apply(page, activeRecording: activeRecording)
                 summary.pulled += page.changes.count
+                emit(onProgress, phase: .pullFeed, phaseFraction: page.more ? nil : 1.0,
+                     detail: page.more
+                        ? "Seite \(feedPage) · \(summary.pulled) Änderungen erkannt …"
+                        : (summary.pulled > 0 ? "\(summary.pulled) Änderungen vom Server übernommen." : "Server-Stand ist aktuell."),
+                     completed: summary.pulled, total: summary.pulled, unit: "Änderungen", bytes: bytes)
                 if !page.more { break }
             }
             // 2. Bulk downloads. On rate limit, stop cleanly and continue in next run.
             if allowBulk {
                 do {
-                    try await loadMissingMedia(allowBulk: true)
+                    try await loadMissingMedia(allowBulk: true, bytes: &bytes, onProgress: onProgress)
                 } catch SyncError.rateLimited(let retry) {
                     summary.throttled = true
                     summary.retryAfterSeconds = retry
@@ -549,6 +706,8 @@ struct SyncEngine: Sendable {
                 }
             }
             // 3. Push, oldest first. Bulk items wait for Wi-Fi unless allowed.
+            let initialOutbox = store.state.outbox.count
+            var processedOutbox = 0
             var index = 0
             while index < store.state.outbox.count {
                 let item = store.state.outbox[index]
@@ -557,14 +716,21 @@ struct SyncEngine: Sendable {
                     index += 1
                     continue
                 }
+                emit(onProgress, phase: .pushOutbox,
+                     phaseFraction: Double(processedOutbox) / Double(max(1, initialOutbox)),
+                     detail: "Übertrage \(item.label) (\(processedOutbox + 1) von \(initialOutbox)) …",
+                     completed: processedOutbox, total: initialOutbox, unit: "Pakete", bytes: bytes)
                 var photoData: Data?
                 var photoClient: UUID?
                 if case .photo(let client, _, _, _, _) = item {
                     photoClient = client
                     photoData = try? Data(contentsOf: store.existingOutgoingFile(client))
                 }
+                let req = try api.outgoing(item, photo: photoData)
+                let reqBytes = Int64(req.httpBody?.count ?? 0)
                 do {
-                    _ = try await call(api.outgoing(item, photo: photoData))
+                    _ = try await call(req)
+                    bytes += reqBytes
                     try store.update { $0.outbox.remove(at: index) }
                     summary.pushed += 1
                 } catch SyncError.server(let code) where (400..<500).contains(code) && code != 408 {
@@ -583,17 +749,25 @@ struct SyncEngine: Sendable {
                         summary.rejectedReason = "\(item.label) vom Server abgelehnt (HTTP \(code))."
                     }
                 }
+                processedOutbox += 1
+            }
+            if initialOutbox > 0 {
+                emit(onProgress, phase: .pushOutbox, phaseFraction: 1.0,
+                     detail: "\(summary.pushed) von \(initialOutbox) Paketen bestätigt.",
+                     completed: summary.pushed, total: initialOutbox, unit: "Pakete", bytes: bytes)
             }
             // 4. Pick up server IDs of freshly pushed items and immediately materialize them locally.
             if summary.pushed > 0 {
                 while true {
-                    let page = try decode(SyncPage.self, try await call(api.changes(after: store.state.cursor)))
+                    let raw = try await call(api.changes(after: store.state.cursor))
+                    bytes += Int64(raw.count)
+                    let page = try decode(SyncPage.self, raw)
                     try store.apply(page, activeRecording: activeRecording)
                     if !page.more { break }
                 }
                 if allowBulk {
                     do {
-                        try await loadMissingMedia(allowBulk: true)
+                        try await loadMissingMedia(allowBulk: true, bytes: &bytes, onProgress: onProgress)
                     } catch SyncError.rateLimited(let retry) {
                         summary.throttled = true
                         summary.retryAfterSeconds = retry
@@ -602,10 +776,22 @@ struct SyncEngine: Sendable {
             }
             // 5. Statistics of the current year + all time (0000) from the server engine.
             if !summary.throttled {
-                for span in [year, 0] where summary.pulled + summary.pushed > 0
-                    || !FileManager.default.fileExists(atPath: store.statsFile(span).path) {
-                    _ = try await fetchStats(year: span, timeZone: timeZone)
+                let spansToLoad = [year, 0].filter { span in
+                    summary.pulled + summary.pushed > 0
+                        || !FileManager.default.fileExists(atPath: store.statsFile(span).path)
                 }
+                for (idx, span) in spansToLoad.enumerated() {
+                    let spanLabel = span == 0 ? "Alle Daten" : "Jahr \(span)"
+                    emit(onProgress, phase: .loadStats,
+                         phaseFraction: Double(idx) / Double(max(1, spansToLoad.count)),
+                         detail: "Lade Server-Statistik (\(spanLabel)) …",
+                         completed: idx, total: spansToLoad.count, unit: "Auswertungen", bytes: bytes)
+                    let data = try await fetchStats(year: span, timeZone: timeZone)
+                    bytes += Int64(data.count)
+                }
+                emit(onProgress, phase: .loadStats, phaseFraction: 1.0,
+                     detail: "Abgleich abgeschlossen.",
+                     completed: spansToLoad.count, total: spansToLoad.count, unit: "Auswertungen", bytes: bytes)
             }
             try store.update {
                 $0.lastSync = Date()

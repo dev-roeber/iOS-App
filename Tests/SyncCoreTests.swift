@@ -316,4 +316,41 @@ final class SyncCoreTests: XCTestCase {
             if fmt == .csv { XCTAssertTrue(out.contains("segment,seq,time")) }
         }
     }
+
+    func testSyncEmitsDetailedProgressAcrossAllPhases() async throws {
+        let s = try store()
+        try s.enqueue(.settings(["units": .string("km")]))
+        let server = FakeServer()
+        server.queue("GET changes", [
+            (200, """
+            {"changes":[{"kind":"track","id":"\(track)","deleted":false,"points":2},
+            {"kind":"photo","id":"\(photo)","deleted":false,"taken":"2026-05-01T10:00:00+00:00","lat":53.1,"lon":8.2}],
+            "more":false,"cursor":"2.photo.\(photo)"}
+            """),
+            (200, #"{"changes":[],"more":false,"cursor":"2.photo.\#(photo)"}"#)
+        ])
+        server.on("GET tracks/\(track)/points", 200, "[[0,0,1000,53.1,8.2,10],[0,1,2000,53.2,8.2,12]]")
+        server.on("GET photos/\(photo)", 200, "JPEGDATA")
+        server.on("PUT settings", 200, #"{"ok":true}"#)
+        server.on("GET stats/2026", 200, #"{"metres":100}"#)
+        server.on("GET stats/0000", 200, #"{"metres":200}"#)
+
+        final class Collector: @unchecked Sendable {
+            let lock = NSLock()
+            var items: [SyncProgress] = []
+            func append(_ p: SyncProgress) { lock.lock(); items.append(p); lock.unlock() }
+        }
+        let collector = Collector()
+        let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
+        _ = try await engine.run(allowBulk: true, year: 2026, timeZone: "Europe/Berlin") { p in
+            collector.append(p)
+        }
+        let phases = Set(collector.items.map(\.phase))
+        XCTAssertEqual(phases, Set(SyncPhase.allCases))
+        XCTAssertTrue(collector.items.allSatisfy { p in
+            if let f = p.overallFraction { return (0.0...1.0).contains(f) }
+            return true
+        })
+        XCTAssertGreaterThan(collector.items.last?.bytesTransferred ?? 0, 0)
+    }
 }

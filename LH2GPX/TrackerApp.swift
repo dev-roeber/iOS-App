@@ -76,6 +76,9 @@ struct MainTabView: View {
                 .badge(sync.waiting > 0 ? sync.waiting : 0)
                 .tag(3)
         }
+        .overlay(alignment: .top) {
+            GlobalActivityOverlay()
+        }
     }
 }
 
