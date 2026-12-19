@@ -476,24 +476,32 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         locationWait = nil
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard waitingForAuth else { return }
-        switch manager.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways:
-            waitingForAuth = false
-            locator.requestLocation()
-        case .denied, .restricted:
-            finishLocation(nil)
-        default: break
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            guard self.waitingForAuth else { return }
+            switch status {
+            case .authorizedWhenInUse, .authorizedAlways:
+                self.waitingForAuth = false
+                self.locator.requestLocation()
+            case .denied, .restricted:
+                self.finishLocation(nil)
+            default: break
+            }
         }
     }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        finishLocation(locations.last)
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let last = locations.last
+        Task { @MainActor in
+            self.finishLocation(last)
+        }
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        finishLocation(nil)
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in
+            self.finishLocation(nil)
+        }
     }
 
     private func loadCachedStats() {

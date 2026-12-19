@@ -378,7 +378,7 @@ enum TrackImporter {
             text = ""
         }
 
-        func finalize() {
+        func finish() {
             if !inTrk && !currentFixes.isEmpty {
                 tracks.append(ImportedTrack(name: fallbackName, fixes: currentFixes.sorted { $0.time < $1.time }))
             }
@@ -392,7 +392,7 @@ enum TrackImporter {
         guard parser.parse() else {
             throw ImportError.parseFailed(parser.parserError?.localizedDescription ?? "Ungültiges GPX")
         }
-        delegate.finalize()
+        delegate.finish()
         return delegate.tracks
     }
 

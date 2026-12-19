@@ -436,9 +436,28 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     // MARK: - CLLocationManagerDelegate
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        authStatus = manager.authorizationStatus
-        switch manager.authorizationStatus {
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            self.handleAuthorizationChange(status)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        Task { @MainActor in
+            self.handleLocations(locations)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in
+            self.handleLocationError(error)
+        }
+    }
+
+    private func handleAuthorizationChange(_ newStatus: CLAuthorizationStatus) {
+        authStatus = newStatus
+        switch newStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             if measuring { beginFreshUpdates() } else if startRequested { begin() }
         case .denied, .restricted:
@@ -452,7 +471,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         }
     }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    private func handleLocations(_ locations: [CLLocation]) {
         if measuring { capture(locations) }
         guard tracking else { return }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
@@ -505,7 +524,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         }
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+    private func handleLocationError(_ error: Error) {
         if measuring {
             if (error as? CLError)?.code == .locationUnknown { return }
             endMeasurement("GPS nicht verfügbar. Bitte erneut messen.")
