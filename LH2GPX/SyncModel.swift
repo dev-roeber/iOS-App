@@ -548,7 +548,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
-    private static func downscale(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+    nonisolated private static func downscale(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
         let size = image.size
         guard size.width > 0, size.height > 0 else { return image }
         let scale = min(1.0, maxDimension / max(size.width, size.height))
