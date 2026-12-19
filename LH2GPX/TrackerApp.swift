@@ -27,7 +27,7 @@ struct TrackerApp: App {
     var body: some Scene {
         WindowGroup {
             MainTabView(model: model)
-                .tint(Color(red: 0.1, green: 0.45, blue: 0.28))
+                .tint(LHTheme.accent)
                 .preferredColorScheme(preferredScheme)
                 .environmentObject(sync)
                 .onAppear {
@@ -76,10 +76,40 @@ struct MainTabView: View {
                 .badge(sync.waiting > 0 ? sync.waiting : 0)
                 .tag(3)
         }
-        .overlay(alignment: .top) {
+        .overlay(alignment: .bottom) {
             GlobalActivityOverlay()
+                .padding(.bottom, 64)
         }
     }
+}
+
+// MARK: - Adaptive „Gelände“ Design Tokens (aligned with LH2GPX_Webseite dist/tokens.css)
+
+enum LHTheme {
+    private static func adaptive(light: UIColor, dark: UIColor) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    static let bg = adaptive(
+        light: UIColor(red: 0.965, green: 0.945, blue: 0.902, alpha: 1), // #f6f1e6
+        dark: UIColor(red: 0.059, green: 0.086, blue: 0.067, alpha: 1)   // #0f1611
+    )
+    static let surface = adaptive(
+        light: UIColor.white,                                            // #ffffff
+        dark: UIColor(red: 0.094, green: 0.129, blue: 0.102, alpha: 1)   // #18211a
+    )
+    static let line = adaptive(
+        light: UIColor(red: 0.890, green: 0.847, blue: 0.753, alpha: 1), // #e3d8c0
+        dark: UIColor(red: 0.173, green: 0.227, blue: 0.180, alpha: 1)   // #2c3a2e
+    )
+    static let accent = adaptive(
+        light: UIColor(red: 0.122, green: 0.369, blue: 0.227, alpha: 1), // #1f5e3a
+        dark: UIColor(red: 0.435, green: 0.816, blue: 0.561, alpha: 1)   // #6fd08f
+    )
+    static let trackLine = adaptive(
+        light: UIColor(red: 0.122, green: 0.369, blue: 0.227, alpha: 1),
+        dark: UIColor(red: 0.435, green: 0.816, blue: 0.561, alpha: 1)
+    )
 }
 
 // MARK: - Shared Formatting & Async Thumbnail
@@ -176,6 +206,7 @@ final class ThumbnailCache: @unchecked Sendable {
 struct AsyncThumbnail: View {
     let file: URL
     let size: CGFloat?
+    var bordered: Bool = false
     @State private var image: UIImage?
 
     var body: some View {
@@ -185,7 +216,11 @@ struct AsyncThumbnail: View {
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: size, height: size)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white, lineWidth: 2))
+                        .overlay {
+                            if bordered {
+                                RoundedRectangle(cornerRadius: 10).stroke(.white, lineWidth: 2)
+                            }
+                        }
                 } else {
                     Image(uiImage: image).resizable().scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -236,7 +271,8 @@ struct CameraPicker: UIViewControllerRepresentable {
 
 extension View {
     func trackerCard() -> some View {
-        padding(16).background(Color(uiColor: .secondarySystemGroupedBackground),
-                               in: RoundedRectangle(cornerRadius: 20))
+        padding(16)
+            .background(LHTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(LHTheme.line, lineWidth: 1))
     }
 }

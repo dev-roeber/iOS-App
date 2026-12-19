@@ -5,6 +5,7 @@ struct AnimatedProgressBar: View {
     let fraction: Double?
     let state: ActivityProgress.State
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shimmerPhase: CGFloat = -0.6
     @State private var slideOffset: CGFloat = -0.4
 
@@ -29,7 +30,7 @@ struct AnimatedProgressBar: View {
                         .fill(barColor.gradient)
                         .frame(width: width * clamped)
                         .overlay {
-                            if state == .running {
+                            if state == .running && !reduceMotion {
                                 LinearGradient(
                                     colors: [.clear, .white.opacity(0.45), .clear],
                                     startPoint: .leading,
@@ -41,18 +42,20 @@ struct AnimatedProgressBar: View {
                             }
                         }
                         .clipShape(Capsule())
-                        .animation(.easeInOut(duration: 0.28), value: clamped)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: clamped)
                 } else {
                     Capsule()
                         .fill(barColor.gradient)
-                        .frame(width: width * 0.36)
-                        .offset(x: slideOffset * width)
+                        .frame(width: reduceMotion ? width : width * 0.36)
+                        .opacity(reduceMotion ? 0.5 : 1.0)
+                        .offset(x: reduceMotion ? 0 : slideOffset * width)
                 }
             }
             .clipShape(Capsule())
         }
         .frame(height: 8)
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.linear(duration: 1.35).repeatForever(autoreverses: false)) {
                 shimmerPhase = 1.2
             }
@@ -68,6 +71,7 @@ struct AnimatedProgressCard: View {
     let activity: ActivityProgress
     var onDismiss: (() -> Void)?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
     private var statusColor: Color {
@@ -94,7 +98,7 @@ struct AnimatedProgressCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 ZStack {
-                    if activity.state == .running {
+                    if activity.state == .running && !reduceMotion {
                         Circle()
                             .fill(statusColor.opacity(0.22))
                             .frame(width: 30, height: 30)
@@ -128,9 +132,10 @@ struct AnimatedProgressCard: View {
                 if let onDismiss {
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
-                            .font(.caption2.weight(.bold))
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(.secondary)
-                            .padding(6)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Fortschrittsanzeige schließen")
@@ -157,7 +162,8 @@ struct AnimatedProgressCard: View {
             }
 
             TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                let elapsed = max(0, context.date.timeIntervalSince(activity.startedAt))
+                let end = activity.finishedAt ?? context.date
+                let elapsed = max(0, end.timeIntervalSince(activity.startedAt))
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(activity.metrics) { m in
@@ -171,13 +177,14 @@ struct AnimatedProgressCard: View {
             }
         }
         .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
-            RoundedRectangle(cornerRadius: 18)
+            RoundedRectangle(cornerRadius: 16)
                 .stroke(statusColor.opacity(0.25), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
                 pulse = true
             }
@@ -220,16 +227,16 @@ struct AnimatedProgressCard: View {
     }
 }
 
-/// Floating collapsible activity overlay displayed above all tabs whenever sync/import/export/photo work runs.
+/// Floating collapsible activity overlay positioned cleanly above the tab bar (never blocking the NavigationBar).
 @MainActor
 struct GlobalActivityOverlay: View {
     @EnvironmentObject private var sync: SyncModel
-    @State private var expanded = true
+    @State private var expanded = false
 
     var body: some View {
         if let activity = sync.activity {
             Group {
-                if expanded {
+                if expanded || activity.state == .failed {
                     AnimatedProgressCard(activity: activity) {
                         withAnimation(.spring(duration: 0.25)) {
                             if activity.state == .running {
@@ -239,9 +246,6 @@ struct GlobalActivityOverlay: View {
                             }
                         }
                     }
-                    .onTapGesture {
-                        withAnimation(.spring(duration: 0.25)) { expanded.toggle() }
-                    }
                 } else {
                     compactPill(activity)
                         .onTapGesture {
@@ -250,8 +254,7 @@ struct GlobalActivityOverlay: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.top, 6)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
             .animation(.spring(duration: 0.3), value: activity.id)
         }
     }
@@ -264,9 +267,15 @@ struct GlobalActivityOverlay: View {
                 Image(systemName: activity.state == .succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(activity.state == .succeeded ? .green : .red)
             }
-            Text("\(activity.title) · \(activity.phaseTitle)")
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(activity.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                Text(activity.phaseTitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Spacer()
             if let f = activity.fraction, activity.state == .running {
                 Text("\(Int((f * 100).rounded())) %")
@@ -274,14 +283,15 @@ struct GlobalActivityOverlay: View {
                     .monospacedDigit()
                     .foregroundStyle(Color.accentColor)
             }
-            Image(systemName: "chevron.down")
+            Image(systemName: "chevron.up")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.vertical, 8)
         .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+        .overlay(Capsule().stroke(LHTheme.line, lineWidth: 1))
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
     }
 }
 

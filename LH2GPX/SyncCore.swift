@@ -287,6 +287,24 @@ final class SyncStore: @unchecked Sendable {
         if case .deletePhoto(let id) = item { try? FileManager.default.removeItem(at: photoFile(id)) }
     }
 
+    /// Safely removes a specific outbox item (by equality) under the store lock; avoids index races during sync.
+    @discardableResult
+    func removeOutboxItem(_ target: SyncOutgoing) throws -> Bool {
+        var removedPhotoClient: UUID?
+        var removed = false
+        try update { s in
+            if let idx = s.outbox.firstIndex(of: target) {
+                let item = s.outbox.remove(at: idx)
+                removed = true
+                if case .photo(let client, _, _, _, _) = item { removedPhotoClient = client }
+            }
+        }
+        if let client = removedPhotoClient {
+            try? FileManager.default.removeItem(at: existingOutgoingFile(client))
+        }
+        return removed
+    }
+
     /// Forces a clean reload from the server (source of truth) while preserving pending outbox work.
     func resetForFullSync() throws {
         try update { s in
@@ -354,19 +372,33 @@ struct SyncAPI: Sendable {
         self.token = token
     }
 
-    static func date(_ text: String) -> Date? {
+    private static let dateLock = NSLock()
+    private static let isoFrac: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: text) { return d }
+        return f
+    }()
+    private static let isoPlain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
-        return f.date(from: text)
+        return f
+    }()
+
+    static func date(_ text: String) -> Date? {
+        dateLock.lock()
+        defer { dateLock.unlock() }
+        if let d = isoFrac.date(from: text) { return d }
+        if let d = isoPlain.date(from: text) { return d }
+        let normalized = text.replacingOccurrences(of: " ", with: "T")
+        if let d = isoPlain.date(from: normalized) { return d }
+        return isoPlain.date(from: normalized + "Z")
     }
 
     func request(_ method: String, _ path: String, query: [URLQueryItem] = [], json: Encodable? = nil,
-                 body: Data? = nil) throws -> URLRequest {
+                 body: Data? = nil, timeout: TimeInterval = 45) throws -> URLRequest {
         var parts = URLComponents(string: Self.origin + "/api/v1/sync/" + path)!
         if !query.isEmpty { parts.queryItems = query }
-        var req = URLRequest(url: parts.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
+        var req = URLRequest(url: parts.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         req.httpMethod = method
         req.setValue(Self.origin, forHTTPHeaderField: "Origin")
         req.setValue("1", forHTTPHeaderField: "X-Web1")
@@ -522,33 +554,40 @@ struct SyncEngine: Sendable {
     private func loadAllPoints(bytes: inout Int64, onProgress: (@Sendable (SyncProgress) -> Void)?) async throws {
         struct Line: Decodable { let track: UUID; let points: [[Double?]] }
         let all = "00000000-0000-0000-0000-000000000000"
-        let pendingCount = store.state.tracks.values.filter { !$0.loaded }.count
+        let pendingMap = store.state.tracks.filter { !$0.value.loaded }
+        let pendingCount = pendingMap.count
         emit(onProgress, phase: .downloadTracks, phaseFraction: 0.1,
              detail: "Lade \(pendingCount) Strecken gebündelt vom Server …",
              completed: 0, total: pendingCount, unit: "Strecken", bytes: bytes)
         let data: Data
-        do { data = try await call(try api.request("GET", "tracks/\(all)/points")) }
+        do { data = try await call(try api.request("GET", "tracks/\(all)/points", timeout: 120)) }
         catch SyncError.server { return }   // older server: load track by track
+        catch is URLError { return }        // timeout/transient drop: fall back to track-by-track
         bytes += Int64(data.count)
-        var lines: [Line] = []
+        guard data.first != UInt8(ascii: "[") else { return }   // older server
+        let pending = Set(pendingMap.keys)
+        var delivered = Set<UUID>()
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
         for part in data.split(separator: UInt8(ascii: "\n")) where !part.isEmpty {
-            guard let line = try? JSONDecoder().decode(Line.self, from: Data(part)) else { return }
-            lines.append(line)
+            guard let line = try? decoder.decode(Line.self, from: Data(part)) else { continue }
+            guard pending.contains(line.track) else { continue }
+            try encoder.encode(line.points).write(to: store.pointsFile(line.track), options: .atomic)
+            delivered.insert(line.track)
         }
-        guard !lines.isEmpty || data.first != UInt8(ascii: "[") else { return }   // older server
-        let pending = Set(store.state.tracks.filter { !$0.value.loaded }.keys)
-        for line in lines where pending.contains(line.track) {
-            try JSONEncoder().encode(line.points).write(to: store.pointsFile(line.track), options: .atomic)
-        }
-        // Tracks without a line have no visible points (e.g. all inside a privacy zone).
-        let delivered = Set(lines.map(\.track))
-        for id in pending.subtracting(delivered) {
+        // Only mark missing tracks empty when server confirmed 0 points; non-empty missing tracks fall back to per-track fetch.
+        var emptyConfirmed = Set<UUID>()
+        for id in pending.subtracting(delivered) where (pendingMap[id]?.points ?? 0) == 0 {
             try Data("[]".utf8).write(to: store.pointsFile(id), options: .atomic)
+            emptyConfirmed.insert(id)
         }
-        try store.update { s in for id in pending { s.tracks[id]?.loaded = true } }
-        emit(onProgress, phase: .downloadTracks, phaseFraction: 1.0,
-             detail: "\(pending.count) Strecken komplett geladen.",
-             completed: pending.count, total: pending.count, unit: "Strecken", bytes: bytes)
+        let finished = delivered.union(emptyConfirmed)
+        if !finished.isEmpty {
+            try store.update { s in for id in finished { s.tracks[id]?.loaded = true } }
+        }
+        emit(onProgress, phase: .downloadTracks, phaseFraction: Double(finished.count) / Double(max(1, pendingCount)),
+             detail: "\(finished.count) von \(pendingCount) Strecken gebündelt geladen.",
+             completed: finished.count, total: pendingCount, unit: "Strecken", bytes: bytes)
     }
 
     /// Loads one track's points; automatically paginates tracks larger than 50,000 points.
@@ -728,10 +767,32 @@ struct SyncEngine: Sendable {
                 }
                 let req = try api.outgoing(item, photo: photoData)
                 let reqBytes = Int64(req.httpBody?.count ?? 0)
+                // Helper: safely consume only the exact points uploaded, preserving any fixes appended in-place during await call(req).
+                func consumeUploaded() throws {
+                    try store.update { s in
+                        if case .points(let sentClient, let sentStart, let sentFixes) = item,
+                           let found = s.outbox.firstIndex(where: {
+                               if case .points(let c, let st, let f) = $0 {
+                                   return c == sentClient && st == sentStart && f.count >= sentFixes.count
+                               }
+                               return false
+                           }),
+                           case .points(let curClient, let curStart, let curFixes) = s.outbox[found] {
+                            if curFixes.count > sentFixes.count {
+                                let remainder = Array(curFixes.dropFirst(sentFixes.count))
+                                s.outbox[found] = .points(client: curClient, start: curStart + sentFixes.count, fixes: remainder)
+                            } else {
+                                s.outbox.remove(at: found)
+                            }
+                        } else if let found = s.outbox.firstIndex(of: item) {
+                            s.outbox.remove(at: found)
+                        }
+                    }
+                }
                 do {
                     _ = try await call(req)
                     bytes += reqBytes
-                    try store.update { $0.outbox.remove(at: index) }
+                    try consumeUploaded()
                     summary.pushed += 1
                 } catch SyncError.server(let code) where (400..<500).contains(code) && code != 408 {
                     // Already gone on DELETE (404) is harmless; otherwise record the rejection clearly.
@@ -740,7 +801,7 @@ struct SyncEngine: Sendable {
                     case .deleteTrack, .deletePhoto, .deleteZone: isHarmlessDelete = (code == 404)
                     default: isHarmlessDelete = false
                     }
-                    try store.update { $0.outbox.remove(at: index) }
+                    try consumeUploaded()
                     if let photoClient { try? FileManager.default.removeItem(at: store.existingOutgoingFile(photoClient)) }
                     if isHarmlessDelete {
                         summary.pushed += 1

@@ -155,10 +155,17 @@ struct ExportableTrack: Sendable {
 }
 
 enum TrackExporter {
-    private static func iso(_ date: Date) -> String {
+    private static let isoLock = NSLock()
+    private static let isoFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: date)
+        return f
+    }()
+
+    private static func iso(_ date: Date) -> String {
+        isoLock.lock()
+        defer { isoLock.unlock() }
+        return isoFormatter.string(from: date)
     }
 
     private static func xmlEscape(_ s: String) -> String {
@@ -335,6 +342,9 @@ enum TrackImporter {
             let tag = elementName.lowercased()
             text = ""
             if tag == "trk" || tag == "rte" {
+                if !inTrk && !currentFixes.isEmpty {
+                    tracks.append(ImportedTrack(name: fallbackName, fixes: currentFixes.sorted { $0.time < $1.time }))
+                }
                 inTrk = true
                 currentName = ""
                 currentFixes = []

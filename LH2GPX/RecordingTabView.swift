@@ -44,7 +44,7 @@ struct RecordingTabView: View {
                 }
                 .padding()
             }
-            .background(scheme == .dark ? Color(red: 0.055, green: 0.09, blue: 0.07) : Color(red: 0.96, green: 0.95, blue: 0.92))
+            .background(LHTheme.bg)
             .navigationTitle("Aufnahme")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -176,7 +176,7 @@ struct RecordingTabView: View {
                     .padding(.vertical, 8)
             }
             .buttonStyle(.borderedProminent)
-            .tint(model.tracking ? .red : Color(red: 0.1, green: 0.45, blue: 0.28))
+            .tint(model.tracking ? .red : LHTheme.accent)
             .disabled(!model.storageReady || model.requestingPermission || model.measuring || model.singleSending)
             .accessibilityIdentifier("tracking.toggle")
 
@@ -201,14 +201,17 @@ struct RecordingTabView: View {
     }
 
     private var liveMetricsGrid: some View {
-        let elapsed = model.sessionStart.map { Date().timeIntervalSince($0) } ?? 0
-        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            metricTile("Dauer", value: LHFormat.duration(elapsed), icon: "clock")
-            metricTile("Punkte", value: "\(model.acceptedThisSession)", icon: "point.topleft.down.to.point.bottomright.curvepath")
-            metricTile("Tempo", value: model.lastPoint?.speed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–", icon: "speedometer")
-            metricTile("Höhe", value: model.lastPoint?.altitude.map { LHFormat.altitude($0, miles: sync.usesMiles) } ?? "–", icon: "mountain.2")
-            metricTile("Genauigkeit", value: model.lastPoint.map { "±\(Int($0.horizontalAccuracy.rounded())) m" } ?? "–", icon: "scope")
-            metricTile("Letzter Fix", value: model.lastPoint?.recordedAt.formatted(date: .omitted, time: .standard) ?? "–", icon: "checkmark.circle")
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let end = model.tracking ? context.date : (model.sessionEnd ?? context.date)
+            let elapsed = model.sessionStart.map { max(0, end.timeIntervalSince($0)) } ?? 0
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                metricTile("Dauer", value: LHFormat.duration(elapsed), icon: "clock")
+                metricTile("Punkte", value: "\(model.acceptedThisSession)", icon: "point.topleft.down.to.point.bottomright.curvepath")
+                metricTile("Tempo", value: model.lastPoint?.speed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–", icon: "speedometer")
+                metricTile("Höhe", value: model.lastPoint?.altitude.map { LHFormat.altitude($0, miles: sync.usesMiles) } ?? "–", icon: "mountain.2")
+                metricTile("Genauigkeit", value: model.lastPoint.map { "±\(Int($0.horizontalAccuracy.rounded())) m" } ?? "–", icon: "scope")
+                metricTile("Letzter Fix", value: model.lastPoint?.recordedAt.formatted(date: .omitted, time: .standard) ?? "–", icon: "checkmark.circle")
+            }
         }
     }
 
@@ -243,11 +246,11 @@ struct RecordingTabView: View {
             Button {
                 showCamera = true
             } label: {
-                Label("Foto jetzt aufnehmen", systemImage: "camera")
+                Label(sync.paired ? "Foto jetzt aufnehmen" : "Zuerst unter „Konto“ koppeln", systemImage: "camera")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+            .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera) || !sync.paired)
             if let note = photoFeedback {
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }

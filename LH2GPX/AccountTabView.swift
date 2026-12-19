@@ -17,6 +17,7 @@ struct AccountTabView: View {
     @State private var showImportAlert = false
     @State private var exportFormat: ExportFormat = .gpx
     @State private var exportFile: URL?
+    @State private var exporting = false
     @State private var exportNote = ""
 
     private var themeValue: String {
@@ -43,7 +44,10 @@ struct AccountTabView: View {
                 settingsSection
                 legacyServerSection
             }
+            .scrollContentBackground(.hidden)
+            .background(LHTheme.bg)
             .navigationTitle("Konto")
+            .navigationBarTitleDisplayMode(.inline)
             .alert("Voll-Abgleich vom Server?", isPresented: $confirmFullSync) {
                 Button("Abbrechen", role: .cancel) {}
                 Button("Neu laden", role: .destructive) {
@@ -89,14 +93,6 @@ struct AccountTabView: View {
             }
 
             if sync.paired {
-                if let act = sync.activity {
-                    AnimatedProgressCard(activity: act) {
-                        sync.dismissActivity()
-                    }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-                    .listRowBackground(Color.clear)
-                }
-
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Status")
@@ -191,14 +187,24 @@ struct AccountTabView: View {
                 }
             } else {
                 Button {
-                    exportFile = sync.exportTracks(nil, format: exportFormat)
-                    exportNote = exportFile == nil
-                        ? "Keine geladenen Strecken zum Export vorhanden."
-                        : "\(loadedTrackCount) Strecken als \(exportFormat.displayName) bereit."
+                    exporting = true
+                    exportNote = "Export wird im Hintergrund vorbereitet …"
+                    Task {
+                        let url = await sync.exportTracksAsync(nil, format: exportFormat)
+                        exportFile = url
+                        exportNote = url == nil
+                            ? "Keine geladenen Strecken zum Export vorhanden."
+                            : "\(loadedTrackCount) Strecken als \(exportFormat.displayName) bereit."
+                        exporting = false
+                    }
                 } label: {
-                    Label("Alle geladenen Strecken exportieren (\(loadedTrackCount))", systemImage: "doc.badge.arrow.up")
+                    if exporting {
+                        ProgressView("Erstelle \(exportFormat.displayName) …")
+                    } else {
+                        Label("Alle geladenen Strecken exportieren (\(loadedTrackCount))", systemImage: "doc.badge.arrow.up")
+                    }
                 }
-                .disabled(loadedTrackCount == 0)
+                .disabled(loadedTrackCount == 0 || exporting)
             }
 
             if !exportNote.isEmpty {
@@ -383,7 +389,7 @@ struct OutboxView: View {
                         }
                         .swipeActions(edge: .trailing) {
                             Button("Verwerfen", role: .destructive) {
-                                sync.dropOutboxItem(at: idx)
+                                sync.dropOutboxItem(item)
                             }
                         }
                     }
@@ -411,14 +417,15 @@ struct PhotoGalleryView: View {
 
     @State private var cameraOpen = false
     @State private var pickerItem: PhotosPickerItem?
-    @State private var pendingPhoto: (image: UIImage, rawData: Data?)?
+    @State private var loadingPicker = false
+    @State private var pendingPhoto: (image: UIImage, rawData: Data?, fromCamera: Bool)?
     @State private var photoTitle = ""
     @State private var saving = false
     @State private var feedback = ""
     @State private var selectedPhoto: SyncModel.GalleryPhoto?
     @State private var confirmDelete: SyncModel.GalleryPhoto?
 
-    private let columns = [GridItem(.adaptive(minimum: 105), spacing: 8)]
+    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 8)]
 
     var body: some View {
         ScrollView {
@@ -443,6 +450,11 @@ struct PhotoGalleryView: View {
                     .disabled(!sync.paired || saving)
                 }
 
+                if loadingPicker {
+                    ProgressView("Lade Foto aus Mediathek …")
+                        .font(.caption)
+                }
+
                 if !feedback.isEmpty {
                     Text(feedback)
                         .font(.caption)
@@ -463,7 +475,7 @@ struct PhotoGalleryView: View {
                                 selectedPhoto = photo
                             } label: {
                                 ZStack(alignment: .topTrailing) {
-                                    AsyncThumbnail(file: photo.file, size: 112)
+                                    AsyncThumbnail(file: photo.file, size: 100, bordered: false)
                                     HStack(spacing: 4) {
                                         if photo.lat != nil && photo.lon != nil {
                                             Image(systemName: "mappin.circle.fill")
@@ -489,17 +501,19 @@ struct PhotoGalleryView: View {
         .sheet(isPresented: $cameraOpen) {
             CameraPicker { img, data in
                 photoTitle = ""
-                pendingPhoto = (img, data)
+                pendingPhoto = (img, data, true)
             }
+            .ignoresSafeArea()
         }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
+            loadingPicker = true
             Task {
-                defer { pickerItem = nil }
+                defer { pickerItem = nil; loadingPicker = false }
                 if let data = try? await item.loadTransferable(type: Data.self),
                    let img = UIImage(data: data) {
                     photoTitle = ""
-                    pendingPhoto = (img, data)
+                    pendingPhoto = (img, data, false)
                 } else {
                     feedback = "Foto konnte nicht aus der Mediathek geladen werden."
                 }
@@ -507,7 +521,7 @@ struct PhotoGalleryView: View {
         }
         .sheet(isPresented: Binding(
             get: { pendingPhoto != nil },
-            set: { if !$0 { pendingPhoto = nil } }
+            set: { if !$0 && !saving { pendingPhoto = nil } }
         )) {
             if let draft = pendingPhoto {
                 NavigationStack {
@@ -530,8 +544,9 @@ struct PhotoGalleryView: View {
                                     let res = await sync.addPhoto(
                                         image: draft.image,
                                         rawData: draft.rawData,
-                                        fallbackPoint: model.lastPoint,
-                                        name: photoTitle
+                                        fallbackPoint: draft.fromCamera ? model.lastPoint : nil,
+                                        name: photoTitle,
+                                        useCurrentLocationFallback: draft.fromCamera
                                     )
                                     feedback = res.note
                                     saving = false
@@ -546,14 +561,18 @@ struct PhotoGalleryView: View {
                             }
                             .disabled(saving)
                         } footer: {
-                            Text("EXIF-Aufnahmezeit und GPS-Koordinaten werden übernommen; bei fehlenden EXIF-Daten wird dein aktueller Standort genutzt.")
+                            Text(draft.fromCamera
+                                 ? "Aktueller GPS-Standort wird übernommen und das Foto auf max. 1600 px verkleinert."
+                                 : "EXIF-Aufnahmezeit und GPS-Koordinaten aus der Datei werden übernommen. Bilder ohne GPS-EXIF erhalten keinen falschen Wohnort.")
                         }
                     }
+                    .interactiveDismissDisabled(saving)
                     .navigationTitle("Foto hinzufügen")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Abbrechen") { pendingPhoto = nil }
+                                .disabled(saving)
                         }
                     }
                 }

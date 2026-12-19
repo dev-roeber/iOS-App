@@ -10,7 +10,7 @@ struct MapTabView: View {
     @EnvironmentObject private var sync: SyncModel
 
     struct MapTrackLine: Identifiable {
-        let id: UUID
+        let id: String
         let coordinates: [CLLocationCoordinate2D]
     }
 
@@ -23,13 +23,13 @@ struct MapTabView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottomLeading) {
+            ZStack(alignment: .topLeading) {
                 Map(position: $camera) {
                     UserAnnotation()
 
                     ForEach(lines) { line in
                         MapPolyline(coordinates: line.coordinates)
-                            .stroke(Color(red: 0.1, green: 0.45, blue: 0.28), lineWidth: 3)
+                            .stroke(LHTheme.trackLine, lineWidth: 3)
                     }
 
                     if model.sessionPoints.count >= 2 {
@@ -54,7 +54,7 @@ struct MapTabView: View {
                             if let lat = photo.lat, let lon = photo.lon {
                                 Annotation("", coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)) {
                                     Button { selectedPhoto = photo } label: {
-                                        AsyncThumbnail(file: photo.file, size: 42)
+                                        AsyncThumbnail(file: photo.file, size: 42, bordered: true)
                                     }
                                     .accessibilityLabel(photo.name ?? "Foto")
                                 }
@@ -69,17 +69,21 @@ struct MapTabView: View {
                     MapScaleView()
                 }
 
-                // Compact overlay pill showing loaded count + quick access to track list
+                // Compact top overlay pill (never collides with Apple Maps logo or floating tab bar)
                 Button { showTracksSheet = true } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "list.bullet")
-                        Text("\(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos")
+                        Text(sync.state.tracks.count > 120
+                             ? "120 / \(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos"
+                             : "\(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos")
                             .font(.caption.weight(.semibold))
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().stroke(LHTheme.line, lineWidth: 0.75))
                 }
-                .padding()
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
             }
             .navigationTitle("Karte")
             .navigationBarTitleDisplayMode(.inline)
@@ -90,13 +94,17 @@ struct MapTabView: View {
                     Toggle(isOn: $sync.showZones) { Label("Privatzonen", systemImage: "eye.slash") }
                         .toggleStyle(.button)
                     Button { Task { await sync.sync(manual: true) } } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                        if sync.running {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        }
                     }
                     .disabled(sync.running)
+                    .accessibilityLabel("Mit Webkonto abgleichen")
                 }
             }
-            .task(id: sync.revision) { reloadLines() }
-            .onAppear { reloadLines() }
+            .task(id: sync.revision) { await reloadLinesAsync() }
             .sheet(isPresented: $showTracksSheet) {
                 NavigationStack {
                     TracksListView { id in
@@ -171,18 +179,47 @@ struct MapTabView: View {
 
     private struct TrackSelection: Identifiable { let id: UUID }
 
-    private func reloadLines() {
+    private func reloadLinesAsync() async {
         guard let store = sync.store else { return }
-        let recent = sync.state.tracks.filter(\.value.loaded)
+        let ids = sync.state.tracks.filter(\.value.loaded)
             .sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
             .prefix(120)
-        lines = recent.compactMap { id, _ in
-            let coords = store.points(id).compactMap { row -> CLLocationCoordinate2D? in
-                guard row.count >= 5, let lat = row[3], let lon = row[4] else { return nil }
-                return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+            .map(\.key)
+        let built: [MapTrackLine] = await Task.detached(priority: .userInitiated) {
+            var result: [MapTrackLine] = []
+            for id in ids {
+                if Task.isCancelled { return [] }
+                let chunks = Self.splitSegments(store.points(id))
+                for (idx, coords) in chunks.enumerated() where coords.count >= 2 {
+                    result.append(MapTrackLine(id: "\(id.uuidString)-\(idx)", coordinates: coords))
+                }
             }
-            return coords.count >= 2 ? MapTrackLine(id: id, coordinates: coords) : nil
+            return result
+        }.value
+        guard !Task.isCancelled else { return }
+        lines = built
+    }
+
+    /// Splits a track's points on segment changes or >5 min GPS/privacy gaps to prevent straight spiderweb lines.
+    nonisolated static func splitSegments(_ rows: [[Double?]]) -> [[CLLocationCoordinate2D]] {
+        var chunks: [[CLLocationCoordinate2D]] = []
+        var current: [CLLocationCoordinate2D] = []
+        var prevSeg: Int?
+        var prevMs: Double?
+        for row in rows {
+            guard row.count >= 5, let segD = row[0], let ms = row[2], let lat = row[3], let lon = row[4] else { continue }
+            let seg = Int(segD)
+            let gap = (prevSeg != nil && prevSeg != seg) || (prevMs != nil && (ms - prevMs!) > 300_000)
+            if gap && !current.isEmpty {
+                chunks.append(current)
+                current = []
+            }
+            current.append(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            prevSeg = seg
+            prevMs = ms
         }
+        if !current.isEmpty { chunks.append(current) }
+        return chunks
     }
 }
 
@@ -259,8 +296,9 @@ struct TrackDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var metrics: TrackMetrics?
-    @State private var coords: [CLLocationCoordinate2D] = []
+    @State private var segments: [[CLLocationCoordinate2D]] = []
     @State private var exportURL: URL?
+    @State private var exporting = false
     @State private var exportFormat: ExportFormat = .gpx
     @State private var confirmDelete = false
 
@@ -279,20 +317,22 @@ struct TrackDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if coords.count >= 2 {
+                if !segments.isEmpty {
                     Map {
-                        MapPolyline(coordinates: coords)
-                            .stroke(Color(red: 0.1, green: 0.45, blue: 0.28), lineWidth: 4)
+                        ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                            MapPolyline(coordinates: seg)
+                                .stroke(LHTheme.trackLine, lineWidth: 4)
+                        }
                         ForEach(relatedPhotos) { photo in
                             if let lat = photo.lat, let lon = photo.lon {
                                 Annotation("", coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)) {
-                                    AsyncThumbnail(file: photo.file, size: 34)
+                                    AsyncThumbnail(file: photo.file, size: 34, bordered: true)
                                 }
                             }
                         }
                     }
                     .frame(height: 230)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
 
                 if let m = metrics {
@@ -320,7 +360,7 @@ struct TrackDetailView: View {
                                     x: .value("Distanz", sync.usesMiles ? sample.distanceMetres / 1609.344 : sample.distanceMetres / 1000),
                                     y: .value("Höhe", sync.usesMiles ? sample.altitudeMetres * 3.28084 : sample.altitudeMetres)
                                 )
-                                .foregroundStyle(Color(red: 0.1, green: 0.45, blue: 0.28))
+                                .foregroundStyle(LHTheme.accent)
                             }
                             .frame(height: 170)
                         }
@@ -350,8 +390,8 @@ struct TrackDetailView: View {
                         ForEach(ExportFormat.allCases) { f in Text(f.displayName).tag(f) }
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: exportFormat) { _, fmt in
-                        exportURL = sync.exportTracks([trackID], format: fmt)
+                    .onChange(of: exportFormat) { _, _ in
+                        exportURL = nil
                     }
                     if let url = exportURL {
                         ShareLink(item: url) {
@@ -359,6 +399,24 @@ struct TrackDetailView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                    } else {
+                        Button {
+                            exporting = true
+                            Task {
+                                exportURL = await sync.exportTracksAsync([trackID], format: exportFormat)
+                                exporting = false
+                            }
+                        } label: {
+                            if exporting {
+                                ProgressView("Export wird erstellt …")
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                Label("Als \(exportFormat.displayName) vorbereiten", systemImage: "doc.badge.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(exporting)
                     }
                 }
                 .trackerCard()
@@ -369,20 +427,20 @@ struct TrackDetailView: View {
             }
             .padding()
         }
+        .background(LHTheme.bg)
         .navigationTitle(track?.first?.formatted(date: .abbreviated, time: .omitted) ?? "Strecke")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
         }
-        .onAppear {
+        .task(id: trackID) {
             guard let store = sync.store else { return }
-            let rows = store.points(trackID)
-            metrics = TrackAnalytics.summarize(rows: rows)
-            coords = rows.compactMap { row in
-                guard row.count >= 5, let lat = row[3], let lon = row[4] else { return nil }
-                return CLLocationCoordinate2D(latitude: lat, longitude: lon)
-            }
-            exportURL = sync.exportTracks([trackID], format: exportFormat)
+            let result = await Task.detached(priority: .userInitiated) {
+                let rows = store.points(trackID)
+                return (TrackAnalytics.summarize(rows: rows), MapTabView.splitSegments(rows))
+            }.value
+            metrics = result.0
+            segments = result.1
         }
         .confirmationDialog("Strecke dauerhaft aus dem Webkonto und allen Geräten löschen?",
                             isPresented: $confirmDelete, titleVisibility: .visible) {

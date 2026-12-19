@@ -195,7 +195,7 @@ final class SyncCoreTests: XCTestCase {
 
         let server = FakeServer()
         server.on("GET changes", 200, #"{"changes":[],"more":false,"cursor":""}"#)
-        server.on("PUT photos/\(client.uuidString.lowercased())", 422, #"{"detail":"too big"}"#)
+        server.on("POST photos/\(client.uuidString.lowercased())", 422, #"{"detail":"too big"}"#)
         server.on("GET stats/2026", 200, "{}")
         server.on("GET stats/0000", 200, "{}")
         let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
@@ -352,5 +352,52 @@ final class SyncCoreTests: XCTestCase {
             return true
         })
         XCTAssertGreaterThan(collector.items.last?.bytesTransferred ?? 0, 0)
+    }
+
+    func testInPlacePointsAppendDuringUploadDoesNotLosePoints() async throws {
+        let s = try store()
+        let rec = UUID()
+        try s.record(point(0), recording: rec)
+        try s.record(point(1), recording: rec)
+
+        final class MutatingServer: SyncTransport, @unchecked Sendable {
+            struct Pt: Decodable {}
+            struct Payload: Decodable { let start: Int; let points: [Pt] }
+            let store: SyncStore
+            let rec: UUID
+            let extra: GPSPoint
+            let track: String
+            var injected = false
+            var uploads: [(start: Int, count: Int)] = []
+            init(store: SyncStore, rec: UUID, extra: GPSPoint, track: String) {
+                self.store = store; self.rec = rec; self.extra = extra; self.track = track
+            }
+            func send(_ request: URLRequest) async throws -> (Data, Int) {
+                let path = request.url!.path.replacingOccurrences(of: "/api/v1/sync/", with: "")
+                if request.httpMethod == "PUT", path == "tracks/\(rec.uuidString.lowercased())" {
+                    let body = try JSONDecoder().decode(Payload.self, from: request.httpBody ?? Data())
+                    uploads.append((body.start, body.points.count))
+                    if !injected {
+                        injected = true
+                        // Simulate GPS fix arriving mid-upload!
+                        try store.record(extra, recording: rec)
+                    }
+                    return (Data(#"{"track":"\#(track)","added":\#(body.points.count)}"#.utf8), 200)
+                }
+                if path == "changes" { return (Data(#"{"changes":[],"more":false,"cursor":""}"#.utf8), 200) }
+                return (Data("{}".utf8), 200)
+            }
+        }
+        let server = MutatingServer(store: s, rec: rec, extra: point(2), track: track)
+        let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
+        _ = try await engine.run(allowBulk: true, year: 2026, timeZone: "UTC", activeRecording: rec)
+
+        // The 3rd point appended mid-upload must NOT have been deleted — it must be uploaded in a follow-up PUT at start=2!
+        XCTAssertEqual(server.uploads.count, 2)
+        XCTAssertEqual(server.uploads[0].start, 0)
+        XCTAssertEqual(server.uploads[0].count, 2)
+        XCTAssertEqual(server.uploads[1].start, 2)
+        XCTAssertEqual(server.uploads[1].count, 1)
+        XCTAssertTrue(s.state.outbox.isEmpty)
     }
 }

@@ -82,6 +82,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private(set) var lastPoint: GPSPoint?
     @Published private(set) var sessionPoints: [GPSPoint] = []
     @Published private(set) var sessionStart: Date?
+    @Published private(set) var sessionEnd: Date?
     @Published private(set) var sessionDistanceMetres: Double = 0
     @Published private(set) var acceptedThisSession = 0
     @Published private(set) var status = "Bereit"
@@ -145,6 +146,16 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             queue = store
             storageReady = true
         } catch { status = "Lokaler Speicher nicht verfügbar. App nach Entsperrung neu öffnen." }
+    }
+
+    /// Hands any restored unsent live points (from a previous killed session) over to SyncStore.
+    func drainRestoredLivePoints() {
+        guard !tracking, liveSince == nil, !livePoints.isEmpty, let callback = onPointRecorded else { return }
+        let restored = livePoints
+        livePoints.removeAll()
+        persistLivePoints()
+        for pt in restored { callback(pt, false) }
+        onRecordingStateChanged?(false)
     }
 
     func setRecordingInterval(_ seconds: Int) {
@@ -311,7 +322,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 let baseDelay = self.profile.liveUploadSeconds
                 if batch == nil && !self.livePoints.isEmpty {
                     let chunk = Array(self.livePoints.prefix(128))
-                    let earliest = chunk.first?.recordedAt ?? since
+                    let earliest = chunk.map(\.recordedAt).min() ?? since
                     batch = LiveBatch(points: chunk, consentSince: min(since, earliest))
                 }
                 if let outgoing = batch {
@@ -320,9 +331,18 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                         self.stopLive("Geräteschlüssel entfernt. Live-Senden beendet.", keepPending: true)
                         return
                     }
-                    let bgID = UIApplication.shared.beginBackgroundTask(withName: "lh2gpx.live.upload")
+                    var bgID: UIBackgroundTaskIdentifier = .invalid
+                    bgID = UIApplication.shared.beginBackgroundTask(withName: "lh2gpx.live.upload") {
+                        if bgID != .invalid {
+                            UIApplication.shared.endBackgroundTask(bgID)
+                            bgID = .invalid
+                        }
+                    }
                     defer {
-                        if bgID != .invalid { UIApplication.shared.endBackgroundTask(bgID) }
+                        if bgID != .invalid {
+                            UIApplication.shared.endBackgroundTask(bgID)
+                            bgID = .invalid
+                        }
                     }
                     do {
                         let (data, response) = try await session.data(for: outgoing.request(key: key))
@@ -393,9 +413,11 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         startRequested = false
         requestingPermission = false
         acceptedThisSession = 0
+        synced = 0
         sessionPoints = []
         sessionDistanceMetres = 0
         sessionStart = Date()
+        sessionEnd = nil
         lastPoint = nil
         applyLocationPolicy()
         location.allowsBackgroundLocationUpdates = true
@@ -424,6 +446,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         backgroundActivity = nil
         let wasTracking = tracking
         tracking = false
+        if sessionStart != nil { sessionEnd = Date() }
         status = "Aufnahme beendet"
         // Hand over any unsent live points to SyncStore so nothing is lost if live ended while offline.
         if !livePoints.isEmpty {

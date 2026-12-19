@@ -68,7 +68,7 @@ struct StatsTabView: View {
                         }
                         .padding()
                     }
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(LHTheme.bg)
                     .refreshable {
                         await sync.sync(manual: true)
                         await sync.loadStats(for: selectedYear, force: true)
@@ -76,6 +76,7 @@ struct StatsTabView: View {
                 }
             }
             .navigationTitle("Statistik")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if sync.paired {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -95,7 +96,7 @@ struct StatsTabView: View {
                     }
                 }
             }
-            .task(id: selectedYear) {
+            .task(id: "\(selectedYear)-\(sync.paired)") {
                 guard sync.paired else { return }
                 await sync.loadStats(for: selectedYear)
             }
@@ -160,7 +161,7 @@ struct StatsTabView: View {
                 }
                 Spacer()
                 if selectedYear != 0 && delta != 0 {
-                    let sign = delta > 0 ? "+" : ""
+                    let sign = delta > 0 ? "+" : "−"
                     Label("\(sign)\(LHFormat.distance(abs(delta), miles: miles))",
                           systemImage: delta > 0 ? "arrow.up.right" : "arrow.down.right")
                         .font(.caption.weight(.semibold))
