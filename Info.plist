@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>UIBackgroundModes</key><array><string>fetch</string><string>location</string><string>remote-notification</string></array>
-<key>NSLocationWhenInUseUsageDescription</key><string>LH2GPX Tracker erfasst deinen Standort, wenn du die Aufzeichnung selbst startest, auch bei gesperrtem Bildschirm solange iOS die Aufzeichnung erlaubt.</string>
-<key>NSCameraUsageDescription</key><string>Scanne den Kopplungscode von LH2GPX Web oder nimm Fotos auf. Fotos werden mit ihrem Aufnahmeort in dein Webkonto übertragen, sobald du den Abgleich erlaubt hast; Scans bleiben auf dem Gerät.</string>
-<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>de.roeber.lh2gpx.sync</string></array>
+<key>UIBackgroundModes</key><array><string>fetch</string><string>location</string><string>processing</string><string>remote-notification</string></array>
+<key>NSLocationWhenInUseUsageDescription</key><string>LH2GPX Tracker erfasst deinen Standort, wenn du eine Aufzeichnung oder ein Foto mit Aufnahmeort startest.</string>
+<key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>LH2GPX Tracker nutzt deinen Standort im Hintergrund, damit aktive Aufzeichnungen und Live-Standorte auch bei gesperrtem Bildschirm zuverlässig weiter erfasst und an dein Webkonto übertragen werden.</string>
+<key>NSCameraUsageDescription</key><string>Scanne den Kopplungscode von LH2GPX Web oder nimm Fotos auf. Fotos werden mit ihrem Aufnahmeort in dein Webkonto übertragen, sobald du den Abgleich erlaubt hast.</string>
+<key>NSPhotoLibraryUsageDescription</key><string>Wähle vorhandene Fotos aus deiner Mediathek, um sie inklusive Aufnahmezeit und Aufnahmeort mit deinem LH2GPX-Webkonto abzugleichen.</string>
+<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>de.roeber.lh2gpx.sync</string><string>de.roeber.lh2gpx.sync.processing</string></array>
 </dict></plist>

@@ -1,0 +1,279 @@
+import CoreLocation
+import MapKit
+import SwiftUI
+import UIKit
+
+/// Tab 1: Clean, focused live recording & quick photo capture dashboard.
+@MainActor
+struct RecordingTabView: View {
+    @ObservedObject var model: TrackerModel
+    @EnvironmentObject private var sync: SyncModel
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var confirmLive = false
+    @State private var confirmSingle = false
+    @State private var showCamera = false
+    @State private var photoFeedback: String?
+    @State private var showSingleTools = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    statusHero
+
+                    if !model.hasAlwaysPermission {
+                        backgroundPermissionCard
+                    }
+
+                    recordingControlCard
+
+                    if model.tracking || model.acceptedThisSession > 0 {
+                        liveMetricsGrid
+                    }
+
+                    profileCard
+
+                    quickActionsCard
+
+                    singlePointCard
+                }
+                .padding()
+            }
+            .background(scheme == .dark ? Color(red: 0.055, green: 0.09, blue: 0.07) : Color(red: 0.96, green: 0.95, blue: 0.92))
+            .navigationTitle("Aufnahme")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await sync.sync(manual: true) }
+                    } label: {
+                        if sync.running {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        }
+                    }
+                    .disabled(sync.running)
+                    .accessibilityLabel("Mit Webkonto abgleichen")
+                }
+            }
+            .sheet(isPresented: $showCamera) {
+                CameraPicker { image, raw in
+                    Task {
+                        let res = await sync.addPhoto(image: image, rawData: raw, fallbackPoint: model.lastPoint)
+                        photoFeedback = res.note
+                    }
+                }
+                .ignoresSafeArea()
+            }
+            .confirmationDialog(
+                "Live-Standorte automatisch im Hintergrund an dein LH2GPX-Webkonto senden?",
+                isPresented: $confirmLive,
+                titleVisibility: .visible
+            ) {
+                Button("Live senden aktivieren") {
+                    if model.tracking { model.startLive() } else { model.start(withLive: true) }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            }
+            .confirmationDialog(
+                "Diesen einzelnen Standort jetzt in deinem LH2GPX-Konto speichern?",
+                isPresented: $confirmSingle,
+                titleVisibility: .visible
+            ) {
+                Button("Standort senden") { Task { await model.sendSingle() } }
+                Button("Abbrechen", role: .cancel) {}
+            }
+        }
+    }
+
+    private var statusHero: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(model.tracking ? "AUFNAHME AKTIV" : "BEREIT", systemImage: model.tracking ? "record.circle.fill" : "mountain.2.fill")
+                    .font(.caption.bold()).tracking(1.1)
+                    .foregroundStyle(model.tracking ? Color.orange : Color.mint)
+                Spacer()
+                HStack(spacing: 6) {
+                    Circle().fill(sync.paired ? (sync.running ? Color.yellow : Color.green) : Color.gray).frame(width: 8, height: 8)
+                    Text(sync.paired ? (sync.waiting > 0 ? "\(sync.waiting) warten" : "Synchron") : "Nicht gekoppelt")
+                        .font(.caption.weight(.medium))
+                }
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(.white.opacity(0.14), in: Capsule())
+            }
+
+            Text(model.status).font(.title2.bold())
+
+            HStack(spacing: 20) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(LHFormat.distance(model.sessionDistanceMetres, miles: sync.usesMiles))
+                        .font(.title3.bold()).monospacedDigit()
+                    Text("Aktuelle Strecke").font(.caption).opacity(0.85)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.synced, format: .number).font(.title3.bold()).monospacedDigit()
+                    Text("Live bestätigt").font(.caption).opacity(0.85)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.liveWaiting + sync.waiting, format: .number).font(.title3.bold()).monospacedDigit()
+                    Text("Ausstehend").font(.caption).opacity(0.85)
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.white)
+        .background(
+            LinearGradient(
+                colors: [Color(red: 0.06, green: 0.22, blue: 0.17), Color(red: 0.14, green: 0.42, blue: 0.30)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 24)
+        )
+    }
+
+    private var backgroundPermissionCard: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "location.circle.fill")
+                .font(.title2).foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Hintergrund-Standort aktivieren").font(.subheadline.bold())
+                Text("Für zuverlässiges Live-Senden bei gesperrtem Bildschirm benötigt iOS die Freigabe „Immer“.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    if model.authStatus == .authorizedWhenInUse || model.authStatus == .notDetermined {
+                        Button("Freigabe anfragen") { model.requestAlwaysPermission() }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                    }
+                    Button("iOS-Einstellungen") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .trackerCard()
+    }
+
+    private var recordingControlCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                if model.tracking { model.stop() } else { model.start(withLive: sync.paired) }
+            } label: {
+                Label(model.tracking ? "Aufnahme stoppen" : (sync.paired ? "Aufnahme & Live starten" : "Aufnahme starten"),
+                      systemImage: model.tracking ? "stop.fill" : "play.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(model.tracking ? .red : Color(red: 0.1, green: 0.45, blue: 0.28))
+            .disabled(!model.storageReady || model.requestingPermission || model.measuring || model.singleSending)
+            .accessibilityIdentifier("tracking.toggle")
+
+            if sync.paired {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("Live-Versand im Hintergrund", systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.subheadline.weight(.semibold))
+                        Text(model.liveStatus).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(model.liveSince == nil ? "Ein" : "Aus") {
+                        if model.liveSince != nil { model.stopLive() } else { confirmLive = true }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(model.liveSince != nil ? .orange : .green)
+                    .disabled(model.measuring || model.singleSending)
+                }
+            }
+        }
+        .trackerCard()
+    }
+
+    private var liveMetricsGrid: some View {
+        let elapsed = model.sessionStart.map { Date().timeIntervalSince($0) } ?? 0
+        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            metricTile("Dauer", value: LHFormat.duration(elapsed), icon: "clock")
+            metricTile("Punkte", value: "\(model.acceptedThisSession)", icon: "point.topleft.down.to.point.bottomright.curvepath")
+            metricTile("Tempo", value: model.lastPoint?.speed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–", icon: "speedometer")
+            metricTile("Höhe", value: model.lastPoint?.altitude.map { LHFormat.altitude($0, miles: sync.usesMiles) } ?? "–", icon: "mountain.2")
+            metricTile("Genauigkeit", value: model.lastPoint.map { "±\(Int($0.horizontalAccuracy.rounded())) m" } ?? "–", icon: "scope")
+            metricTile("Letzter Fix", value: model.lastPoint?.recordedAt.formatted(date: .omitted, time: .standard) ?? "–", icon: "checkmark.circle")
+        }
+    }
+
+    private func metricTile(_ title: String, value: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: icon).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .trackerCard()
+    }
+
+    private var profileCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Tracking-Profil", systemImage: "slider.horizontal.3").font(.headline)
+            Picker("Tracking-Profil", selection: $model.profile) {
+                ForEach(TrackingProfile.allCases) { p in
+                    Text(p.title).tag(p)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text(model.profile.subtitle).font(.caption).foregroundStyle(.secondary)
+        }
+        .trackerCard()
+    }
+
+    private var quickActionsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Foto am aktuellen Ort", systemImage: "camera.fill").font(.headline)
+            Text("Das Foto wird auf 1600 px verkleinert, mit GPS-Ort versehen und per Sync an die Web-Karte gesendet.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button {
+                showCamera = true
+            } label: {
+                Label("Foto jetzt aufnehmen", systemImage: "camera")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+            if let note = photoFeedback {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .trackerCard()
+    }
+
+    private var singlePointCard: some View {
+        DisclosureGroup("Einzelnen Standort messen & senden", isExpanded: $showSingleTools) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(model.liveSince == nil ? model.singleStatus : "Während Live-Senden aktiv ist, werden Punkte automatisch gesendet.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let fix = model.singlePoint {
+                    Text(String(format: "%.5f, %.5f (±%d m)", fix.latitude, fix.longitude, Int(fix.horizontalAccuracy)))
+                        .font(.subheadline.monospacedDigit()).privacySensitive()
+                }
+                HStack {
+                    Button { model.measure() } label: {
+                        Label(model.measuring ? "Suche …" : "Messen", systemImage: "location")
+                    }.buttonStyle(.bordered)
+                    if model.singlePoint != nil && !model.singleSent {
+                        Button { confirmSingle = true } label: {
+                            Label("Senden", systemImage: "paperplane.fill")
+                        }.buttonStyle(.borderedProminent)
+                    }
+                }
+                .disabled(model.measuring || model.singleSending || model.liveSince != nil || model.requestingPermission)
+            }
+            .padding(.top, 8)
+        }
+        .trackerCard()
+    }
+}

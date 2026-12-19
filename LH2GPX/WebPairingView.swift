@@ -18,12 +18,25 @@ enum DeviceKey {
     }
     static var present: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
     static func store(_ token: Data) -> Bool {
+        SecItemDelete(query as CFDictionary)
         var item = query
         item[kSecValueData as String] = token
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        // Accessible after first unlock so background live tracking and BGTasks work with locked screen.
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
-    static func remove() -> Bool { SecItemDelete(query as CFDictionary) == errSecSuccess }
+    /// Migrates existing keys stored with WhenUnlocked to AfterFirstUnlock while the device is unlocked.
+    static func migrateIfNeeded() {
+        let migratedKey = "deviceKey.afterFirstUnlock.v1"
+        guard !UserDefaults.standard.bool(forKey: migratedKey), let token = read() else { return }
+        if store(token) {
+            UserDefaults.standard.set(true, forKey: migratedKey)
+        }
+    }
+    static func remove() -> Bool {
+        UserDefaults.standard.removeObject(forKey: "deviceKey.afterFirstUnlock.v1")
+        return SecItemDelete(query as CFDictionary) == errSecSuccess
+    }
 }
 
 struct WebPairingView: View {

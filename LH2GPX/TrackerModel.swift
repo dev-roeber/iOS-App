@@ -1,6 +1,7 @@
 import SwiftUI
 @preconcurrency import CoreLocation
 import Foundation
+import UIKit
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -11,27 +12,84 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// Configurable tracking profiles balancing battery life and live update frequency.
+enum TrackingProfile: String, CaseIterable, Identifiable, Codable {
+    case eco, balanced, live
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .eco: return "Akkuschonend"
+        case .balanced: return "Normal"
+        case .live: return "Hochfrequenz"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .eco: return "Alle 30 s · 25 m Filter · Live alle 45 s"
+        case .balanced: return "Alle 10 s · 10 m Filter · Live alle 15 s"
+        case .live: return "Alle 5 s · höchste Genauigkeit · Live alle 5 s"
+        }
+    }
+    var intervalSeconds: Int {
+        switch self {
+        case .eco: return 30
+        case .balanced: return 10
+        case .live: return 5
+        }
+    }
+    var distanceFilter: CLLocationDistance {
+        switch self {
+        case .eco: return 25
+        case .balanced: return 10
+        case .live: return kCLDistanceFilterNone
+        }
+    }
+    var desiredAccuracy: CLLocationAccuracy {
+        switch self {
+        case .eco: return kCLLocationAccuracyNearestTenMeters
+        case .balanced: return kCLLocationAccuracyNearestTenMeters
+        case .live: return kCLLocationAccuracyBest
+        }
+    }
+    var liveUploadSeconds: UInt64 {
+        switch self {
+        case .eco: return 45
+        case .balanced: return 15
+        case .live: return 5
+        }
+    }
+}
+
 @MainActor
 final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var tracking = false
-    @Published private(set) var recordingInterval = 10
-    func setRecordingInterval(_ seconds: Int) {
-        guard !tracking, !requestingPermission else { return }
-        recordingInterval = min(300, max(1, seconds))
+    @Published var profile: TrackingProfile {
+        didSet {
+            UserDefaults.standard.set(profile.rawValue, forKey: "tracker.profile")
+            recordingInterval = profile.intervalSeconds
+            if tracking { applyLocationPolicy() }
+        }
     }
+    @Published private(set) var recordingInterval = 10
+    @Published var legacyServerEnabled = UserDefaults.standard.bool(forKey: "tracker.legacyServer") {
+        didSet { UserDefaults.standard.set(legacyServerEnabled, forKey: "tracker.legacyServer") }
+    }
+    @Published private(set) var authStatus: CLAuthorizationStatus = .notDetermined
     @Published private(set) var requestingPermission = false
     @Published private(set) var sending = false
     @Published private(set) var pending = 0
     @Published private(set) var lastPoint: GPSPoint?
+    @Published private(set) var sessionPoints: [GPSPoint] = []
+    @Published private(set) var sessionStart: Date?
+    @Published private(set) var sessionDistanceMetres: Double = 0
     @Published private(set) var acceptedThisSession = 0
     @Published private(set) var status = "Bereit"
     @Published private(set) var transferStatus = "Noch keine Übertragung"
     @Published private(set) var storageReady = false
-    private let location = CLLocationManager()
-    private var queue: PointQueue?
-    private var startRequested = false
+
     @Published private(set) var liveSince: Date?
-    @Published private(set) var liveStatus = "Automatisches Senden ist aus."
+    @Published private(set) var liveStatus = "Live-Senden ist aus."
     @Published private(set) var measuring = false
     @Published private(set) var singlePoint: GPSPoint?
     @Published private(set) var singleStatus = "Einmal messen, prüfen und bei Bedarf senden."
@@ -40,10 +98,92 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private(set) var lastSync: Date?
     @Published private(set) var synced = 0
     @Published private(set) var lastDelivery = "Noch keine Serverbestätigung"
+    @Published private(set) var livePoints: [GPSPoint] = []
+
+    /// Bridges recorded points to SyncModel. `sentViaLive` prevents duplicate track creation.
+    var onPointRecorded: ((GPSPoint, Bool) -> Void)?
+    var onRecordingStateChanged: ((Bool) -> Void)?
+
+    private let location = CLLocationManager()
+    private var backgroundActivity: CLBackgroundActivitySession?
+    private var queue: PointQueue?
+    private var liveQueueURL: URL?
+    private var startRequested = false
+    private var liveRequestedOnStart = false
     private var singleBatch: LiveBatch?
     private var singleStart: Date?
     private var measureTimeout: Task<Void, Never>?
+    private var liveTask: Task<Void, Never>?
+
     var liveWaiting: Int { livePoints.count }
+    var hasAlwaysPermission: Bool { authStatus == .authorizedAlways }
+
+    override init() {
+        let savedProfile = UserDefaults.standard.string(forKey: "tracker.profile")
+            .flatMap(TrackingProfile.init(rawValue:)) ?? .balanced
+        self.profile = savedProfile
+        self.recordingInterval = savedProfile.intervalSeconds
+        super.init()
+        location.delegate = self
+        location.activityType = .other
+        location.pausesLocationUpdatesAutomatically = false
+        authStatus = location.authorizationStatus
+        applyLocationPolicy()
+
+        if let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                      appropriateFor: nil, create: true) {
+            let file = support.appendingPathComponent("LivePendingV1.json")
+            liveQueueURL = file
+            if let data = try? Data(contentsOf: file),
+               let restored = try? JSONDecoder().decode([GPSPoint].self, from: data) {
+                livePoints = restored
+            }
+        }
+        do {
+            let store = try PointQueue()
+            pending = try store.count()
+            queue = store
+            storageReady = true
+        } catch { status = "Lokaler Speicher nicht verfügbar. App nach Entsperrung neu öffnen." }
+    }
+
+    func setRecordingInterval(_ seconds: Int) {
+        guard !tracking, !requestingPermission else { return }
+        recordingInterval = min(300, max(1, seconds))
+    }
+
+    func requestAlwaysPermission() {
+        switch location.authorizationStatus {
+        case .notDetermined:
+            location.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse:
+            location.requestAlwaysAuthorization()
+        default:
+            break
+        }
+    }
+
+    private func applyLocationPolicy() {
+        location.distanceFilter = profile.distanceFilter
+        location.desiredAccuracy = profile.desiredAccuracy
+    }
+
+    private func persistLivePoints() {
+        guard let url = liveQueueURL else { return }
+        if livePoints.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        if let data = try? JSONEncoder().encode(livePoints) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var target = url
+            var vals = URLResourceValues()
+            vals.isExcludedFromBackup = true
+            try? target.setResourceValues(vals)
+        }
+    }
+
+    // MARK: - Single point measurement
 
     func measure() {
         guard liveSince == nil, !requestingPermission, !measuring, !singleSending else { return }
@@ -70,16 +210,11 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         location.startUpdatingLocation()
     }
 
-    private func restoreLocalPolicy() {
-        location.distanceFilter = 10
-        location.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-    }
-
     private func endMeasurement(_ text: String) {
         measureTimeout?.cancel()
         measuring = false
         if !tracking { location.stopUpdatingLocation() }
-        restoreLocalPolicy()
+        applyLocationPolicy()
         singleStatus = text
     }
 
@@ -94,7 +229,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                   let batch = LiveBatch(points: [point], consentSince: since) else { continue }
             singlePoint = point
             singleBatch = batch
-            endMeasurement("Nur auf diesem Bildschirm. Noch nicht gesendet.")
+            endMeasurement("Gemessen. Bereit zum Senden.")
             return
         }
         singleStatus = "Warte auf eine frische Position mit höchstens 100 m Ungenauigkeit …"
@@ -110,7 +245,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         config.httpShouldSetCookies = false
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        singleStatus = "Warte auf Bestätigung …"
+        singleStatus = "Sende Standort …"
         do {
             let (data, response) = try await session.data(for: batch.request(key: key))
             switch (response as? HTTPURLResponse)?.statusCode {
@@ -118,29 +253,32 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 let receipt = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
                 accepted(receipt, count: 1)
                 singleSent = true
-                singleStatus = receipt.duplicate ? "Bereits im Web gespeichert." : "Einzelner Standort im Web gespeichert."
-            case 401, 403: singleStatus = "Gerät bestätigen und Empfang im Web freigeben."
+                singleStatus = receipt.duplicate ? "Bereits im Webkonto gespeichert." : "Standort im Webkonto gespeichert."
+            case 401, 403: singleStatus = "Gerät bestätigen und Empfang auf der Website freigeben."
             case 413: singleStatus = "Speicherkontingent erschöpft."
             case 429: singleStatus = "Zu viele Anfragen. Bitte später erneut versuchen."
             default: singleStatus = "Server hat die Anfrage abgelehnt."
             }
-        } catch { singleStatus = "Keine Antwort. Du kannst denselben Punkt noch einmal senden. Er wird nur einmal gespeichert." }
+        } catch { singleStatus = "Keine Antwort. Du kannst denselben Punkt erneut senden." }
     }
 
     private func accepted(_ receipt: LiveBatch.Receipt, count: Int) {
         lastSync = Date()
         synced += count
-        lastDelivery = receipt.duplicate ? "Bereits gespeichert" : "Vom Server gespeichert"
+        lastDelivery = receipt.duplicate ? "Bereits gespeichert" : "Vom Server bestätigt"
     }
-    @Published private var livePoints: [GPSPoint] = []
-    private var liveTask: Task<Void, Never>?
 
-    func stopLive(_ message: String = "Automatisches Senden ist aus.") {
+    // MARK: - Live background streaming
+
+    func stopLive(_ message: String = "Live-Senden ist aus.", keepPending: Bool = false) {
         liveSince = nil
-        restoreLocalPolicy()
+        applyLocationPolicy()
         liveTask?.cancel()
         liveTask = nil
-        livePoints.removeAll()
+        if !keepPending {
+            livePoints.removeAll()
+            persistLivePoints()
+        }
         liveStatus = message
     }
 
@@ -150,82 +288,92 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             liveStatus = "Verbinde dein iPhone zuerst mit der Website."
             return
         }
-        let since = Date()
+        // Prompt for Always authorization when currently only WhenInUse so background sessions survive lock/suspend.
+        if location.authorizationStatus == .authorizedWhenInUse {
+            location.requestAlwaysAuthorization()
+        }
+        let since = livePoints.first?.recordedAt ?? Date()
         liveSince = since
-        beginFreshUpdates()
-        liveStatus = "Warte auf einen neuen GPS-Punkt …"
-        liveTask = Task {
+        applyLocationPolicy()
+        liveStatus = "Live aktiv (\(profile.title)) · warte auf GPS …"
+
+        liveTask = Task { [weak self] in
             let config = URLSessionConfiguration.ephemeral
             config.httpShouldSetCookies = false
             config.urlCache = nil
+            config.waitsForConnectivity = true
             let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
             var batch: LiveBatch?
-            var delay: UInt64 = 5
-            while !Task.isCancelled && liveSince == since {
-                if batch == nil && !livePoints.isEmpty {
-                    batch = LiveBatch(points: Array(livePoints.prefix(128)), consentSince: since)
+            var backoff: UInt64 = 0
+            while !Task.isCancelled {
+                guard let self, self.liveSince == since else { return }
+                let baseDelay = self.profile.liveUploadSeconds
+                if batch == nil && !self.livePoints.isEmpty {
+                    let chunk = Array(self.livePoints.prefix(128))
+                    let earliest = chunk.first?.recordedAt ?? since
+                    batch = LiveBatch(points: chunk, consentSince: min(since, earliest))
                 }
                 if let outgoing = batch {
+                    // Keychain is AfterFirstUnlockThisDeviceOnly, so read() stays available with locked screen.
                     guard DeviceKey.read() == key else {
-                        stopLive("Schlüssel nicht verfügbar. Versand beendet.")
+                        self.stopLive("Geräteschlüssel entfernt. Live-Senden beendet.", keepPending: true)
                         return
+                    }
+                    let bgID = UIApplication.shared.beginBackgroundTask(withName: "lh2gpx.live.upload")
+                    defer {
+                        if bgID != .invalid { UIApplication.shared.endBackgroundTask(bgID) }
                     }
                     do {
                         let (data, response) = try await session.data(for: outgoing.request(key: key))
-                        guard !Task.isCancelled, liveSince == since else { return }
-                        switch (response as? HTTPURLResponse)?.statusCode {
+                        guard !Task.isCancelled, self.liveSince == since else { return }
+                        let http = response as? HTTPURLResponse
+                        switch http?.statusCode {
                         case 200:
                             let receipt = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
-                            accepted(receipt, count: outgoing.points.count)
-                            livePoints.removeFirst(outgoing.points.count)
-                            liveStatus = "Vom Web bestätigt · noch \(livePoints.count) ausstehend"
+                            self.accepted(receipt, count: outgoing.points.count)
+                            let removeCount = min(outgoing.points.count, self.livePoints.count)
+                            self.livePoints.removeFirst(removeCount)
+                            self.persistLivePoints()
+                            self.liveStatus = self.livePoints.isEmpty
+                                ? "Live bestätigt (\(Date().formatted(date: .omitted, time: .shortened)))"
+                                : "Bestätigt · \(self.livePoints.count) warten"
                             batch = nil
-                            delay = 5
+                            backoff = 0
                         case 401, 403:
-                            stopLive("Öffne auf der Website „Meine Daten“ und erlaube den Empfang für dein iPhone.")
+                            self.stopLive("Auf der Website unter „Meine Daten → Geräte“ Empfang erlauben.", keepPending: true)
                             return
                         case 413:
-                            stopLive("Speicherlimit erreicht. Versand beendet.")
+                            self.stopLive("Webkonto-Speicher voll. Live-Senden gestoppt.", keepPending: true)
                             return
+                        case 429:
+                            let retryAfter = http?.value(forHTTPHeaderField: "Retry-After").flatMap(UInt64.init) ?? 30
+                            backoff = max(retryAfter, min(120, max(15, backoff * 2)))
+                            self.liveStatus = "Server-Limit · neuer Versuch in \(backoff) s"
                         case 404, 422:
-                            stopLive("Die Website konnte die Standorte nicht annehmen.")
+                            self.stopLive("Server hat das Paket abgelehnt (HTTP \(http?.statusCode ?? 0)).", keepPending: true)
                             return
-                        default: throw URLError(.badServerResponse)
+                        default:
+                            throw URLError(.badServerResponse)
                         }
                     } catch {
-                        guard !Task.isCancelled && liveSince == since else { return }
-                        delay = min(60, delay * 2)
-                        liveStatus = "Keine Bestätigung · neuer Versuch in \(delay) s"
+                        guard !Task.isCancelled, self.liveSince == since else { return }
+                        backoff = backoff == 0 ? 10 : min(120, backoff * 2)
+                        self.liveStatus = "Offline · \(self.livePoints.count) zwischengespeichert · Versuch in \(backoff) s"
                     }
                 }
-                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+                let waitSeconds = backoff > 0 ? backoff : baseDelay
+                try? await Task.sleep(nanoseconds: waitSeconds * 1_000_000_000)
             }
         }
     }
 
-    override init() {
-        super.init()
-        location.delegate = self
-        location.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-        location.distanceFilter = 10
-        location.activityType = .other
-        location.pausesLocationUpdatesAutomatically = false
-        do {
-            let store = try PointQueue()
-            pending = try store.count()
-            queue = store
-            storageReady = true
-        } catch { status = "Lokaler Speicher nicht verfügbar. App nach Entsperrung neu öffnen." }
-    }
+    // MARK: - Recording lifecycle
 
-    func start() {
+    func start(withLive: Bool = false) {
         guard storageReady, !measuring, !singleSending, !tracking, !requestingPermission else { return }
-        guard pending < TrackerPolicy.capacity else {
-            status = TrackerError.queueFull.localizedDescription
-            return
-        }
         startRequested = true
+        liveRequestedOnStart = withLive
         switch location.authorizationStatus {
         case .notDetermined:
             requestingPermission = true
@@ -235,6 +383,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             begin()
         default:
             startRequested = false
+            liveRequestedOnStart = false
             status = "Standortzugriff in den iOS-Einstellungen erlauben."
         }
     }
@@ -244,26 +393,51 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         startRequested = false
         requestingPermission = false
         acceptedThisSession = 0
+        sessionPoints = []
+        sessionDistanceMetres = 0
+        sessionStart = Date()
         lastPoint = nil
+        applyLocationPolicy()
         location.allowsBackgroundLocationUpdates = true
         location.showsBackgroundLocationIndicator = true
+        backgroundActivity = CLBackgroundActivitySession()
         tracking = true
-        status = "Warte auf GPS-Messung"
+        status = "Aufnahme läuft (\(profile.title))"
         location.startUpdatingLocation()
+        onRecordingStateChanged?(true)
+        if liveRequestedOnStart {
+            liveRequestedOnStart = false
+            if DeviceKey.present { startLive() }
+        }
     }
 
     func stop() {
         if measuring { endMeasurement("Messung beendet.") }
-        stopLive()
+        let hadLive = liveSince != nil
+        stopLive(hadLive && !livePoints.isEmpty ? "Aufnahme beendet · \(livePoints.count) Punkte werden synchronisiert." : "Live-Senden ist aus.",
+                 keepPending: !livePoints.isEmpty)
         startRequested = false
-        requestingPermission = false
+        liveRequestedOnStart = false
         location.stopUpdatingLocation()
         location.allowsBackgroundLocationUpdates = false
+        backgroundActivity?.invalidate()
+        backgroundActivity = nil
+        let wasTracking = tracking
         tracking = false
         status = "Aufnahme beendet"
+        // Hand over any unsent live points to SyncStore so nothing is lost if live ended while offline.
+        if !livePoints.isEmpty {
+            for pt in livePoints { onPointRecorded?(pt, false) }
+            livePoints.removeAll()
+            persistLivePoints()
+        }
+        if wasTracking { onRecordingStateChanged?(false) }
     }
 
+    // MARK: - CLLocationManagerDelegate
+
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authStatus = manager.authorizationStatus
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             if measuring { beginFreshUpdates() } else if startRequested { begin() }
@@ -280,7 +454,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         if measuring { capture(locations) }
-        guard tracking, let queue else { return }
+        guard tracking else { return }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             let point = GPSPoint(id: UUID(), recordedAt: item.timestamp,
                 latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
@@ -293,29 +467,41 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             } else if !TrackerPolicy.accepts(point, after: lastPoint, now: Date(), interval: interval) {
                 continue
             }
-            do {
-                try queue.append(point)
-                if let since = liveSince, point.recordedAt >= since {
-                    if livePoints.count < TrackerPolicy.capacity {
-                        if livePoints.isEmpty { liveStatus = "Neuer Punkt erfasst · Übertragung folgt" }
-                        livePoints.append(point)
-                    }
-                    else { stopLive("Zu viele Punkte warten auf eine Verbindung. Das Senden wurde gestoppt.") }
+
+            if let prev = lastPoint {
+                let d = TrackAnalytics.haversine(lat1: prev.latitude, lon1: prev.longitude, lat2: point.latitude, lon2: point.longitude)
+                let dt = point.recordedAt.timeIntervalSince(prev.recordedAt)
+                if dt >= 0 && dt <= 300 && (dt == 0 || d / dt <= 1200.0 / 3.6) {
+                    sessionDistanceMetres += d
                 }
-                pending = try queue.count()
-                lastPoint = point
-                acceptedThisSession += 1
-                status = "Du zeichnest deinen Weg auf"
-                if pending >= TrackerPolicy.capacity {
-                    stop()
-                    status = TrackerError.queueFull.localizedDescription
-                    break
-                }
-            } catch {
-                stop()
-                status = "Aufzeichnung gestoppt: \(error.localizedDescription)"
-                break
             }
+            sessionPoints.append(point)
+            if sessionPoints.count > 10_000 { sessionPoints.removeFirst(sessionPoints.count - 10_000) }
+
+            let sentViaLive: Bool
+            if let since = liveSince, point.recordedAt >= since {
+                if livePoints.count < TrackerPolicy.capacity {
+                    if livePoints.isEmpty { liveStatus = "Neuer Punkt erfasst · Übertragung läuft" }
+                    livePoints.append(point)
+                    persistLivePoints()
+                    sentViaLive = true
+                } else {
+                    sentViaLive = false
+                }
+            } else {
+                sentViaLive = false
+            }
+
+            // Optional legacy external server queue — only populated when explicitly enabled.
+            if legacyServerEnabled, let queue, (try? queue.count()) ?? 0 < TrackerPolicy.capacity {
+                try? queue.append(point)
+                pending = (try? queue.count()) ?? pending
+            }
+
+            lastPoint = point
+            acceptedThisSession += 1
+            status = liveSince != nil ? "Aufnahme & Live aktiv" : "Aufnahme läuft"
+            onPointRecorded?(point, sentViaLive)
         }
     }
 
@@ -326,14 +512,18 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             if !tracking { return }
         }
         if tracking {
-            if (error as? CLError)?.code == .locationUnknown {
-                status = "GPS vorübergehend nicht verfügbar."
-            } else {
+            let code = (error as? CLError)?.code
+            if code == .denied {
                 stop()
-                status = "Kein GPS-Empfang. Starte die Aufnahme erneut."
+                status = "Standortzugriff verweigert."
+            } else {
+                // Transient GPS loss in tunnels/indoors must not kill background tracking.
+                status = "Warte auf GPS-Signal …"
             }
         }
     }
+
+    // MARK: - Optional legacy third-party server upload
 
     func send(endpoint: String, token: String) async {
         guard !sending, let queue else { return }
@@ -370,7 +560,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         } catch let error as TrackerError {
             transferStatus = error.localizedDescription
         } catch {
-            transferStatus = "Die Übertragung ist unvollständig. Prüfe die übrigen Punkte auf deinem iPhone."
+            transferStatus = "Übertragung unvollständig. Übrige Punkte bleiben lokal erhalten."
         }
     }
 
@@ -379,12 +569,14 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         do {
             try queue.clear()
             lastPoint = nil
+            sessionPoints = []
+            sessionDistanceMetres = 0
             acceptedThisSession = 0
             singlePoint = nil
             singleBatch = nil
             singleStatus = "Einzelner Standort gelöscht"
-            status = "Lokaler Puffer gelöscht"
-        } catch { status = "Lokales Löschen nicht vollständig erfolgreich." }
+            status = "Lokaler Fremdserver-Puffer gelöscht"
+        } catch { status = "Lokales Löschen fehlgeschlagen." }
         if let count = try? queue.count() { pending = count }
     }
 }

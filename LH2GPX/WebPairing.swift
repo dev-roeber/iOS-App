@@ -77,7 +77,7 @@ struct LiveBatch: Encodable {
     }
 
     struct Receipt: Decodable {
-        let track: UUID
+        let track: UUID?
         let duplicate: Bool
     }
 }

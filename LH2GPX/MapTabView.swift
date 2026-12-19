@@ -1,0 +1,405 @@
+import Charts
+import CoreLocation
+import MapKit
+import SwiftUI
+
+/// Tab 2: Unified interactive map with live path, synced tracks, photo markers, privacy zones and track details.
+@MainActor
+struct MapTabView: View {
+    @ObservedObject var model: TrackerModel
+    @EnvironmentObject private var sync: SyncModel
+
+    struct MapTrackLine: Identifiable {
+        let id: UUID
+        let coordinates: [CLLocationCoordinate2D]
+    }
+
+    @State private var camera: MapCameraPosition = .automatic
+    @State private var lines: [MapTrackLine] = []
+    @State private var showTracksSheet = false
+    @State private var selectedPhoto: SyncModel.GalleryPhoto?
+    @State private var selectedTrackID: UUID?
+    @State private var confirmDeletePhoto: SyncModel.GalleryPhoto?
+
+    var body: some View {
+        NavigationStack {
+            ZStack(alignment: .bottomLeading) {
+                Map(position: $camera) {
+                    UserAnnotation()
+
+                    ForEach(lines) { line in
+                        MapPolyline(coordinates: line.coordinates)
+                            .stroke(Color(red: 0.1, green: 0.45, blue: 0.28), lineWidth: 3)
+                    }
+
+                    if model.sessionPoints.count >= 2 {
+                        let liveCoords = model.sessionPoints.map {
+                            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+                        }
+                        MapPolyline(coordinates: liveCoords)
+                            .stroke(Color.orange, lineWidth: 4.5)
+                    }
+
+                    if sync.showZones {
+                        ForEach(Array(sync.state.zones), id: \.key) { _, z in
+                            MapCircle(center: CLLocationCoordinate2D(latitude: z.lat, longitude: z.lon),
+                                      radius: CLLocationDistance(z.radius))
+                                .foregroundStyle(.red.opacity(0.14))
+                                .stroke(.red.opacity(0.55), lineWidth: 1.5)
+                        }
+                    }
+
+                    if sync.showPhotos {
+                        ForEach(sync.mapPhotos) { photo in
+                            if let lat = photo.lat, let lon = photo.lon {
+                                Annotation("", coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)) {
+                                    Button { selectedPhoto = photo } label: {
+                                        AsyncThumbnail(file: photo.file, size: 42)
+                                    }
+                                    .accessibilityLabel(photo.name ?? "Foto")
+                                }
+                            }
+                        }
+                    }
+                }
+                .mapStyle(.standard(elevation: .realistic))
+                .mapControls {
+                    MapUserLocationButton()
+                    MapCompass()
+                    MapScaleView()
+                }
+
+                // Compact overlay pill showing loaded count + quick access to track list
+                Button { showTracksSheet = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "list.bullet")
+                        Text("\(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+                .padding()
+            }
+            .navigationTitle("Karte")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Toggle(isOn: $sync.showPhotos) { Label("Fotos", systemImage: "photo") }
+                        .toggleStyle(.button)
+                    Toggle(isOn: $sync.showZones) { Label("Privatzonen", systemImage: "eye.slash") }
+                        .toggleStyle(.button)
+                    Button { Task { await sync.sync(manual: true) } } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(sync.running)
+                }
+            }
+            .task(id: sync.revision) { reloadLines() }
+            .onAppear { reloadLines() }
+            .sheet(isPresented: $showTracksSheet) {
+                NavigationStack {
+                    TracksListView { id in
+                        showTracksSheet = false
+                        selectedTrackID = id
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Schließen") { showTracksSheet = false }
+                        }
+                    }
+                }
+            }
+            .sheet(item: Binding(
+                get: { selectedTrackID.map(TrackSelection.init) },
+                set: { selectedTrackID = $0?.id }
+            )) { item in
+                NavigationStack {
+                    TrackDetailView(trackID: item.id)
+                }
+            }
+            .sheet(item: $selectedPhoto) { photo in
+                NavigationStack {
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            AsyncThumbnail(file: photo.file, size: nil)
+                            if let name = photo.name, !name.isEmpty {
+                                Text(name).font(.headline)
+                            }
+                            if let taken = photo.taken {
+                                Label(taken.formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            if let lat = photo.lat, let lon = photo.lon {
+                                Label(String(format: "%.5f, %.5f", lat, lon), systemImage: "mappin.and.ellipse")
+                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            if photo.pendingUpload {
+                                Label("Wartet auf Upload ins Webkonto", systemImage: "icloud.and.arrow.up")
+                                    .font(.caption).foregroundStyle(.orange)
+                            } else if photo.serverID != nil {
+                                Button("Foto aus Webkonto löschen", role: .destructive) {
+                                    confirmDeletePhoto = photo
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding()
+                    }
+                    .navigationTitle("Foto")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Fertig") { selectedPhoto = nil }
+                        }
+                    }
+                    .confirmationDialog("Foto dauerhaft vom Server und allen Geräten löschen?",
+                                        isPresented: Binding(get: { confirmDeletePhoto != nil }, set: { if !$0 { confirmDeletePhoto = nil } }),
+                                        titleVisibility: .visible) {
+                        Button("Löschen", role: .destructive) {
+                            if let sid = confirmDeletePhoto?.serverID { sync.delete(photo: sid) }
+                            confirmDeletePhoto = nil
+                            selectedPhoto = nil
+                        }
+                        Button("Abbrechen", role: .cancel) { confirmDeletePhoto = nil }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    private struct TrackSelection: Identifiable { let id: UUID }
+
+    private func reloadLines() {
+        guard let store = sync.store else { return }
+        let recent = sync.state.tracks.filter(\.value.loaded)
+            .sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
+            .prefix(120)
+        lines = recent.compactMap { id, _ in
+            let coords = store.points(id).compactMap { row -> CLLocationCoordinate2D? in
+                guard row.count >= 5, let lat = row[3], let lon = row[4] else { return nil }
+                return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+            }
+            return coords.count >= 2 ? MapTrackLine(id: id, coordinates: coords) : nil
+        }
+    }
+}
+
+// MARK: - Tracks List & Track Detail Sheet
+
+@MainActor
+struct TracksListView: View {
+    @EnvironmentObject private var sync: SyncModel
+    let onSelect: (UUID) -> Void
+    @State private var query = ""
+    @State private var pendingDelete: UUID?
+
+    private var sortedTracks: [(UUID, SyncTrack)] {
+        let all = sync.state.tracks.sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return all }
+        let q = query.lowercased()
+        return all.filter { _, trk in
+            let label = trk.first?.formatted(date: .abbreviated, time: .shortened).lowercased() ?? ""
+            return label.contains(q)
+        }
+    }
+
+    var body: some View {
+        List {
+            ForEach(sortedTracks, id: \.0) { id, trk in
+                Button { onSelect(id) } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(trk.first?.formatted(date: .abbreviated, time: .shortened) ?? "Ohne Datum")
+                                .font(.headline).foregroundStyle(.primary)
+                            HStack(spacing: 8) {
+                                Text("\(trk.points) Punkte")
+                                if let first = trk.first, let last = trk.last, last > first {
+                                    Text("· \(LHFormat.duration(last.timeIntervalSince(first)))")
+                                }
+                                if !trk.loaded { Text("· lädt …").foregroundStyle(.orange) }
+                            }
+                            .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                }
+                .swipeActions {
+                    Button("Löschen", role: .destructive) { pendingDelete = id }
+                }
+            }
+        }
+        .searchable(text: $query, prompt: "Datum suchen")
+        .overlay {
+            if sortedTracks.isEmpty {
+                ContentUnavailableView("Keine Strecken", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                                       description: Text("Starte eine Aufnahme, importiere eine Datei oder gleiche mit deinem Webkonto ab."))
+            }
+        }
+        .navigationTitle("Strecken (\(sortedTracks.count))")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Strecke dauerhaft aus dem Webkonto löschen?",
+                            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                if let id = pendingDelete { sync.delete(track: id) }
+                pendingDelete = nil
+            }
+            Button("Abbrechen", role: .cancel) { pendingDelete = nil }
+        }
+    }
+}
+
+@MainActor
+struct TrackDetailView: View {
+    let trackID: UUID
+    @EnvironmentObject private var sync: SyncModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var metrics: TrackMetrics?
+    @State private var coords: [CLLocationCoordinate2D] = []
+    @State private var exportURL: URL?
+    @State private var exportFormat: ExportFormat = .gpx
+    @State private var confirmDelete = false
+
+    private var track: SyncTrack? { sync.state.tracks[trackID] }
+
+    private var relatedPhotos: [SyncModel.GalleryPhoto] {
+        guard let start = track?.first, let end = track?.last else { return [] }
+        let lo = start.addingTimeInterval(-900)
+        let hi = end.addingTimeInterval(900)
+        return sync.allPhotos.filter { p in
+            guard let t = p.taken else { return false }
+            return t >= lo && t <= hi
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if coords.count >= 2 {
+                    Map {
+                        MapPolyline(coordinates: coords)
+                            .stroke(Color(red: 0.1, green: 0.45, blue: 0.28), lineWidth: 4)
+                        ForEach(relatedPhotos) { photo in
+                            if let lat = photo.lat, let lon = photo.lon {
+                                Annotation("", coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)) {
+                                    AsyncThumbnail(file: photo.file, size: 34)
+                                }
+                            }
+                        }
+                    }
+                    .frame(height: 230)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                }
+
+                if let m = metrics {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        statBox("Strecke", LHFormat.distance(m.distanceMetres, miles: sync.usesMiles))
+                        statBox("Dauer", LHFormat.duration(m.durationSeconds))
+                        statBox("In Bewegung", LHFormat.duration(m.movingSeconds))
+                        statBox("Ø Tempo", LHFormat.speed(m.averageSpeedKmh, miles: sync.usesMiles))
+                        statBox("Aufstieg", LHFormat.altitude(m.ascentMetres, miles: sync.usesMiles))
+                        statBox("Abstieg", LHFormat.altitude(m.descentMetres, miles: sync.usesMiles))
+                        statBox("Max. Tempo", LHFormat.speed(m.maxSpeedKmh, miles: sync.usesMiles))
+                        statBox("Punkte", "\(m.pointCount)")
+                    }
+
+                    if m.elevationProfile.count >= 2 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Höhenprofil").font(.headline)
+                            Chart(m.elevationProfile) { sample in
+                                AreaMark(
+                                    x: .value("Distanz", sync.usesMiles ? sample.distanceMetres / 1609.344 : sample.distanceMetres / 1000),
+                                    y: .value("Höhe", sync.usesMiles ? sample.altitudeMetres * 3.28084 : sample.altitudeMetres)
+                                )
+                                .foregroundStyle(.linearGradient(colors: [.green.opacity(0.45), .green.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                                LineMark(
+                                    x: .value("Distanz", sync.usesMiles ? sample.distanceMetres / 1609.344 : sample.distanceMetres / 1000),
+                                    y: .value("Höhe", sync.usesMiles ? sample.altitudeMetres * 3.28084 : sample.altitudeMetres)
+                                )
+                                .foregroundStyle(Color(red: 0.1, green: 0.45, blue: 0.28))
+                            }
+                            .frame(height: 170)
+                        }
+                        .trackerCard()
+                    }
+                } else {
+                    ProgressView("Strecke wird geladen …")
+                }
+
+                if !relatedPhotos.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Fotos entlang der Strecke (\(relatedPhotos.count))").font(.headline)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(relatedPhotos) { photo in
+                                    AsyncThumbnail(file: photo.file, size: 78)
+                                }
+                            }
+                        }
+                    }
+                    .trackerCard()
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Exportieren").font(.headline)
+                    Picker("Format", selection: $exportFormat) {
+                        ForEach(ExportFormat.allCases) { f in Text(f.displayName).tag(f) }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: exportFormat) { _, fmt in
+                        exportURL = sync.exportTracks([trackID], format: fmt)
+                    }
+                    if let url = exportURL {
+                        ShareLink(item: url) {
+                            Label("Als \(exportFormat.displayName) teilen / sichern", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .trackerCard()
+
+                Button("Strecke aus Webkonto löschen", role: .destructive) { confirmDelete = true }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding()
+        }
+        .navigationTitle(track?.first?.formatted(date: .abbreviated, time: .omitted) ?? "Strecke")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+        }
+        .onAppear {
+            guard let store = sync.store else { return }
+            let rows = store.points(trackID)
+            metrics = TrackAnalytics.summarize(rows: rows)
+            coords = rows.compactMap { row in
+                guard row.count >= 5, let lat = row[3], let lon = row[4] else { return nil }
+                return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+            }
+            exportURL = sync.exportTracks([trackID], format: exportFormat)
+        }
+        .confirmationDialog("Strecke dauerhaft aus dem Webkonto und allen Geräten löschen?",
+                            isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                sync.delete(track: trackID)
+                dismiss()
+            }
+            Button("Abbrechen", role: .cancel) {}
+        }
+    }
+
+    private func statBox(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.headline).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .trackerCard()
+    }
+}
