@@ -141,6 +141,8 @@ struct SyncState: Codable, Equatable, Sendable {
     var outbox: [SyncOutgoing] = []
     /// Next point index per recording that is still being uploaded.
     var nextSeq: [UUID: Int] = [:]
+    // A replay of the same durable live queue after a crash must not enqueue it twice.
+    var lastHandoff: UUID?
     var lastSync: Date?
     var lastError: String?
 }
@@ -182,7 +184,8 @@ final class SyncStore: @unchecked Sendable {
         try? target.setResourceValues(vals)
         #endif
         let file = root.appendingPathComponent("state.json")
-        if let data = try? Data(contentsOf: file) {
+        if fm.fileExists(atPath: file.path) {
+            let data = try Data(contentsOf: file)
             _state = try JSONDecoder().decode(SyncState.self, from: data)
         } else {
             _state = SyncState()
@@ -191,9 +194,11 @@ final class SyncStore: @unchecked Sendable {
 
     func update(_ change: (inout SyncState) -> Void) throws {
         lock.lock(); defer { lock.unlock() }
-        change(&_state)
-        let data = try JSONEncoder().encode(_state)
+        var next = _state
+        change(&next)
+        let data = try JSONEncoder().encode(next)
         try data.write(to: root.appendingPathComponent("state.json"), options: .atomic)
+        _state = next
     }
 
     func pointsFile(_ track: UUID) -> URL { root.appendingPathComponent("points/\(track.uuidString.lowercased()).json") }
@@ -204,11 +209,16 @@ final class SyncStore: @unchecked Sendable {
     /// Points of a track as [segment, seq, ms, lat, lon, altitude?].
     /// Checks lowercase filename first and falls back to uppercase for upgrades from older builds.
     func points(_ track: UUID) -> [[Double?]] {
+        let snapshot = state
+        guard snapshot.tracks[track]?.loaded == true else { return [] }
         let lower = pointsFile(track)
         let legacy = root.appendingPathComponent("points/\(track.uuidString).json")
         let data = (try? Data(contentsOf: lower)) ?? (try? Data(contentsOf: legacy))
         guard let data else { return [] }
-        return (try? JSONDecoder().decode([[Double?]].self, from: data)) ?? []
+        let rows = (try? JSONDecoder().decode([[Double?]].self, from: data)) ?? []
+        let current = state
+        guard current.cursor == snapshot.cursor, current.tracks[track]?.loaded == true else { return [] }
+        return rows
     }
 
     func existingPhotoFile(_ photo: UUID) -> URL {
@@ -229,17 +239,33 @@ final class SyncStore: @unchecked Sendable {
 
     /// Adds a recorded point to the upload of `recording`; parts hold at most 2000 points.
     func record(_ point: GPSPoint, recording: UUID) throws {
-        guard let fix = SyncFix(point) else { return }
+        try recordBatch([point], recording: recording, handoff: false)
+    }
+
+    /// The caller retains the source until this complete transaction succeeds.
+    func recordBatch(_ points: [GPSPoint], recording: UUID, handoff: Bool) throws {
+        guard let receipt = points.last?.id else { return }
+        let input = points.compactMap(SyncFix.init)
+        guard input.count == points.count else { throw TrackerError.invalidPoint }
         try update { s in
-            let seq = s.nextSeq[recording, default: 0]
-            s.nextSeq[recording] = seq + 1
-            if case .points(let client, let start, var fixes)? = s.outbox.last, client == recording,
-               fixes.count < 2000, start + fixes.count == seq {
-                fixes.append(fix)
+            if handoff && s.lastHandoff == receipt { return }
+            var seq = s.nextSeq[recording, default: 0]
+            var offset = 0
+            if case .points(let client, let start, var fixes)? = s.outbox.last,
+               client == recording, fixes.count < 2000, start + fixes.count == seq {
+                offset = min(2000 - fixes.count, input.count)
+                fixes.append(contentsOf: input.prefix(offset))
                 s.outbox[s.outbox.count - 1] = .points(client: client, start: start, fixes: fixes)
-            } else {
-                s.outbox.append(.points(client: recording, start: seq, fixes: [fix]))
+                seq += offset
             }
+            while offset < input.count {
+                let end = min(input.count, offset + 2000)
+                s.outbox.append(.points(client: recording, start: seq, fixes: Array(input[offset..<end])))
+                seq += end - offset
+                offset = end
+            }
+            s.nextSeq[recording] = seq
+            if handoff { s.lastHandoff = receipt }
         }
     }
 
@@ -453,6 +479,10 @@ protocol SyncTransport: Sendable {
 extension URLSession: SyncTransport {
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         let (data, response) = try await data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode == 429 {
+            let delay = http.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
+            throw SyncError.rateLimited(delay.map { max(1, min(86400, $0)) })
+        }
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 }
@@ -647,7 +677,9 @@ struct SyncEngine: Sendable {
     ) async throws {
         guard allowBulk else { return }
         let missingTracks = store.state.tracks.filter { !$0.value.loaded }
-        if missingTracks.count > 1 {
+        // Reserve the all-account endpoint for small, completely empty caches.
+        if missingTracks.count > 1, missingTracks.count == store.state.tracks.count,
+           missingTracks.values.reduce(0, { $0 + $1.points }) <= 100_000 {
             try await loadAllPoints(bytes: &bytes, onProgress: onProgress)
         }
         let remainingTracks = Array(store.state.tracks.filter { !$0.value.loaded })
@@ -672,26 +704,37 @@ struct SyncEngine: Sendable {
         }
         let missingPhotos = Array(store.state.photos.filter { !$0.value.loaded })
         if !missingPhotos.isEmpty {
-            for (idx, entry) in missingPhotos.enumerated() {
-                let (id, photo) = entry
-                let label = (photo.name?.isEmpty == false) ? photo.name! : "Foto \(idx + 1)"
+            // Bound concurrent JPEG buffers and persist a checkpoint after each group.
+            for offset in stride(from: 0, to: missingPhotos.count, by: 3) {
+                let batch = missingPhotos[offset..<min(offset + 3, missingPhotos.count)]
                 emit(onProgress, phase: .downloadPhotos,
-                     phaseFraction: Double(idx) / Double(missingPhotos.count),
-                     detail: "Lade \(label) (\(idx + 1) von \(missingPhotos.count)) …",
-                     completed: idx, total: missingPhotos.count, unit: "Fotos", bytes: bytes)
-                if let client = photo.client {
-                    let outgoing = store.existingOutgoingFile(client)
-                    if let local = try? Data(contentsOf: outgoing) {
-                        try local.write(to: store.photoFile(id), options: .atomic)
-                        try? FileManager.default.removeItem(at: outgoing)
-                        try store.update { $0.photos[id]?.loaded = true }
-                        continue
+                     phaseFraction: Double(offset) / Double(missingPhotos.count),
+                     detail: "Lade Fotos …", completed: offset, total: missingPhotos.count,
+                     unit: "Fotos", bytes: bytes)
+                let downloads = try await withThrowingTaskGroup(of: (UUID, Int, URL?).self) { group in
+                    for (id, photo) in batch {
+                        group.addTask {
+                            let outgoing = photo.client.map { store.existingOutgoingFile($0) }
+                            if let url = outgoing, let local = try? Data(contentsOf: url) {
+                                try local.write(to: store.photoFile(id), options: .atomic)
+                                return (id, 0, url)
+                            }
+                            let data = try await call(try api.request("GET", "photos/\(id.uuidString.lowercased())"))
+                            try data.write(to: store.photoFile(id), options: .atomic)
+                            return (id, data.count, nil)
+                        }
                     }
+                    var result: [(UUID, Int, URL?)] = []
+                    for try await download in group { result.append(download) }
+                    return result
                 }
-                let data = try await call(try api.request("GET", "photos/\(id.uuidString.lowercased())"))
-                bytes += Int64(data.count)
-                try data.write(to: store.photoFile(id), options: .atomic)
-                try store.update { $0.photos[id]?.loaded = true }
+                try store.update { state in
+                    for (id, _, _) in downloads { state.photos[id]?.loaded = true }
+                }
+                for (_, count, file) in downloads {
+                    bytes += Int64(count)
+                    if let file { try? FileManager.default.removeItem(at: file) }
+                }
             }
             emit(onProgress, phase: .downloadPhotos, phaseFraction: 1.0,
                  detail: "\(missingPhotos.count) Fotos lokal bereit.",
@@ -841,18 +884,24 @@ struct SyncEngine: Sendable {
                     summary.pulled + summary.pushed > 0
                         || !FileManager.default.fileExists(atPath: store.statsFile(span).path)
                 }
-                for (idx, span) in spansToLoad.enumerated() {
-                    let spanLabel = span == 0 ? "Alle Daten" : "Jahr \(span)"
-                    emit(onProgress, phase: .loadStats,
-                         phaseFraction: Double(idx) / Double(max(1, spansToLoad.count)),
-                         detail: "Lade Server-Statistik (\(spanLabel)) …",
-                         completed: idx, total: spansToLoad.count, unit: "Auswertungen", bytes: bytes)
-                    let data = try await fetchStats(year: span, timeZone: timeZone)
-                    bytes += Int64(data.count)
+                if !spansToLoad.isEmpty {
+                    emit(onProgress, phase: .loadStats, phaseFraction: 0,
+                         detail: "Lade Server-Statistik …", completed: 0,
+                         total: spansToLoad.count, unit: "Auswertungen", bytes: bytes)
+                    try await withThrowingTaskGroup(of: Int.self) { group in
+                        for span in spansToLoad {
+                            group.addTask { try await fetchStats(year: span, timeZone: timeZone).count }
+                        }
+                        var done = 0
+                        for try await count in group {
+                            bytes += Int64(count)
+                            done += 1
+                            emit(onProgress, phase: .loadStats, phaseFraction: Double(done) / Double(spansToLoad.count),
+                                 detail: "Statistik aktualisiert", completed: done,
+                                 total: spansToLoad.count, unit: "Auswertungen", bytes: bytes)
+                        }
+                    }
                 }
-                emit(onProgress, phase: .loadStats, phaseFraction: 1.0,
-                     detail: "Abgleich abgeschlossen.",
-                     completed: spansToLoad.count, total: spansToLoad.count, unit: "Auswertungen", bytes: bytes)
             }
             try store.update {
                 $0.lastSync = Date()

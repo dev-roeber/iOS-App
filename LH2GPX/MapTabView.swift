@@ -416,7 +416,7 @@ struct TrackDetailView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(exporting)
+                        .disabled(exporting || track?.loaded != true)
                     }
                 }
                 .trackerCard()
@@ -433,12 +433,17 @@ struct TrackDetailView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
         }
-        .task(id: trackID) {
+        .task(id: sync.revision) {
+            exportURL = nil
+            metrics = nil
+            segments = []
+            guard track?.loaded == true else { return }
             guard let store = sync.store else { return }
             let result = await Task.detached(priority: .userInitiated) {
                 let rows = store.points(trackID)
                 return (TrackAnalytics.summarize(rows: rows), MapTabView.splitSegments(rows))
             }.value
+            guard !Task.isCancelled, track?.loaded == true else { return }
             metrics = result.0
             segments = result.1
         }

@@ -176,6 +176,7 @@ struct AccountTabView: View {
                     Text(fmt.displayName).tag(fmt)
                 }
             }
+            .onChange(of: sync.revision) { _, _ in exportFile = nil }
             .onChange(of: exportFormat) { _, _ in
                 exportFile = nil
                 exportNote = ""

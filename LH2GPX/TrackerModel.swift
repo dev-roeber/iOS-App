@@ -102,7 +102,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private(set) var livePoints: [GPSPoint] = []
 
     /// Bridges recorded points to SyncModel. `sentViaLive` prevents duplicate track creation.
-    var onPointRecorded: ((GPSPoint, Bool) -> Void)?
+    var savePending: (([GPSPoint], Bool) throws -> Void)?
     var onRecordingStateChanged: ((Bool) -> Void)?
 
     private let location = CLLocationManager()
@@ -135,11 +135,11 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                                                       appropriateFor: nil, create: true) {
             let file = support.appendingPathComponent("LivePendingV1.json")
             liveQueueURL = file
-            if let data = try? Data(contentsOf: file),
-               let restored = try? JSONDecoder().decode([GPSPoint].self, from: data) {
-                livePoints = restored
+            if FileManager.default.fileExists(atPath: file.path) {
+                do { livePoints = try JSONDecoder().decode([GPSPoint].self, from: Data(contentsOf: file)) }
+                catch { status = "GPS-Puffer nicht lesbar. Datei bleibt erhalten."; return }
             }
-        }
+        } else { status = "GPS-Speicher nicht verfügbar."; return }
         do {
             let store = try PointQueue()
             pending = try store.count()
@@ -150,12 +150,24 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     /// Hands any restored unsent live points (from a previous killed session) over to SyncStore.
     func drainRestoredLivePoints() {
-        guard !tracking, liveSince == nil, !livePoints.isEmpty, let callback = onPointRecorded else { return }
-        let restored = livePoints
-        livePoints.removeAll()
-        persistLivePoints()
-        for pt in restored { callback(pt, false) }
-        onRecordingStateChanged?(false)
+        guard !tracking, liveSince == nil, !livePoints.isEmpty else { return }
+        if transferPending() { onRecordingStateChanged?(false) }
+    }
+
+    @discardableResult
+    private func transferPending() -> Bool {
+        guard !livePoints.isEmpty else { return true }
+        do {
+            guard let savePending, let url = liveQueueURL else { throw CocoaError(.fileWriteUnknown) }
+            try savePending(livePoints, true)
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            livePoints.removeAll()
+            return true
+        } catch {
+            liveStatus = "GPS-Punkte ausstehend. Speicher prüfen und Übernahme erneut versuchen."
+            status = liveStatus
+            return false
+        }
     }
 
     func setRecordingInterval(_ seconds: Int) {
@@ -179,19 +191,22 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         location.desiredAccuracy = profile.desiredAccuracy
     }
 
-    private func persistLivePoints() {
-        guard let url = liveQueueURL else { return }
+    @discardableResult private func persistLivePoints() -> Bool {
+        guard let url = liveQueueURL else { return false }
         if livePoints.isEmpty {
             try? FileManager.default.removeItem(at: url)
-            return
+            return true
         }
         if let data = try? JSONEncoder().encode(livePoints) {
-            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            do { try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+            catch { return false }
             var target = url
             var vals = URLResourceValues()
             vals.isExcludedFromBackup = true
             try? target.setResourceValues(vals)
+            return true
         }
+        return false
     }
 
     // MARK: - Single point measurement
@@ -286,11 +301,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         applyLocationPolicy()
         liveTask?.cancel()
         liveTask = nil
-        if !keepPending {
-            livePoints.removeAll()
-            persistLivePoints()
-        }
         liveStatus = message
+        if !keepPending { transferPending() }
     }
 
     func startLive() {
@@ -303,7 +315,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         if location.authorizationStatus == .authorizedWhenInUse {
             location.requestAlwaysAuthorization()
         }
-        let since = livePoints.first?.recordedAt ?? Date()
+        guard transferPending() else { return }
+        let since = Date()
         liveSince = since
         applyLocationPolicy()
         liveStatus = "Live aktiv (\(profile.title)) · warte auf GPS …"
@@ -392,6 +405,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     func start(withLive: Bool = false) {
         guard storageReady, !measuring, !singleSending, !tracking, !requestingPermission else { return }
+        guard transferPending() else { return }
         startRequested = true
         liveRequestedOnStart = withLive
         switch location.authorizationStatus {
@@ -449,11 +463,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         if sessionStart != nil { sessionEnd = Date() }
         status = "Aufnahme beendet"
         // Hand over any unsent live points to SyncStore so nothing is lost if live ended while offline.
-        if !livePoints.isEmpty {
-            for pt in livePoints { onPointRecorded?(pt, false) }
-            livePoints.removeAll()
-            persistLivePoints()
-        }
+        transferPending()
         if wasTracking { onRecordingStateChanged?(false) }
     }
 
@@ -525,7 +535,11 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 if livePoints.count < TrackerPolicy.capacity {
                     if livePoints.isEmpty { liveStatus = "Neuer Punkt erfasst · Übertragung läuft" }
                     livePoints.append(point)
-                    persistLivePoints()
+                    guard persistLivePoints() else {
+                        stop()
+                        status = "GPS-Puffer konnte nicht gespeichert werden. Aufnahme gestoppt."
+                        return
+                    }
                     sentViaLive = true
                 } else {
                     sentViaLive = false
@@ -543,7 +557,18 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             lastPoint = point
             acceptedThisSession += 1
             status = liveSince != nil ? "Aufnahme & Live aktiv" : "Aufnahme läuft"
-            onPointRecorded?(point, sentViaLive)
+            if !sentViaLive {
+                do {
+                    guard let savePending else { throw CocoaError(.fileWriteUnknown) }
+                    try savePending([point], false)
+                } catch {
+                    livePoints.append(point)
+                    persistLivePoints()
+                    stop()
+                    status = "Speicherfehler. Aufnahme gestoppt. GPS-Puffer prüfen."
+                    return
+                }
+            }
         }
     }
 

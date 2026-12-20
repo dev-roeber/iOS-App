@@ -7,6 +7,7 @@ import FoundationNetworking
 
 /// Fake server: answers by method and path (or path?query), supports queued responses.
 final class FakeServer: SyncTransport, @unchecked Sendable {
+    private let lock = NSLock()
     var replies: [String: [(Int, String)]] = [:]
     var sent: [String] = []
     var sentURLs: [String] = []
@@ -15,6 +16,11 @@ final class FakeServer: SyncTransport, @unchecked Sendable {
     func queue(_ key: String, _ responses: [(Int, String)]) { replies[key] = responses }
 
     func send(_ request: URLRequest) async throws -> (Data, Int) {
+        respond(request)
+    }
+
+    private func respond(_ request: URLRequest) -> (Data, Int) {
+        lock.lock(); defer { lock.unlock() }
         let path = request.url!.path.replacingOccurrences(of: "/api/v1/sync/", with: "")
         let key = request.httpMethod! + " " + path
         let fullKey = request.url!.query.map { key + "?" + $0 } ?? key
@@ -44,6 +50,53 @@ final class SyncCoreTests: XCTestCase {
     func point(_ i: Int) -> GPSPoint {
         GPSPoint(id: UUID(), recordedAt: Date(timeIntervalSince1970: 1_700_000_000 + Double(i * 10)),
                  latitude: 53.1, longitude: 8.2, horizontalAccuracy: 5, altitude: 10, speed: 1)
+    }
+
+    func testDurableHandoffSurvivesReplayAndSplits() throws {
+        let s = try store()
+        let input = (0..<2001).map(point)
+        let rec = UUID()
+        try s.recordBatch(input, recording: rec, handoff: true)
+        let restored = try SyncStore(root: s.root)
+        try restored.recordBatch(input, recording: UUID(), handoff: true)
+        XCTAssertEqual(restored.state.outbox.count, 2)
+        XCTAssertEqual(restored.state.nextSeq[rec], 2001)
+    }
+
+    func testFailedStorageDoesNotAdvanceReceiptOrSequence() throws {
+        let s = try store()
+        let path = s.root.appendingPathComponent("state.json")
+        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try s.recordBatch([point(1)], recording: UUID(), handoff: true))
+        XCTAssertEqual(s.state, SyncState())
+    }
+
+    func testInvalidatedFilesStayHiddenAndIncrementalSyncIsSelective() async throws {
+        let s = try store()
+        let ids = (0..<3).map { _ in UUID() }
+        try s.update { state in
+            for id in ids {
+                state.tracks[id] = SyncTrack(client: nil, first: nil, last: nil, points: 1, loaded: true)
+            }
+        }
+        let server = FakeServer()
+        let changes = ids.prefix(2).map { id in
+            "{\"kind\":\"track\",\"id\":\"\(id)\",\"deleted\":false,\"points\":1}"
+        }.joined(separator: ",")
+        for id in ids.prefix(2) {
+            try Data("[[0,0,1,1,1,null]]".utf8).write(to: s.pointsFile(id))
+            server.on("GET tracks/\(id.uuidString.lowercased())/points", 200, "[]")
+        }
+        let feed = "{\"changes\":[\(changes)],\"more\":false,\"cursor\":\"next\"}"
+        try s.apply(JSONDecoder().decode(SyncPage.self, from: Data(feed.utf8)))
+        XCTAssertTrue(s.points(ids[0]).isEmpty)
+        server.on("GET changes", 200, feed)
+        server.on("GET stats/2026", 200, "{}")
+        server.on("GET stats/0000", 200, "{}")
+        let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
+        _ = try await engine.run(allowBulk: true, year: 2026, timeZone: "UTC")
+        XCTAssertFalse(server.sent.contains { $0.contains("00000000-0000-0000-0000-000000000000") })
+        XCTAssertEqual(server.sent.filter { $0.hasSuffix("/points") }.count, 2)
     }
 
     func testRejectsMalformedToken() {

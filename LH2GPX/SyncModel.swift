@@ -113,6 +113,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         locator.delegate = self
     }
 
+    private lazy var syncSession = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     var paired: Bool { DeviceKey.present }
     var bulkAllowed: Bool { onWiFi || allowCellular }
     var waiting: Int { state.outbox.count }
@@ -131,11 +132,11 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 Task { await self.sync() }
             }
         }
-        tracker.onPointRecorded = { [weak self] point, sentViaLive in
-            guard let self, !sentViaLive, let store = self.store else { return }
+        tracker.savePending = { [weak self] points, handoff in
+            guard let self, let store = self.store else { throw CocoaError(.fileWriteUnknown) }
             let rec = self.activeRecording ?? UUID()
+            try store.recordBatch(points, recording: rec, handoff: handoff)
             self.activeRecording = rec
-            try? store.record(point, recording: rec)
             self.state = store.state
         }
         tracker.drainRestoredLivePoints()
@@ -264,7 +265,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             }
         }
 
-        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+        let session = syncSession
         let engine = SyncEngine(api: api, store: store, transport: session)
         let year = Calendar.current.component(.year, from: Date())
         let started = Date()
@@ -340,7 +341,6 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             message = error.localizedDescription
             finishActivity(actID, succeeded: false, phaseTitle: "Abgleich fehlgeschlagen", detail: message, autoHideSeconds: 8)
         }
-        session.finishTasksAndInvalidate()
         state = store.state
         loadCachedStats()
         revision += 1
@@ -365,8 +365,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard let store, let key = DeviceKey.read(), let api = SyncAPI(key: key) else { return }
         loadingStatsYear = year
         defer { loadingStatsYear = nil }
-        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
+        let session = syncSession
         let engine = SyncEngine(api: api, store: store, transport: session)
         if let data = try? await engine.fetchStats(year: year, timeZone: TimeZone.current.identifier),
            let decoded = try? JSONDecoder().decode([String: JSONValue].self, from: data) {
@@ -376,7 +375,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func retrySoon(seconds: Int) {
         retryTask?.cancel()
-        let wait = UInt64(max(10, min(180, seconds)))
+        let wait = UInt64(max(10, min(86400, seconds)))
         retryTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
             guard !Task.isCancelled else { return }
@@ -671,8 +670,10 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func exportTracksAsync(_ trackIDs: [UUID]? = nil, format: ExportFormat) async -> URL? {
         guard let store else { return nil }
+        let original = store.state
         let ids: [UUID]
         if let trackIDs {
+            guard trackIDs.allSatisfy({ original.tracks[$0]?.loaded == true }) else { return nil }
             ids = trackIDs
         } else {
             ids = state.tracks
@@ -715,6 +716,13 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let payload: Data = await Task.detached(priority: .userInitiated) {
             TrackExporter.export(loaded, format: format)
         }.value
+        let latest = store.state
+        guard latest.cursor == original.cursor, latest.zones == original.zones,
+              ids.allSatisfy({ latest.tracks[$0]?.loaded == true }) else {
+            finishActivity(actID, succeeded: false, phaseTitle: "Daten geändert",
+                           detail: "Bitte nach dem Abgleich erneut exportieren.", autoHideSeconds: 4)
+            return nil
+        }
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd-HHmm"
         let name = loaded.count == 1
