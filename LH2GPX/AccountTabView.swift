@@ -205,7 +205,7 @@ struct AccountTabView: View {
                         Label("Alle geladenen Strecken exportieren (\(loadedTrackCount))", systemImage: "doc.badge.arrow.up")
                     }
                 }
-                .disabled(loadedTrackCount == 0 || exporting)
+                .disabled(loadedTrackCount == 0 || exporting || sync.running || sync.state.pendingPrivacyChange)
             }
 
             if !exportNote.isEmpty {
@@ -223,7 +223,7 @@ struct AccountTabView: View {
     // MARK: - Section 4: Privatzonen
 
     private var privacySection: some View {
-        Section("Datenschutz") {
+        Section("Konto & Datenschutz") {
             NavigationLink {
                 PrivacyZonesView()
             } label: {
@@ -232,6 +232,16 @@ struct AccountTabView: View {
                     Spacer()
                     Text("\(sync.state.zones.count)")
                         .foregroundStyle(.secondary)
+                }
+            }
+            if let accURL = URL(string: "https://lh2gpx.devroeber.de/account.html") {
+                Link(destination: accURL) {
+                    Label("Webkonto, Passkeys & Sitzungen", systemImage: "person.badge.key.fill")
+                }
+            }
+            if let privURL = URL(string: "https://lh2gpx.devroeber.de/datenschutz.html") {
+                Link(destination: privURL) {
+                    Label("Datenschutzerklärung", systemImage: "hand.raised.fill")
                 }
             }
         }
@@ -399,6 +409,8 @@ struct OutboxView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(LHTheme.bg)
         .navigationTitle("Ausgangskorb")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -498,6 +510,7 @@ struct PhotoGalleryView: View {
             }
             .padding()
         }
+        .background(LHTheme.bg)
         .navigationTitle("Fotos (\(sync.allPhotos.count))")
         .sheet(isPresented: $cameraOpen) {
             CameraPicker { img, data in
@@ -718,6 +731,8 @@ struct PrivacyZonesView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(LHTheme.bg)
         .navigationTitle("Privatzonen")
         .alert("Privatzone löschen?", isPresented: Binding(
             get: { zoneToDelete != nil },
@@ -775,6 +790,8 @@ struct LegacyServerView: View {
                     .disabled(model.tracking || model.sending || model.pending == 0)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(LHTheme.bg)
         .navigationTitle("Eigener Fremdserver")
         .alert("Punkte an Fremdserver senden?", isPresented: $confirmSend) {
             Button("Abbrechen", role: .cancel) {}

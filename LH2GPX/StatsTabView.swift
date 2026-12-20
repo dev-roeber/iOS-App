@@ -40,9 +40,9 @@ struct StatsTabView: View {
                                         .padding(.top, 48)
                                 } else {
                                     ContentUnavailableView(
-                                        "Noch keine Statistik",
-                                        systemImage: "chart.bar",
-                                        description: Text("Nach dem ersten Abgleich erscheinen hier alle Kennzahlen aus deinem Webkonto.")
+                                        sync.state.lastError != nil ? "Statistik nicht geladen" : "Noch keine Statistik",
+                                        systemImage: sync.state.lastError != nil ? "exclamationmark.triangle" : "chart.bar",
+                                        description: Text(sync.state.lastError ?? "Nach dem ersten Abgleich erscheinen hier alle Kennzahlen aus deinem Webkonto.")
                                     )
                                     Button("Jetzt abgleichen") {
                                         Task {
@@ -51,6 +51,7 @@ struct StatsTabView: View {
                                         }
                                     }
                                     .buttonStyle(.borderedProminent)
+                                    .foregroundStyle(LHTheme.onAccent)
                                 }
                             } else {
                                 overviewCard
@@ -67,6 +68,7 @@ struct StatsTabView: View {
                             }
                         }
                         .padding()
+                        .padding(.bottom, 72)
                     }
                     .background(LHTheme.bg)
                     .refreshable {
@@ -93,6 +95,7 @@ struct StatsTabView: View {
                             }
                         }
                         .disabled(sync.running)
+                        .accessibilityLabel("Statistik aktualisieren")
                     }
                 }
             }
@@ -125,10 +128,12 @@ struct StatsTabView: View {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(active ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .background(active ? LHTheme.accent : LHTheme.surface,
                             in: Capsule())
-                .foregroundStyle(active ? .white : .primary)
+                .overlay(Capsule().stroke(active ? Color.clear : LHTheme.line, lineWidth: 1))
+                .foregroundStyle(active ? LHTheme.onAccent : LHTheme.ink)
         }
         .buttonStyle(.plain)
     }
@@ -201,7 +206,7 @@ struct StatsTabView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(LHTheme.surface2, in: RoundedRectangle(cornerRadius: LHTheme.Radius.control))
     }
 
     // MARK: - Charts
@@ -218,7 +223,7 @@ struct StatsTabView: View {
                         x: .value("Jahr", item.label),
                         y: .value(unitLabel, item.distance)
                     )
-                    .foregroundStyle(Color.accentColor.gradient)
+                    .foregroundStyle(LHTheme.accent.gradient)
                     .cornerRadius(6)
                 }
                 .frame(height: 190)
@@ -240,7 +245,7 @@ struct StatsTabView: View {
                         x: .value("Monat", item.label),
                         y: .value(unitLabel, item.distance)
                     )
-                    .foregroundStyle(Color.accentColor.gradient)
+                    .foregroundStyle(LHTheme.accent.gradient)
                     .cornerRadius(5)
                 }
                 .frame(height: 190)
@@ -327,7 +332,7 @@ struct StatsTabView: View {
                     distributionRow(label: LHFormat.modeName(item.key),
                                     metres: item.value,
                                     fraction: maxVal > 0 ? item.value / maxVal : 0,
-                                    color: .accentColor)
+                                    color: LHTheme.accent)
                 }
             }
             .trackerCard()
@@ -364,7 +369,7 @@ struct StatsTabView: View {
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color(uiColor: .tertiarySystemGroupedBackground))
+                    Capsule().fill(LHTheme.surface2)
                     Capsule().fill(color.gradient)
                         .frame(width: max(6, geo.size.width * min(1, max(0, fraction))))
                 }
