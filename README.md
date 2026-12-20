@@ -1,5 +1,28 @@
 # LH2GPX Tracker
 
+## Tracker am 20.12.2026
+
+Der Tracker liegt in [PR 52](https://github.com/dev-roeber/iOS-App/pull/52) auf `feat/gps-tracker-v0.1` bei `652cdc9`. Der Branch `main` steht noch auf `a09f5b2`. Für die Entwicklung den Tracker-Branch auschecken. Mindestversion laut Projekt ist iOS 17, die Marketingversion ist 2.0.
+
+| Bereich | Was der Tracker kann |
+|---|---|
+| Aufnahme | Lokale GPS-Aufnahme, Einzelmessung und optionaler Live-Versand. Akkuschonend, Normal und Hochfrequenz verwenden 30, 10 und 5 Sekunden als Mindestabstand. Die Sendeintervalle sind 45, 15 und 5 Sekunden. Das Betriebssystem bestimmt, wann Messungen eintreffen. |
+| Karte | Aktuelle Route, geladene Strecken, Details, Fotos, Privatzonen und Einzelexport. Die Kartenansicht berücksichtigt bis zu 120 geladene Strecken. |
+| Statistik | Auswertungen aus dem Webkonto für einzelne Jahre und den Gesamtzeitraum, Monatsverläufe, häufige Orte und Rekorde. |
+| Konto | Kopplung, Ausgangskorb, Vollabgleich, WLAN-Regel, Galerie, Privatzonen, Design und Einheiten. Import von GPX, GeoJSON, KML und Takeout-JSON. Export von GPX, GeoJSON, KML und CSV. |
+
+### Webkonto verbinden
+
+Auf [LH2GPX Web](https://lh2gpx.devroeber.de/) die Gerätekopplung starten. QR-Code scannen oder Code eingeben und das Gerät im Browser bestätigen. Empfang von Live-Punkten und App-Abgleich haben separate Freigaben. Der Tracker hält lokal eine Kopie der Serverdaten und ausstehende Änderungen. Der [API-Vertrag](https://github.com/dev-roeber/LH2GPX_Webseite/blob/5026836/docs/SYNC-API.md) beschreibt den Ausgangsstand. Technisch maßgeblich sind `SyncCore.swift`, `WebPairing.swift` und das Web-Backend. Fotos und Strecken können je nach Netzwerk noch ausstehen.
+
+### Prüfung und Grenzen
+
+[GitHub Actions](https://github.com/dev-roeber/iOS-App/actions/runs/50553535899) meldet Erfolg für den geprüften Commit. Zum Nachprüfen dienen `swift test` und der Simulator-Build aus `.github/workflows/ci.yml`. Signierung, TestFlight-Verfügbarkeit und Verhalten auf echten Geräten sind für diesen Commit separat nachzuweisen. Siehe [Produktstand und Risiken](docs/PRODUCT.md) und [Xcode Cloud](docs/XCODE-CLOUD.md).
+
+## Historie des Neustarts
+
+Die folgenden Angaben dokumentieren frühere Entwicklungsstände. Aussagen zu fehlender API, ausstehender Erstkopplung, Messintervallen und Bedienung beziehen sich auf die jeweilige ältere Fassung.
+
 ## Neustart · 16.12.2026
 
 Entwicklungsstand der neu ausgerichteten iOS-App: **0.1.0 – erster Quellcode-Prototyp (Abnahme offen)**.

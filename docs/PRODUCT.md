@@ -20,7 +20,21 @@
 - Apple Watch als Companion und eigenständig; lokale Aufbewahrung individuell einstellbar.
 - Weitere Produktideen zur Auswahl gewünscht. Die obigen Anforderungen sind Zielumfang, nicht bereits implementierte Funktionen.
 
-## Ist-Stand dieses Entwicklungsbranches
+## Abgleich vom 20.12.2026 · `652cdc9`
+
+Der [Funktionsstand](../README.md) umfasst die vier Tabs und den Abgleich mit LH2GPX Web. Die Anforderungen vom 16.12. sind Zielumfang. Für die eingebaute Webanbindung sind QR-Kopplung, HTTPS und Gerätefreigaben implementiert. Die Aufzeichnung kann unabhängig vom Live-Versand laufen.
+
+### Befunde und Abnahmekriterien
+
+1. **Ungesendete Punkte beim Ausschalten.** In `RecordingTabView` ruft „Aus“ die Methode `stopLive()` auf. Sie leert standardmäßig den Puffer. `SyncModel.attach` überspringt Punkte, die dem Live-Puffer übergeben wurden. Offline aufzeichnen, Live ausschalten, Aufnahme beenden und nach Neustart jeden Punkt lokal nachweisen. Versand erst mit passender Freigabe.
+2. **Wiederherstellung.** `drainRestoredLivePoints` entfernt die Quelldatei vor der Übernahme. `try? store.record` unterdrückt Schreibfehler. Unterbrechung und vollen Speicher simulieren. Erst nach dauerhaft bestätigter Übernahme darf die Quelle entfallen.
+3. **Privatzonen.** Der Änderungsfeed setzt `loaded` zurück. Die Einzelansicht liest die alte Punktdatei direkt. Nach einer Zonenänderung ohne WLAN prüfen, dass weder Detailansicht noch Einzelexport veraltete Koordinaten zeigen.
+4. **Große Konten.** Bei mehr als einer fehlenden Strecke lädt `loadAllPoints` sämtliche sichtbaren Strecken in eine Data-Antwort. Speicher, Datenmenge und Wiederaufnahme messen. Wiederholte Zonenanlage nach verlorener Antwort auf Duplikate prüfen.
+5. **Geräteabnahme.** Sperrbildschirm, Hintergrundbetrieb, Netzwechsel, Widerruf, Neustart, Energiebedarf, Upgrade und Export auf iPhone und iPad prüfen.
+
+Noch offen sind insbesondere unabhängige Versandjournale für mehrere Empfänger, zusätzliche Sensoren, Apple-Watch-Target und Systemintegrationen. WeatherKit und CloudKit sind als Berechtigungen vorbereitet. Für den aktuellen Abgleich ist das Webkonto maßgeblich. CarPlay und zusätzliche Signing-Ressourcen erfordern gesonderte Prüfung.
+
+## Historischer Zwischenstand vom 16.12.2026
 
 Vorläufige Basis iOS/iPadOS 17, iPhone/iPad-Zielfamilie, Apple-MapKit-Ansicht des letzten akzeptierten Punkts, GPS-Mindestintervall 1–300 s in der UI (Standard 10 s; pro App-Lauf, nicht persistent). Manual-Tracking und manuelle Einzelziel-Testübermittlung aus 0.1.0; Hintergrundmodus eingerichtet, nicht auf Gerät bestätigt. CloudKit-/Push-/WeatherKit-Entitlements aus der archivierten v2-Konfiguration wieder eingebunden, keine Änderung an Apple Developer Portal, Production-Schema oder Cloud-Daten. Noch kein WeatherKit-Abruf, keine CloudKit-Synchronisierung, kein watchOS-Target, kein vollständiges Liquid-Glass-Redesign. Native Standard-Controls; Systemdesign auf aktuellen OS-Versionen abhängig von SDK und Laufzeit. Erster TestFlight-Build auf ausdrücklichen Nutzerauftrag ausstehend; GitHub-Core- und unsignierter Simulator-Build des letzten Code-Commits 8400388 erfolgreich (Push-Run 49876058372). Signierter Apple-Archiv-Build und Geräteabnahme offen.
 
@@ -34,6 +48,6 @@ Vorläufige Basis iOS/iPadOS 17, iPhone/iPad-Zielfamilie, Apple-MapKit-Ansicht d
 6. Apple Watch: Companion-Target, eigene GPS-Sitzung, eigenständige Offline-Pufferung, WatchConnectivity, Schutz vor doppelter Aufzeichnung; Gerätegrenzen und Batterietests.
 7. App-Store-Hardening: reale iPhone/iPad/Watch-Tests, Energie-/Offline-/Upgrade-/Berechtigungsabnahme, Datenschutzangaben, Accessibility, Lokalisierung, App-Store-Metadaten. Keine automatische Veröffentlichung.
 
-## Offene Produktentscheidungen
+## Zum damaligen Zeitpunkt offene Produktentscheidungen
 
 Priorisierung der Empfänger, konkrete Protokollversionen, API-Verträge und Authentifizierung; geräteabhängige Messraten und Berechtigungen; Standardwerte und Aufbewahrungsregeln, CloudKit-Konflikte und Sync-Einwilligung; Mindest-OS, Verhalten bei reduzierter Genauigkeit und weitere Produktideen. Mögliche CarPlay-Freigabe und Watch-Signing gesondert prüfen. Bis zur Freigabe keine produktiven Endpunkte vorkonfigurieren oder automatische Standortweitergabe aktivieren.
