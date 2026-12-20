@@ -200,26 +200,11 @@ struct MapTabView: View {
         lines = built
     }
 
-    /// Splits a track's points on segment changes or >5 min GPS/privacy gaps to prevent straight spiderweb lines.
+    /// Never draw through a privacy gap, even if it lasted just a few seconds.
     nonisolated static func splitSegments(_ rows: [[Double?]]) -> [[CLLocationCoordinate2D]] {
-        var chunks: [[CLLocationCoordinate2D]] = []
-        var current: [CLLocationCoordinate2D] = []
-        var prevSeg: Int?
-        var prevMs: Double?
-        for row in rows {
-            guard row.count >= 5, let segD = row[0], let ms = row[2], let lat = row[3], let lon = row[4] else { continue }
-            let seg = Int(segD)
-            let gap = (prevSeg != nil && prevSeg != seg) || (prevMs != nil && (ms - prevMs!) > 300_000)
-            if gap && !current.isEmpty {
-                chunks.append(current)
-                current = []
-            }
-            current.append(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-            prevSeg = seg
-            prevMs = ms
+        TrackPoint.sections(rows.compactMap(TrackPoint.init)).map { section in
+            section.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
         }
-        if !current.isEmpty { chunks.append(current) }
-        return chunks
     }
 }
 

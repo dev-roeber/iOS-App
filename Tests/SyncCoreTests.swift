@@ -375,6 +375,20 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertEqual(semRes.first?.fixes.count, 2)
     }
 
+    func testShortPrivacyGapIsNotAConnectingLine() throws {
+        let rows: [[Double?]] = [[0, 0, 1000, 53, 8, 10], [0, 2, 11000, 53.001, 8, 25]]
+        let points = rows.compactMap(TrackPoint.init)
+        XCTAssertEqual(TrackPoint.sections(points).count, 2)
+        XCTAssertEqual(TrackAnalytics.summarize(rows: rows).distanceMetres, 0)
+        let tracks = [ExportableTrack(id: UUID(), name: "Gap", points: points)]
+        let gpx = String(decoding: TrackExporter.export(tracks, format: .gpx), as: UTF8.self)
+        XCTAssertEqual(gpx.components(separatedBy: "<trkseg>").count, 3)
+        for format in [ExportFormat.kml, .geojson] {
+            let output = String(decoding: TrackExporter.export(tracks, format: format), as: UTF8.self)
+            XCTAssertFalse(output.contains("LineString"))
+        }
+    }
+
     func testTrackExporterAndAnalytics() throws {
         let rows: [[Double?]] = [
             [0, 0, 1_700_000_000_000, 53.100, 8.200, 10],
