@@ -27,6 +27,7 @@ struct TrackerApp: App {
     var body: some Scene {
         WindowGroup {
             MainTabView(model: model)
+                .id(sync.workspaceID)
                 .tint(LHTheme.accent)
                 .preferredColorScheme(preferredScheme)
                 .environmentObject(sync)

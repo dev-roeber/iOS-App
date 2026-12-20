@@ -48,7 +48,7 @@ struct AccountTabView: View {
             .background(LHTheme.bg)
             .navigationTitle("Konto")
             .navigationBarTitleDisplayMode(.inline)
-            .alert("Voll-Abgleich vom Server?", isPresented: $confirmFullSync) {
+            .alert("Webdaten neu laden?", isPresented: $confirmFullSync) {
                 Button("Abbrechen", role: .cancel) {}
                 Button("Neu laden", role: .destructive) {
                     Task { await sync.forceFullSync() }
@@ -71,19 +71,19 @@ struct AccountTabView: View {
         }
     }
 
-    // MARK: - Section 1: Webkonto & Sync
+    // MARK: - Section 1: Webkonto & App-Abgleich
 
     private var webAccountSection: some View {
         Section {
             NavigationLink {
-                WebPairingView()
+                WebPairingView(model: model)
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: sync.paired ? "checkmark.seal.fill" : "qrcode")
                         .font(.title3)
                         .foregroundStyle(sync.paired ? .green : .orange)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(sync.paired ? "Webkonto verbunden" : "Mit Webkonto verbinden")
+                        Text(sync.paired ? "Geräteschlüssel gespeichert" : "Mit Webkonto verbinden")
                             .font(.body.weight(.semibold))
                         Text(sync.paired ? "lh2gpx.devroeber.de" : "QR-Code scannen oder Einmalcode eingeben")
                             .font(.caption)
@@ -132,12 +132,12 @@ struct AccountTabView: View {
                 Button(role: .destructive) {
                     confirmFullSync = true
                 } label: {
-                    Label("Voll-Abgleich vom Server", systemImage: "arrow.clockwise.icloud")
+                    Label("Webdaten neu laden", systemImage: "arrow.clockwise.icloud")
                 }
                 .disabled(sync.running)
             }
         } header: {
-            Text("Webkonto & Sync")
+            Text("Webkonto & App-Abgleich")
         } footer: {
             Text("Der Server ist immer die führende Datenquelle. Änderungen auf der Website und in der App werden automatisch abgeglichen.")
         }

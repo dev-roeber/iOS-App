@@ -146,6 +146,14 @@ struct SyncState: Codable, Equatable, Sendable {
     var pendingPrivacyChange: Bool {
         outbox.contains { if case .zone = $0 { return true }; return false }
     }
+    var statusLabel: String {
+        if lastError != nil { return "Abgleich prüfen" }
+        if !outbox.isEmpty { return "\(outbox.count) warten" }
+        if tracks.values.contains(where: { !$0.loaded }) || photos.values.contains(where: { !$0.loaded }) {
+            return "Downloads offen"
+        }
+        return lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen"
+    }
     var lastSync: Date?
     var lastError: String?
 }
@@ -172,6 +180,26 @@ final class SyncStore: @unchecked Sendable {
     var state: SyncState {
         lock.lock(); defer { lock.unlock() }
         return _state
+    }
+
+    static func current(in support: URL) throws -> SyncStore {
+        let marker = support.appendingPathComponent("SyncWorkspace")
+        guard FileManager.default.fileExists(atPath: marker.path) else {
+            return try SyncStore(root: support.appendingPathComponent("WebkontoSyncV1"))
+        }
+        let name = try String(contentsOf: marker, encoding: .utf8)
+        guard let id = UUID(uuidString: name) else { throw CocoaError(.fileReadCorruptFile) }
+        return try SyncStore(root: support.appendingPathComponent(id.uuidString))
+    }
+
+    // Prepare the new directory before committing the pointer. The old copy is
+    // retained for recovery, never opened through a different pairing.
+    func separateWorkspace() throws -> SyncStore {
+        let support = root.deletingLastPathComponent()
+        let id = UUID().uuidString
+        let fresh = try SyncStore(root: support.appendingPathComponent(id))
+        try Data(id.utf8).write(to: support.appendingPathComponent("SyncWorkspace"), options: .atomic)
+        return fresh
     }
 
     init(root: URL) throws {
@@ -341,6 +369,8 @@ final class SyncStore: @unchecked Sendable {
             s.tracks = [:]
             s.photos = [:]
             s.zones = [:]
+            s.settings = [:]
+            s.lastSync = nil
             s.lastError = nil
         }
     }
@@ -348,6 +378,7 @@ final class SyncStore: @unchecked Sendable {
     // MARK: Applying the server feed (server wins)
 
     func apply(_ page: SyncPage, activeRecording: UUID? = nil) throws {
+        guard !page.more || page.cursor != state.cursor else { throw URLError(.cannotParseResponse) }
         var removed: [URL] = []
         try update { s in
             for c in page.changes {
@@ -927,8 +958,8 @@ struct SyncEngine: Sendable {
                 }
             }
             try store.update {
-                $0.lastSync = Date()
-                $0.lastError = summary.rejectedReason
+                if !summary.throttled && summary.rejectedReason == nil { $0.lastSync = Date() }
+                $0.lastError = summary.throttled ? "Abgleich pausiert (Server-Limit)" : summary.rejectedReason
             }
         } catch {
             try? store.update { $0.lastError = error.localizedDescription }

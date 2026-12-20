@@ -52,6 +52,28 @@ final class SyncCoreTests: XCTestCase {
                  latitude: 53.1, longitude: 8.2, horizontalAccuracy: 5, altitude: 10, speed: 1)
     }
 
+    func testDisconnectSeparatesCacheAndOutboxAcrossRestart() throws {
+        let support = try store().root
+        let old = try SyncStore.current(in: support)
+        try old.enqueue(.settings(["units": .string("mi")]))
+        let fresh = try old.separateWorkspace()
+        let reopened = try SyncStore.current(in: support)
+        XCTAssertEqual(reopened.root.path, fresh.root.path)
+        XCTAssertTrue(reopened.state.outbox.isEmpty)
+        XCTAssertEqual(try SyncStore(root: old.root).state.outbox.count, 1)
+    }
+
+    func testResetAndStalledFeedCannotReportSuccess() throws {
+        let s = try store()
+        XCTAssertEqual(s.state.statusLabel, "Noch kein Abgleich")
+        try s.update { $0.lastSync = Date(); $0.lastError = "Offline"; $0.settings["units"] = .string("mi") }
+        XCTAssertEqual(s.state.statusLabel, "Abgleich prüfen")
+        XCTAssertThrowsError(try s.apply(SyncPage(changes: [], more: true, cursor: "")))
+        try s.resetForFullSync()
+        XCTAssertTrue(s.state.settings.isEmpty)
+        XCTAssertNil(s.state.lastSync)
+    }
+
     func testDurableHandoffSurvivesReplayAndSplits() throws {
         let s = try store()
         let input = (0..<2001).map(point)

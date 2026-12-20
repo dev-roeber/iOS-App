@@ -100,8 +100,8 @@ struct RecordingTabView: View {
                     .foregroundStyle(model.tracking ? Color.orange : Color.mint)
                 Spacer()
                 HStack(spacing: 6) {
-                    Circle().fill(sync.paired ? (sync.running ? Color.yellow : Color.green) : Color.gray).frame(width: 8, height: 8)
-                    Text(sync.paired ? (sync.waiting > 0 ? "\(sync.waiting) warten" : "Synchron") : "Nicht gekoppelt")
+                    Circle().fill(sync.paired ? (sync.running || sync.state.statusLabel != "Abgeglichen" ? Color.yellow : Color.green) : Color.gray).frame(width: 8, height: 8)
+                    Text(sync.paired ? (sync.running ? "Abgleich läuft" : sync.state.statusLabel) : "Nicht gekoppelt")
                         .font(.caption.weight(.medium))
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4)

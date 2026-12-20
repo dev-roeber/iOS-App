@@ -100,7 +100,17 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             let dir = support.appendingPathComponent("WebkontoSyncV1", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes:
                 [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-            store = try? SyncStore(root: dir)
+            do {
+                let current = try SyncStore.current(in: support)
+                let old = current.state
+                let hasAccountData = old.lastSync != nil || !old.cursor.isEmpty || !old.tracks.isEmpty ||
+                    !old.photos.isEmpty || !old.zones.isEmpty || !old.settings.isEmpty
+                if DeviceKey.absent && hasAccountData {
+                    store = try current.separateWorkspace()
+                } else {
+                    store = current
+                }
+            } catch { store = nil }
         }
         state = store?.state ?? SyncState()
         message = state.lastError ?? (state.lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen")
@@ -114,6 +124,27 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private lazy var syncSession = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+    @Published private(set) var workspaceID = UUID()
+
+    func disconnect() throws {
+        guard let previous = store, !running, loadingStatsYear == nil, activity?.state != .running else { throw CocoaError(.fileWriteUnknown) }
+        let fresh = try previous.separateWorkspace()
+        retryTask?.cancel()
+        pendingResync = false
+        activeRecording = nil
+        store = fresh
+        state = fresh.state
+        statsByYear = [:]
+        activity = nil
+        message = "Noch kein Abgleich"
+        workspaceID = UUID()
+        revision += 1
+        guard DeviceKey.remove() else {
+            message = "Geräteschlüssel konnte nicht entfernt werden. Erneut trennen."
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
     var paired: Bool { DeviceKey.present }
     var bulkAllowed: Bool { onWiFi || allowCellular }
     var waiting: Int { state.outbox.count }
@@ -354,7 +385,11 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// Server is always source of truth: clear local cursor/cache and pull everything cleanly.
     func forceFullSync() async {
         guard !running, let store else { return }
-        try? store.resetForFullSync()
+        do { try store.resetForFullSync() }
+        catch {
+            message = "Webdaten konnten nicht zurückgesetzt werden. Speicher prüfen."
+            return
+        }
         state = store.state
         revision += 1
         await sync(manual: true)
@@ -369,6 +404,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let engine = SyncEngine(api: api, store: store, transport: session)
         if let data = try? await engine.fetchStats(year: year, timeZone: TimeZone.current.identifier),
            let decoded = try? JSONDecoder().decode([String: JSONValue].self, from: data) {
+            guard self.store === store else { return }
             statsByYear[year] = decoded
         }
     }
