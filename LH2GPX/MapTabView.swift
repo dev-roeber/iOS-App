@@ -20,6 +20,31 @@ struct MapTabView: View {
     @State private var selectedPhoto: SyncModel.GalleryPhoto?
     @State private var selectedTrackID: UUID?
     @State private var confirmDeletePhoto: SyncModel.GalleryPhoto?
+    @AppStorage("lh2gpx_map_style") private var mapStyleChoice = "standard"
+
+    private var resolvedMapStyle: MapStyle {
+        switch mapStyleChoice {
+        case "hybrid": return .hybrid(elevation: .realistic)
+        case "imagery": return .imagery(elevation: .realistic)
+        default: return .standard(elevation: .realistic)
+        }
+    }
+
+    private var mapStyleLabel: String {
+        switch mapStyleChoice {
+        case "hybrid": return "Hybrid"
+        case "imagery": return "Satellit"
+        default: return "Standard"
+        }
+    }
+
+    private func cycleMapStyle() {
+        switch mapStyleChoice {
+        case "standard": mapStyleChoice = "hybrid"
+        case "hybrid": mapStyleChoice = "imagery"
+        default: mapStyleChoice = "standard"
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -62,25 +87,38 @@ struct MapTabView: View {
                         }
                     }
                 }
-                .mapStyle(.standard(elevation: .realistic))
+                .mapStyle(resolvedMapStyle)
                 .mapControls {
                     MapUserLocationButton()
                     MapCompass()
                     MapScaleView()
                 }
 
-                // Compact top overlay pill (never collides with Apple Maps logo or floating tab bar)
-                Button { showTracksSheet = true } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "list.bullet")
-                        Text(sync.state.tracks.count > 120
-                             ? "120 / \(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos"
-                             : "\(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos")
-                            .font(.caption.weight(.semibold))
+                // Compact top overlay pills (never collide with Apple Maps logo or floating tab bar)
+                HStack(spacing: 8) {
+                    Button { showTracksSheet = true } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "list.bullet")
+                            Text(sync.state.tracks.count > 120
+                                 ? "120 / \(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos"
+                                 : "\(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(LHTheme.line, lineWidth: 0.75))
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(LHTheme.line, lineWidth: 0.75))
+                    Button(action: cycleMapStyle) {
+                        HStack(spacing: 5) {
+                            Image(systemName: mapStyleChoice == "standard" ? "map" : "globe.europe.africa.fill")
+                            Text(mapStyleLabel)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(LHTheme.line, lineWidth: 0.75))
+                    }
+                    .accessibilityLabel("Kartenstil wechseln: \(mapStyleLabel)")
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
@@ -348,8 +386,16 @@ struct TrackDetailView: View {
                     }
 
                     if m.elevationProfile.count >= 2 {
+                        let minAlt = m.elevationProfile.map(\.altitudeMetres).min() ?? 0
+                        let maxAlt = m.elevationProfile.map(\.altitudeMetres).max() ?? 0
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Höhenprofil").font(.headline)
+                            HStack {
+                                Text("Höhenprofil").font(.headline)
+                                Spacer()
+                                Text("Min \(LHFormat.altitude(minAlt, miles: sync.usesMiles)) · Max \(LHFormat.altitude(maxAlt, miles: sync.usesMiles))")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
                             Chart(m.elevationProfile) { sample in
                                 AreaMark(
                                     x: .value("Distanz", sync.usesMiles ? sample.distanceMetres / 1609.344 : sample.distanceMetres / 1000),
