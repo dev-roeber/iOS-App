@@ -18,6 +18,7 @@ let package = Package(
                 "StatsTabView.swift",
                 "AccountTabView.swift",
                 "ProgressBannerView.swift",
+                "LiveActivitySupport.swift",
                 "Assets.xcassets"
             ],
             sources: ["TrackerCore.swift", "WebPairing.swift", "SyncCore.swift", "TrackIO.swift"]

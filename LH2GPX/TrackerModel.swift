@@ -252,7 +252,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 horizontalAccuracy: item.horizontalAccuracy,
                 altitude: item.verticalAccuracy >= 0 ? item.altitude : nil, speed: nil)
             guard TrackerPolicy.accepts(point, after: nil, now: Date()),
-                  let batch = LiveBatch(points: [point], consentSince: since) else { continue }
+                  let batch = LiveBatch(points: [point], consentSince: since, batteryPercent: currentBatteryPercent()) else { continue }
             singlePoint = point
             singleBatch = batch
             endMeasurement("Gemessen. Bereit zum Senden.")
@@ -336,7 +336,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 if batch == nil && !self.livePoints.isEmpty {
                     let chunk = Array(self.livePoints.prefix(128))
                     let earliest = chunk.map(\.recordedAt).min() ?? since
-                    batch = LiveBatch(points: chunk, consentSince: min(since, earliest))
+                    batch = LiveBatch(points: chunk, consentSince: min(since, earliest), batteryPercent: currentBatteryPercent())
                 }
                 if let outgoing = batch {
                     // Keychain is AfterFirstUnlockThisDeviceOnly, so read() stays available with locked screen.
@@ -401,7 +401,28 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         }
     }
 
-    // MARK: - Recording lifecycle
+    private func currentBatteryPercent() -> Int? {
+        #if canImport(UIKit)
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let level = UIDevice.current.batteryLevel
+        return level >= 0 ? Int((level * 100).rounded()) : nil
+        #else
+        return nil
+        #endif
+    }
+
+    private func updateLiveActivity() {
+        guard tracking else { return }
+        let dist = sessionDistanceMetres
+        let dur = max(0, Int(Date().timeIntervalSince(sessionStart ?? Date())))
+        LiveActivityBridge.update(
+            distanceMetres: dist,
+            durationSeconds: dur,
+            pointCount: acceptedThisSession,
+            liveActive: liveSince != nil,
+            profileTitle: profile.title
+        )
+    }
 
     func start(withLive: Bool = false) {
         guard storageReady, !measuring, !singleSending, !tracking, !requestingPermission else { return }
@@ -445,9 +466,11 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             liveRequestedOnStart = false
             if DeviceKey.present { startLive() }
         }
+        LiveActivityBridge.start(profileTitle: profile.title, liveActive: liveSince != nil)
     }
 
     func stop() {
+        LiveActivityBridge.end()
         if measuring { endMeasurement("Messung beendet.") }
         let hadLive = liveSince != nil
         stopLive(hadLive && !livePoints.isEmpty ? "Aufnahme beendet · \(livePoints.count) Punkte werden synchronisiert." : "Live-Senden ist aus.",
@@ -529,6 +552,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             }
             sessionPoints.append(point)
             if sessionPoints.count > 10_000 { sessionPoints.removeFirst(sessionPoints.count - 10_000) }
+            updateLiveActivity()
 
             let sentViaLive: Bool
             if let since = liveSince, point.recordedAt >= since {

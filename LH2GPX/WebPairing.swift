@@ -45,18 +45,26 @@ struct LiveBatch: Encodable {
     struct Fix: Encodable {
         let lat, lon: Double
         let time: Date
+        let accuracy_m: Double?
         let altitude: Double?
     }
     let batch = UUID()
     let consent = true
+    let battery_percent: Int?
     let points: [Fix]
 
-    init?(points: [GPSPoint], consentSince: Date?) {
+    init?(points: [GPSPoint], consentSince: Date?, batteryPercent: Int? = nil) {
         guard let since = consentSince, (1...128).contains(points.count),
               points.allSatisfy({ $0.isValid && $0.recordedAt >= since }) else { return nil }
+        self.battery_percent = batteryPercent.flatMap { (0...100).contains($0) ? $0 : nil }
         self.points = points.map {
-            Fix(lat: $0.latitude, lon: $0.longitude, time: $0.recordedAt,
-                altitude: $0.altitude.flatMap { (-12000...100000).contains($0) ? $0 : nil })
+            Fix(
+                lat: $0.latitude,
+                lon: $0.longitude,
+                time: $0.recordedAt,
+                accuracy_m: (0...100000).contains($0.horizontalAccuracy) ? $0.horizontalAccuracy : nil,
+                altitude: $0.altitude.flatMap { (-12000...100000).contains($0) ? $0 : nil }
+            )
         }
     }
 

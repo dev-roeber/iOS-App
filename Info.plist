@@ -7,4 +7,19 @@
 <key>NSCameraUsageDescription</key><string>Scanne den Kopplungscode von LH2GPX Web oder nimm Fotos auf. Fotos werden mit ihrem Aufnahmeort in dein Webkonto übertragen, sobald du den Abgleich erlaubt hast.</string>
 <key>NSPhotoLibraryUsageDescription</key><string>Wähle vorhandene Fotos aus deiner Mediathek, um sie inklusive Aufnahmezeit und Aufnahmeort mit deinem LH2GPX-Webkonto abzugleichen.</string>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>de.roeber.lh2gpx.sync</string><string>de.roeber.lh2gpx.sync.processing</string></array>
+<key>NSSupportsLiveActivities</key><true/>
+<key>LSSupportsOpeningDocumentsInPlace</key><true/>
+<key>CFBundleDocumentTypes</key>
+<array>
+ <dict>
+  <key>CFBundleTypeName</key><string>GPS &amp; Timeline Dateien</string>
+  <key>LSHandlerRank</key><string>Alternate</string>
+  <key>LSItemContentTypes</key>
+  <array>
+   <string>public.json</string>
+   <string>public.xml</string>
+   <string>com.topografix.gpx</string>
+  </array>
+ </dict>
+</array>
 </dict></plist>

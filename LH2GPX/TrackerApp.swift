@@ -34,6 +34,14 @@ struct TrackerApp: App {
                     DeviceKey.migrateIfNeeded()
                     sync.attach(model)
                 }
+                .onOpenURL { url in
+                    guard url.isFileURL else { return }
+                    Task {
+                        let accessing = url.startAccessingSecurityScopedResource()
+                        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                        _ = await sync.importFile(url: url)
+                    }
+                }
         }
         .onChange(of: phase) { _, now in
             if now == .active {
