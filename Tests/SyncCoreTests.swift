@@ -63,6 +63,16 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertEqual(restored.state.nextSeq[rec], 2001)
     }
 
+    func testUnconfirmedZoneBlocksCachedPoints() throws {
+        let s = try store()
+        let id = UUID()
+        try s.update { $0.tracks[id] = SyncTrack(client: nil, first: nil, last: nil, points: 1, loaded: true) }
+        try Data("[[0,0,1,1,1,null]]".utf8).write(to: s.pointsFile(id))
+        XCTAssertEqual(s.points(id).count, 1)
+        try s.enqueue(.zone(lat: 1, lon: 1, radius: 25))
+        XCTAssertTrue(s.points(id).isEmpty)
+    }
+
     func testFailedStorageDoesNotAdvanceReceiptOrSequence() throws {
         let s = try store()
         let path = s.root.appendingPathComponent("state.json")

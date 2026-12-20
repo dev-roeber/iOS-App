@@ -449,7 +449,8 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func enqueue(_ item: SyncOutgoing) {
         guard let store else { return }
-        try? store.enqueue(item)
+        do { try store.enqueue(item) }
+        catch { message = "Änderung konnte nicht gespeichert werden."; return }
         state = store.state
         revision += 1
         Task { await sync() }
@@ -671,6 +672,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     func exportTracksAsync(_ trackIDs: [UUID]? = nil, format: ExportFormat) async -> URL? {
         guard let store else { return nil }
         let original = store.state
+        guard !running, !original.pendingPrivacyChange else { return nil }
         let ids: [UUID]
         if let trackIDs {
             guard trackIDs.allSatisfy({ original.tracks[$0]?.loaded == true }) else { return nil }
@@ -717,7 +719,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             TrackExporter.export(loaded, format: format)
         }.value
         let latest = store.state
-        guard latest.cursor == original.cursor, latest.zones == original.zones,
+        guard !running, !latest.pendingPrivacyChange, latest.cursor == original.cursor, latest.zones == original.zones,
               ids.allSatisfy({ latest.tracks[$0]?.loaded == true }) else {
             finishActivity(actID, succeeded: false, phaseTitle: "Daten geändert",
                            detail: "Bitte nach dem Abgleich erneut exportieren.", autoHideSeconds: 4)

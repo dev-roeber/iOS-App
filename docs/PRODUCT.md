@@ -51,3 +51,12 @@ Vorläufige Basis iOS/iPadOS 17, iPhone/iPad-Zielfamilie, Apple-MapKit-Ansicht d
 ## Zum damaligen Zeitpunkt offene Produktentscheidungen
 
 Priorisierung der Empfänger, konkrete Protokollversionen, API-Verträge und Authentifizierung; geräteabhängige Messraten und Berechtigungen; Standardwerte und Aufbewahrungsregeln, CloudKit-Konflikte und Sync-Einwilligung; Mindest-OS, Verhalten bei reduzierter Genauigkeit und weitere Produktideen. Mögliche CarPlay-Freigabe und Watch-Signing gesondert prüfen. Bis zur Freigabe keine produktiven Endpunkte vorkonfigurieren oder automatische Standortweitergabe aktivieren.
+
+## Entwicklungszweig feat/gps-tracker-w2-20261220
+
+Die oben beschriebenen Risiken wurden im separaten W2-Zweig bearbeitet. Die ursprüngliche Fassung 652cdc9 bleibt der Vergleichsstand.
+
+- Die Live-Warteschlange wird als zusammenhängender Schreibvorgang übergeben. Eine gespeicherte Kennung verhindert eine doppelte Übernahme desselben Puffers nach einem Abbruch. Fehler stoppen die Aufnahme mit einem Hinweis. Wenn der Speicher vollständig ausgefallen ist, kann auch der letzte Punkt nicht garantiert werden.
+- Ungültige Streckendateien und ausstehende neue Privatzonen sperren den Zugriff auf die Punkte. Die Freigabe erstellter Exporte wird beim Abgleich zurückgesetzt. Bereits extern gespeicherte Dateien kann die App nicht zurückholen.
+- Der Sammelabruf ist auf vollständig ungeladene Sammlungen bis 100000 sichtbare Punkte begrenzt. Große Einzelstrecken werden seitenweise in eine temporäre Datei geschrieben. Bis zu drei Fotos und die zwei Statistikzeiträume können parallel geladen werden. Die App verwendet eine gemeinsame Sitzung für den Abgleich und berücksichtigt Retry-After in Sekunden.
+- Offen bleiben Geräteabnahme, Messung des Energiebedarfs, Dateiverhalten unter Speicherdruck und echte Konten mit langen Strecken.

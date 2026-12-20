@@ -393,7 +393,7 @@ struct TrackDetailView: View {
                     .onChange(of: exportFormat) { _, _ in
                         exportURL = nil
                     }
-                    if let url = exportURL {
+                    if let url = exportURL, !sync.running, !sync.state.pendingPrivacyChange {
                         ShareLink(item: url) {
                             Label("Als \(exportFormat.displayName) teilen / sichern", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
@@ -416,7 +416,7 @@ struct TrackDetailView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(exporting || track?.loaded != true)
+                        .disabled(exporting || sync.running || sync.state.pendingPrivacyChange || track?.loaded != true)
                     }
                 }
                 .trackerCard()

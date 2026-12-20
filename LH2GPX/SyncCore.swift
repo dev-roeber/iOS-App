@@ -143,6 +143,9 @@ struct SyncState: Codable, Equatable, Sendable {
     var nextSeq: [UUID: Int] = [:]
     // A replay of the same durable live queue after a crash must not enqueue it twice.
     var lastHandoff: UUID?
+    var pendingPrivacyChange: Bool {
+        outbox.contains { if case .zone = $0 { return true }; return false }
+    }
     var lastSync: Date?
     var lastError: String?
 }
@@ -210,14 +213,14 @@ final class SyncStore: @unchecked Sendable {
     /// Checks lowercase filename first and falls back to uppercase for upgrades from older builds.
     func points(_ track: UUID) -> [[Double?]] {
         let snapshot = state
-        guard snapshot.tracks[track]?.loaded == true else { return [] }
+        guard !snapshot.pendingPrivacyChange, snapshot.tracks[track]?.loaded == true else { return [] }
         let lower = pointsFile(track)
         let legacy = root.appendingPathComponent("points/\(track.uuidString).json")
         let data = (try? Data(contentsOf: lower)) ?? (try? Data(contentsOf: legacy))
         guard let data else { return [] }
         let rows = (try? JSONDecoder().decode([[Double?]].self, from: data)) ?? []
         let current = state
-        guard current.cursor == snapshot.cursor, current.tracks[track]?.loaded == true else { return [] }
+        guard !current.pendingPrivacyChange, current.cursor == snapshot.cursor, current.tracks[track]?.loaded == true else { return [] }
         return rows
     }
 
@@ -630,7 +633,7 @@ struct SyncEngine: Sendable {
         onProgress: (@Sendable (SyncProgress) -> Void)?
     ) async throws {
         let path = "tracks/\(id.uuidString.lowercased())/points"
-        if expectedPoints <= 150_000 {
+        if expectedPoints <= 50_000 {
             do {
                 let data = try await call(try api.request("GET", path))
                 bytes += Int64(data.count)
@@ -642,7 +645,15 @@ struct SyncEngine: Sendable {
             }
         }
         let pageSize = 50_000
-        var combined: [[Double?]] = []
+        // Keep only one decoded page in memory. Publish only after the final page.
+        let target = store.pointsFile(id)
+        let temporary = target.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".part")
+        try Data("[".utf8).write(to: temporary, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let output = try FileHandle(forWritingTo: temporary)
+        defer { try? output.close() }
+        try output.seekToEnd()
+        var received = 0
         var afterSeg: Int?
         var afterSeq: Int?
         var page = 1
@@ -654,19 +665,31 @@ struct SyncEngine: Sendable {
             }
             emit(onProgress, phase: .downloadTracks,
                  phaseFraction: Double(trackIndex) / Double(max(1, trackTotal)),
-                 detail: "Strecke \(trackIndex + 1)/\(trackTotal) · Block \(page) (\(combined.count) Punkte geladen) …",
+                 detail: "Strecke \(trackIndex + 1)/\(trackTotal) · Block \(page) (\(received) Punkte geladen) …",
                  completed: trackIndex, total: trackTotal, unit: "Strecken", bytes: bytes)
             let data = try await call(try api.request("GET", path, query: q))
             bytes += Int64(data.count)
             let rows = try decode([[Double?]].self, data)
-            combined.append(contentsOf: rows)
+            if !rows.isEmpty {
+                if received > 0 { try output.write(contentsOf: Data(",".utf8)) }
+                let encoded = try JSONEncoder().encode(rows)
+                try output.write(contentsOf: encoded.dropFirst().dropLast())
+                received += rows.count
+            }
             if rows.count < pageSize { break }
-            guard let last = rows.last, last.count >= 2, let seg = last[0], let seq = last[1] else { break }
-            afterSeg = Int(seg)
-            afterSeq = Int(seq)
+            guard let last = rows.last, last.count >= 2, let seg = last[0], let seq = last[1],
+                  let segment = Int(exactly: seg), let number = Int(exactly: seq),
+                  (segment, number) > (afterSeg ?? -1, afterSeq ?? -1) else {
+                throw TrackerError.invalidResponse
+            }
+            afterSeg = segment
+            afterSeq = number
             page += 1
         }
-        try JSONEncoder().encode(combined).write(to: store.pointsFile(id), options: .atomic)
+        try output.write(contentsOf: Data("]".utf8))
+        try output.synchronize()
+        try output.close()
+        guard rename(temporary.path, target.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
         try store.update { $0.tracks[id]?.loaded = true }
     }
 

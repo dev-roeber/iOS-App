@@ -182,7 +182,7 @@ struct AccountTabView: View {
                 exportNote = ""
             }
 
-            if let exportFile {
+            if let exportFile, !sync.running, !sync.state.pendingPrivacyChange {
                 ShareLink(item: exportFile) {
                     Label("Export teilen (\(exportFormat.displayName))", systemImage: "square.and.arrow.up")
                 }
