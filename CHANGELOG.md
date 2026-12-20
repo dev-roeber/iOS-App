@@ -1,5 +1,13 @@
 # Änderungen
 
+## W3 · 20.12.2026
+
+- Beim Entkoppeln wechselt die App in einen neuen lokalen Datenordner. Bisherige Daten und ausstehende Uploads bleiben im alten Ordner. Vor dem Trennen sichern.
+- Die Aufnahmeansicht unterscheidet den ersten Abgleich, laufende Übertragungen, offene Downloads und Fehler. Beim vollständigen Neuladen werden auch der letzte Abgleichzeitpunkt und die Kontoeinstellungen zurückgesetzt.
+- Fehlende Sequenznummern trennen Linien auf der Karte und in GPX, KML und GeoJSON. Die Distanzberechnung überspringt solche Lücken.
+- [Plattformübergreifende Testfälle](https://github.com/dev-roeber/LH2GPX_Webseite/blob/142b715/docs/ABGLEICH-W3.md) und [Buildverfahren](docs/XCODE-CLOUD.md).
+
+
 ## 19.–20.12.2026 · Tracker bis `652cdc9`
 
 - `5706054` und `c412f07` ergänzen die vier Tabs, Hintergrund-Live, Fotos, Statistik und Dateiaustausch und korrigieren Swift-Kompatibilität.

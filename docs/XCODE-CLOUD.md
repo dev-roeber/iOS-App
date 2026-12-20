@@ -1,6 +1,12 @@
 # GitHub → Xcode Cloud · LH2GPX Tracker
 
-## Nachweis vom 20.12.2026
+## W3 · Buildauftrag vom 20.12.2026
+
+[Tracker CI 50587717576](https://github.com/dev-roeber/iOS-App/actions/runs/50587717576) hat für `cace9c1` alle 34 Swift-Tests und den Simulator-Build bestanden. Für den internen Build wird derselbe Code mit aktualisierter Dokumentation auf `feat/gps-tracker-v0.1` gepusht. Die bestehende Signing-Konfiguration bleibt erhalten.
+
+Der GitHub-Simulator-Build, das Xcode-Cloud-Archiv und die Verfügbarkeit für die interne Testgruppe sind getrennt zu prüfen. Die zugehörigen Checks stehen beim Commit auf dem [Buildzweig](https://github.com/dev-roeber/iOS-App/commits/feat/gps-tracker-v0.1). Eine Veröffentlichung im App Store ist nicht Teil dieses Auftrags.
+
+## Früherer Nachweis vom 20.12.2026
 
 `652cdc9` auf `feat/gps-tracker-v0.1` hat die [GitHub-CI](https://github.com/dev-roeber/iOS-App/actions/runs/50553535899) bestanden. Für genau diesen Stand fehlen in dieser Prüfung Belege zu Apple-Archiv, signierten Berechtigungen, TestFlight und Gerätetest. Die folgenden Workflow-Angaben stammen vom 16.12.2026. Vor einem Push auf den Tracker-Branch die mögliche Auslösung von Xcode Cloud berücksichtigen.
 
