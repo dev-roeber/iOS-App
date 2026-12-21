@@ -54,16 +54,31 @@ struct SyncPage: Decodable, Sendable {
     let cursor: String
 }
 
+struct RemoteImport: Decodable, Identifiable, Sendable {
+    let id: UUID
+    let name: String?
+    let state: String
+    let points: Int?
+    let size: Int64
+    let received: Int64
+    let progress: Double?
+    let phase: String?
+    let error: String?
+}
+struct ImportFeed: Decodable, Sendable { let imports: [RemoteImport]? }
+
 struct SyncFix: Codable, Equatable, Sendable {
     let lat, lon: Double
     let time: Date
     let altitude: Double?
+    let accuracy_m: Double?
 
-    init(lat: Double, lon: Double, time: Date, altitude: Double?) {
+    init(lat: Double, lon: Double, time: Date, altitude: Double?, accuracy_m: Double? = nil) {
         self.lat = lat
         self.lon = lon
         self.time = time
         self.altitude = altitude
+        self.accuracy_m = accuracy_m
     }
 
     init?(_ point: GPSPoint) {
@@ -72,6 +87,7 @@ struct SyncFix: Codable, Equatable, Sendable {
         lon = point.longitude
         time = point.recordedAt
         altitude = point.altitude.flatMap { (-12000...100000).contains($0) ? $0 : nil }
+        accuracy_m = (0...100000).contains(point.horizontalAccuracy) ? point.horizontalAccuracy : nil
     }
 }
 
@@ -146,12 +162,20 @@ struct SyncState: Codable, Equatable, Sendable {
     var pendingPrivacyChange: Bool {
         outbox.contains { if case .zone = $0 { return true }; return false }
     }
+    var statusLabel: String {
+        if lastError != nil { return "Abgleich prüfen" }
+        if !outbox.isEmpty { return "\(outbox.count) warten" }
+        if tracks.values.contains(where: { !$0.loaded }) || photos.values.contains(where: { !$0.loaded }) {
+            return "Downloads offen"
+        }
+        return lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen"
+    }
     var lastSync: Date?
     var lastError: String?
 }
 
 enum SyncError: LocalizedError, Equatable {
-    case notAllowed, rateLimited(Int?), server(Int), storageFull
+    case notAllowed, rateLimited(Int?), server(Int), storageFull, conflict
 
     var errorDescription: String? {
         switch self {
@@ -159,6 +183,7 @@ enum SyncError: LocalizedError, Equatable {
         case .rateLimited: return "Zu viele Anfragen. Der Abgleich läuft gleich weiter."
         case .server(let code): return "Der Server antwortet mit Fehler \(code). Der Abgleich wird wiederholt."
         case .storageFull: return "Der Speicher im Webkonto ist voll."
+        case .conflict: return "GPS-Sequenzkonflikt. Lokaler Auftrag bleibt erhalten; bitte prüfen."
         }
     }
 }
@@ -172,6 +197,26 @@ final class SyncStore: @unchecked Sendable {
     var state: SyncState {
         lock.lock(); defer { lock.unlock() }
         return _state
+    }
+
+    static func current(in support: URL) throws -> SyncStore {
+        let marker = support.appendingPathComponent("SyncWorkspace")
+        guard FileManager.default.fileExists(atPath: marker.path) else {
+            return try SyncStore(root: support.appendingPathComponent("WebkontoSyncV1"))
+        }
+        let name = try String(contentsOf: marker, encoding: .utf8)
+        guard let id = UUID(uuidString: name) else { throw CocoaError(.fileReadCorruptFile) }
+        return try SyncStore(root: support.appendingPathComponent(id.uuidString))
+    }
+
+    // Prepare the new directory before committing the pointer. The old copy is
+    // retained for recovery, never opened through a different pairing.
+    func separateWorkspace() throws -> SyncStore {
+        let support = root.deletingLastPathComponent()
+        let id = UUID().uuidString
+        let fresh = try SyncStore(root: support.appendingPathComponent(id))
+        try Data(id.utf8).write(to: support.appendingPathComponent("SyncWorkspace"), options: .atomic)
+        return fresh
     }
 
     init(root: URL) throws {
@@ -341,6 +386,8 @@ final class SyncStore: @unchecked Sendable {
             s.tracks = [:]
             s.photos = [:]
             s.zones = [:]
+            s.settings = [:]
+            s.lastSync = nil
             s.lastError = nil
         }
     }
@@ -348,6 +395,7 @@ final class SyncStore: @unchecked Sendable {
     // MARK: Applying the server feed (server wins)
 
     func apply(_ page: SyncPage, activeRecording: UUID? = nil) throws {
+        guard !page.more || page.cursor != state.cursor else { throw URLError(.cannotParseResponse) }
         var removed: [URL] = []
         try update { s in
             for c in page.changes {
@@ -454,7 +502,7 @@ struct SyncAPI: Sendable {
         struct Circle: Encodable { let lat, lon: Double; let radius: Int }
         switch item {
         case .points(let client, let start, let fixes):
-            return try request("PUT", "tracks/\(client.uuidString.lowercased())", json: Part(start: start, points: fixes))
+            return try request("PUT", "tracks/\(client.uuidString.lowercased())", query: [URLQueryItem(name: "strict", value: "true")], json: Part(start: start, points: fixes))
         case .photo(let client, let taken, let lat, let lon, let name):
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime]
@@ -927,8 +975,8 @@ struct SyncEngine: Sendable {
                 }
             }
             try store.update {
-                $0.lastSync = Date()
-                $0.lastError = summary.rejectedReason
+                if !summary.throttled && summary.rejectedReason == nil { $0.lastSync = Date() }
+                $0.lastError = summary.throttled ? "Abgleich pausiert (Server-Limit)" : summary.rejectedReason
             }
         } catch {
             try? store.update { $0.lastError = error.localizedDescription }
@@ -942,6 +990,7 @@ struct SyncEngine: Sendable {
         switch status {
         case 200..<300: return data
         case 401, 403: throw SyncError.notAllowed
+        case 409: throw SyncError.conflict
         case 413: throw SyncError.storageFull
         case 429: throw SyncError.rateLimited(nil)
         default: throw SyncError.server(status)

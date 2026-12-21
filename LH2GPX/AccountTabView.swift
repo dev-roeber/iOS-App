@@ -48,7 +48,7 @@ struct AccountTabView: View {
             .background(LHTheme.bg)
             .navigationTitle("Konto")
             .navigationBarTitleDisplayMode(.inline)
-            .alert("Voll-Abgleich vom Server?", isPresented: $confirmFullSync) {
+            .alert("Webdaten neu laden?", isPresented: $confirmFullSync) {
                 Button("Abbrechen", role: .cancel) {}
                 Button("Neu laden", role: .destructive) {
                     Task { await sync.forceFullSync() }
@@ -71,19 +71,19 @@ struct AccountTabView: View {
         }
     }
 
-    // MARK: - Section 1: Webkonto & Sync
+    // MARK: - Section 1: Webkonto & App-Abgleich
 
     private var webAccountSection: some View {
         Section {
             NavigationLink {
-                WebPairingView()
+                WebPairingView(model: model)
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: sync.paired ? "checkmark.seal.fill" : "qrcode")
                         .font(.title3)
                         .foregroundStyle(sync.paired ? .green : .orange)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(sync.paired ? "Webkonto verbunden" : "Mit Webkonto verbinden")
+                        Text(sync.paired ? "Geräteschlüssel gespeichert" : "Mit Webkonto verbinden")
                             .font(.body.weight(.semibold))
                         Text(sync.paired ? "lh2gpx.devroeber.de" : "QR-Code scannen oder Einmalcode eingeben")
                             .font(.caption)
@@ -122,6 +122,12 @@ struct AccountTabView: View {
                     }
                 }
 
+                NavigationLink {
+                    RemoteImportsView()
+                } label: {
+                    Label("Web-Importaufträge", systemImage: "square.and.arrow.down")
+                }
+
                 Button {
                     Task { await sync.sync(manual: true) }
                 } label: {
@@ -132,12 +138,12 @@ struct AccountTabView: View {
                 Button(role: .destructive) {
                     confirmFullSync = true
                 } label: {
-                    Label("Voll-Abgleich vom Server", systemImage: "arrow.clockwise.icloud")
+                    Label("Webdaten neu laden", systemImage: "arrow.clockwise.icloud")
                 }
                 .disabled(sync.running)
             }
         } header: {
-            Text("Webkonto & Sync")
+            Text("Webkonto & App-Abgleich")
         } footer: {
             Text("Der Server ist immer die führende Datenquelle. Änderungen auf der Website und in der App werden automatisch abgeglichen.")
         }
@@ -371,6 +377,40 @@ struct AccountTabView: View {
 // MARK: - Outbox View
 
 @MainActor
+struct RemoteImportsView: View {
+    @EnvironmentObject private var sync: SyncModel
+    @State private var jobs: [RemoteImport] = []
+    @State private var error: String?
+    @State private var loading = true
+    var body: some View {
+        List {
+            if loading { ProgressView("Importaufträge werden geladen …") }
+            if let error { Text(error).foregroundStyle(.secondary) }
+            if !loading && error == nil && jobs.isEmpty { Text("Keine Importaufträge.") }
+            ForEach(jobs) { job in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(job.name ?? "Import").font(.headline)
+                    Text(["done":"Gespeichert","failed":"Fehlgeschlagen","preview":"Vorschau","upload":"Upload","queued":"Warteschlange","running":"Verarbeitung"][job.state] ?? job.state)
+                    if let progress = job.progress, job.state != "done" && job.state != "failed" {
+                        ProgressView(value: min(1,max(0,progress)))
+                    }
+                    Text("\(job.points ?? 0) Punkte · \(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Web-Importaufträge")
+        .task(id: sync.workspaceID) { await load() }
+        .refreshable { await load() }
+    }
+    private func load() async {
+        loading = true; error = nil; jobs = []
+        defer { loading = false }
+        do { jobs = try await sync.remoteImports() }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
 struct OutboxView: View {
     @EnvironmentObject private var sync: SyncModel
 

@@ -16,9 +16,10 @@ enum DeviceKey {
         guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess else { return nil }
         return result as? Data
     }
+    static var absent: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecItemNotFound }
     static var present: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
     static func store(_ token: Data) -> Bool {
-        SecItemDelete(query as CFDictionary)
+        guard absent else { return false }
         var item = query
         item[kSecValueData as String] = token
         // Accessible after first unlock so background live tracking and BGTasks work with locked screen.
@@ -28,8 +29,9 @@ enum DeviceKey {
     /// Migrates existing keys stored with WhenUnlocked to AfterFirstUnlock while the device is unlocked.
     static func migrateIfNeeded() {
         let migratedKey = "deviceKey.afterFirstUnlock.v1"
-        guard !UserDefaults.standard.bool(forKey: migratedKey), let token = read() else { return }
-        if store(token) {
+        guard !UserDefaults.standard.bool(forKey: migratedKey), present else { return }
+        let attrs = [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        if SecItemUpdate(query as CFDictionary, attrs as CFDictionary) == errSecSuccess {
             UserDefaults.standard.set(true, forKey: migratedKey)
         }
     }
@@ -40,6 +42,13 @@ enum DeviceKey {
 }
 
 struct WebPairingView: View {
+    @ObservedObject var model: TrackerModel
+    @EnvironmentObject private var sync: SyncModel
+    private var canDisconnect: Bool {
+        !model.tracking && model.liveWaiting == 0 && !model.singleSending && !model.measuring &&
+            !sync.running && sync.loadingStatsYear == nil && sync.activity?.state != .running
+    }
+
     @State private var input = ""
     @State private var name = "Mein iPhone"
     @State private var scanning = false
@@ -60,7 +69,9 @@ struct WebPairingView: View {
             if stored {
                 Section("Zugang auf diesem iPhone gespeichert") {
                     Text("Öffne auf der Website „Meine Daten“ und dann „Geräte verwalten“. Aktualisiere die Liste und bestätige dein iPhone, falls nötig.")
-                    Button("Zugang vom iPhone entfernen", role: .destructive) { removing = true }
+                    Button("Gerät trennen", role: .destructive) { removing = true }
+                        .disabled(!canDisconnect)
+                    if !canDisconnect { Text("Beende die Aufnahme und warte auf laufende Übertragungen.") }
                 }
             } else {
                 Section("1 · Einmalcode") {
@@ -100,11 +111,12 @@ struct WebPairingView: View {
         .alert("Schlüssel entfernen?", isPresented: $removing) {
             Button("Abbrechen", role: .cancel) {}
             Button("Entfernen", role: .destructive) {
-                if DeviceKey.remove() { stored = false; message = "" }
-                else { message = "Schlüssel konnte nicht entfernt werden." }
+                guard canDisconnect else { return }
+                do { try sync.disconnect(); stored = false; message = "" }
+                catch { message = "Trennen fehlgeschlagen. Speicher und Übertragungen prüfen." }
             }
         } message: {
-            Text("Entferne das iPhone auch auf der Website unter „Geräte verwalten“.")
+            Text("Die bisherigen Webdaten und ausstehenden Uploads sind danach nicht mehr in der App zugänglich. Vorher sichern. Entferne das Gerät auch auf der Website.")
         }
         .sheet(isPresented: $scanning) {
             NavigationStack {
@@ -135,6 +147,7 @@ struct WebPairingView: View {
     }
 
     @MainActor private func claim() async {
+        guard sync.store != nil else { message = "Lokaler Datenspeicher nicht verfügbar."; return }
         guard !busy, !stored, let request = WebPairing.claim(code: input, name: name) else { return }
         busy = true
         defer { busy = false }
@@ -154,7 +167,7 @@ struct WebPairingView: View {
                     return
                 }
                 stored = true
-                message = "Anfrage gesendet. Bestätige dein iPhone jetzt auf der Website."
+                message = "Anfrage gesendet. Bestätige das Gerät auf der Website und erlaube den App-Abgleich."
             case 404: message = "Die Kopplung ist auf dem Server noch nicht freigeschaltet."
             case 409: message = "Code ungültig, abgelaufen oder bereits verwendet."
             case 429: message = "Zu viele Versuche. Bitte später erneut versuchen."
