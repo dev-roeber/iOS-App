@@ -8,7 +8,7 @@ import UIKit
 
 /// Rich, phase-aware progress snapshot shared across sync, import, export, and photo uploads.
 struct ActivityProgress: Equatable, Identifiable {
-    enum State: Equatable { case running, succeeded, failed }
+    enum State: Equatable { case running, paused, succeeded, failed }
 
     struct Metric: Equatable, Identifiable {
         let id: String
@@ -216,9 +216,12 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         clearFraction: Bool = false,
         phaseTitle: String? = nil,
         detail: String? = nil,
-        metrics: [ActivityProgress.Metric]? = nil
+        metrics: [ActivityProgress.Metric]? = nil,
+        state: ActivityProgress.State = .running
     ) {
-        guard var current = activity, current.id == id, current.state == .running else { return }
+        guard var current = activity, current.id == id,
+              current.state == .running || current.state == .paused else { return }
+        current.state = state
         if let step { current.activeStep = step }
         if clearFraction { current.fraction = nil }
         else if let fraction { current.fraction = min(1.0, max(0.0, fraction)) }
@@ -318,6 +321,12 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                         } else if prog.completedUnits > 0, !prog.unitLabel.isEmpty {
                             metrics.append(ActivityProgress.Metric(prog.unitLabel, "\(prog.completedUnits)"))
                         }
+                        if prog.remainingUnits > 0, prog.phase == .downloadTracks {
+                            metrics.append(ActivityProgress.Metric("Offen", "\(prog.remainingUnits)"))
+                        }
+                        if prog.pointsLoaded > 0 {
+                            metrics.append(ActivityProgress.Metric("Punkte", prog.pointsLoaded.formatted()))
+                        }
                         if prog.bytesTransferred > 0 {
                             metrics.append(ActivityProgress.Metric("Daten", ActivityProgress.formatBytes(prog.bytesTransferred)))
                             let dt = Date().timeIntervalSince(started)
@@ -328,14 +337,19 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                                 }
                             }
                         }
+                        if let pause = prog.pausedSeconds {
+                            metrics.insert(ActivityProgress.Metric("Weiter in", "\(pause) s"), at: 0)
+                        }
+                        metrics.append(ActivityProgress.Metric("Netz", self.onWiFi ? "WLAN" : (self.allowCellular ? "Mobilfunk" : "Klein")))
                         self.updateActivity(
                             actID,
                             step: prog.phase.index,
                             fraction: prog.overallFraction,
                             clearFraction: prog.overallFraction == nil,
-                            phaseTitle: prog.phase.headline,
+                            phaseTitle: prog.pausedSeconds != nil ? "Server-Limit · automatische Pause" : prog.phase.headline,
                             detail: prog.detail,
-                            metrics: metrics
+                            metrics: metrics,
+                            state: prog.pausedSeconds != nil ? .paused : .running
                         )
                     }
                 }
