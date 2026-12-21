@@ -122,6 +122,12 @@ struct AccountTabView: View {
                     }
                 }
 
+                NavigationLink {
+                    RemoteImportsView()
+                } label: {
+                    Label("Web-Importaufträge", systemImage: "square.and.arrow.down")
+                }
+
                 Button {
                     Task { await sync.sync(manual: true) }
                 } label: {
@@ -371,6 +377,40 @@ struct AccountTabView: View {
 // MARK: - Outbox View
 
 @MainActor
+struct RemoteImportsView: View {
+    @EnvironmentObject private var sync: SyncModel
+    @State private var jobs: [RemoteImport] = []
+    @State private var error: String?
+    @State private var loading = true
+    var body: some View {
+        List {
+            if loading { ProgressView("Importaufträge werden geladen …") }
+            if let error { Text(error).foregroundStyle(.secondary) }
+            if !loading && error == nil && jobs.isEmpty { Text("Keine Importaufträge.") }
+            ForEach(jobs) { job in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(job.name ?? "Import").font(.headline)
+                    Text(["done":"Gespeichert","failed":"Fehlgeschlagen","preview":"Vorschau","upload":"Upload","queued":"Warteschlange","running":"Verarbeitung"][job.state] ?? job.state)
+                    if let progress = job.progress, job.state != "done" && job.state != "failed" {
+                        ProgressView(value: min(1,max(0,progress)))
+                    }
+                    Text("\(job.points ?? 0) Punkte · \(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Web-Importaufträge")
+        .task(id: sync.workspaceID) { await load() }
+        .refreshable { await load() }
+    }
+    private func load() async {
+        loading = true; error = nil; jobs = []
+        defer { loading = false }
+        do { jobs = try await sync.remoteImports() }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
 struct OutboxView: View {
     @EnvironmentObject private var sync: SyncModel
 

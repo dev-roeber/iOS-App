@@ -405,6 +405,22 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         await sync(manual: true)
     }
 
+    func remoteImports() async throws -> [RemoteImport] {
+        let owner = workspaceID
+        guard let key = DeviceKey.read(), let api = SyncAPI(key: key) else { throw SyncError.notAllowed }
+        let request = try api.request("GET", "changes", query: [.init(name: "limit", value: "1"),
+                                                                .init(name: "include_imports", value: "true")])
+        let (data, response) = try await syncSession.data(for: request)
+        guard workspaceID == owner, DeviceKey.read() == key else { throw SyncError.notAllowed }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw SyncError.server((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        guard let jobs = try JSONDecoder().decode(ImportFeed.self, from: data).imports else {
+            throw SyncError.server(501)
+        }
+        return jobs
+    }
+
     func loadStats(for year: Int, force: Bool = false) async {
         if !force, statsByYear[year] != nil { return }
         guard let store, let key = DeviceKey.read(), let api = SyncAPI(key: key) else { return }

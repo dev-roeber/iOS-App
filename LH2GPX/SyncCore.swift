@@ -54,6 +54,19 @@ struct SyncPage: Decodable, Sendable {
     let cursor: String
 }
 
+struct RemoteImport: Decodable, Identifiable, Sendable {
+    let id: UUID
+    let name: String?
+    let state: String
+    let points: Int?
+    let size: Int64
+    let received: Int64
+    let progress: Double?
+    let phase: String?
+    let error: String?
+}
+struct ImportFeed: Decodable, Sendable { let imports: [RemoteImport]? }
+
 struct SyncFix: Codable, Equatable, Sendable {
     let lat, lon: Double
     let time: Date
