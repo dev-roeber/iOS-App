@@ -87,6 +87,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var attached = false
     private var pendingResync = false
     private var retryTask: Task<Void, Never>?
+    private var transientFailures = 0
     private var dismissActivityTask: Task<Void, Never>?
     private var locationTimeoutTask: Task<Void, Never>?
     private let locator = CLLocationManager()
@@ -339,6 +340,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                     }
                 }
             )
+            transientFailures = 0
             if result.throttled {
                 let open = store.state.tracks.values.filter { !$0.loaded }.count
                 message = "Abgleich pausiert (Server-Limit) · noch \(open) Strecken offen"
@@ -371,6 +373,14 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         } catch {
             message = error.localizedDescription
             finishActivity(actID, succeeded: false, phaseTitle: "Abgleich fehlgeschlagen", detail: message, autoHideSeconds: 8)
+            let temporary: Bool
+            if let syncError = error as? SyncError, case .server(let code) = syncError { temporary = code >= 500 || code == 408 }
+            else if let network = error as? URLError { temporary = network.code != .cancelled }
+            else { temporary = false }
+            if temporary {
+                transientFailures = min(6, transientFailures + 1)
+                retrySoon(seconds: min(900, 15 * (1 << transientFailures)))
+            }
         }
         state = store.state
         loadCachedStats()
