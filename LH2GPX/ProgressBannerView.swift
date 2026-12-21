@@ -12,6 +12,7 @@ struct AnimatedProgressBar: View {
     private var barColor: Color {
         switch state {
         case .running: return LHTheme.sync
+        case .paused: return .orange
         case .succeeded: return .green
         case .failed: return .red
         }
@@ -66,6 +67,29 @@ struct AnimatedProgressBar: View {
     }
 }
 
+/// Live animated equalizer bars shown while sync/transfer is actively streaming.
+struct LiveSyncWaveView: View {
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var active = false
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<3, id: \.self) { idx in
+                Capsule()
+                    .fill(color)
+                    .frame(width: 2.5, height: reduceMotion ? 8 : (active ? [12, 6, 10][idx] : [5, 12, 6][idx]))
+                    .animation(
+                        reduceMotion ? nil : .easeInOut(duration: 0.55).repeatForever(autoreverses: true).delay(Double(idx) * 0.14),
+                        value: active
+                    )
+            }
+        }
+        .frame(height: 12)
+        .onAppear { active = true }
+    }
+}
+
 /// Full phase-aware progress card with step pills, animated bar, live metrics and elapsed timer.
 struct AnimatedProgressCard: View {
     let activity: ActivityProgress
@@ -77,6 +101,7 @@ struct AnimatedProgressCard: View {
     private var statusColor: Color {
         switch activity.state {
         case .running: return LHTheme.sync
+        case .paused: return .orange
         case .succeeded: return .green
         case .failed: return .red
         }
@@ -86,6 +111,7 @@ struct AnimatedProgressCard: View {
         switch activity.state {
         case .succeeded: return "Fertig"
         case .failed: return "Fehler"
+        case .paused: return "Pause"
         case .running:
             if let f = activity.fraction {
                 return "\(Int((min(1, max(0, f)) * 100).rounded())) %"
@@ -98,7 +124,7 @@ struct AnimatedProgressCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 ZStack {
-                    if activity.state == .running && !reduceMotion {
+                    if (activity.state == .running || activity.state == .paused) && !reduceMotion {
                         Circle()
                             .fill(statusColor.opacity(0.22))
                             .frame(width: 30, height: 30)
@@ -106,7 +132,8 @@ struct AnimatedProgressCard: View {
                             .opacity(pulse ? 0.2 : 0.85)
                     }
                     Image(systemName: activity.state == .succeeded ? "checkmark.circle.fill"
-                          : (activity.state == .failed ? "exclamationmark.triangle.fill" : activity.icon))
+                          : (activity.state == .failed ? "exclamationmark.triangle.fill"
+                             : (activity.state == .paused ? "pause.circle.fill" : activity.icon)))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(statusColor)
                 }
@@ -123,6 +150,10 @@ struct AnimatedProgressCard: View {
                 }
 
                 Spacer()
+
+                if activity.state == .running {
+                    LiveSyncWaveView(color: statusColor)
+                }
 
                 Text(percentText)
                     .font(.caption.weight(.bold))
@@ -164,10 +195,20 @@ struct AnimatedProgressCard: View {
             TimelineView(.periodic(from: .now, by: 1.0)) { context in
                 let end = activity.finishedAt ?? context.date
                 let elapsed = max(0, end.timeIntervalSince(activity.startedAt))
+                let etaSeconds: TimeInterval? = {
+                    guard activity.state == .running, let f = activity.fraction, f >= 0.04, f < 0.995, elapsed >= 1.0 else {
+                        return nil
+                    }
+                    let rem = (elapsed / f) * (1.0 - f)
+                    return rem.isFinite && rem >= 1.0 ? rem : nil
+                }()
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(activity.metrics) { m in
                             metricBadge(m.label, m.value)
+                        }
+                        if let etaSeconds {
+                            metricBadge("Restzeit", LHFormat.duration(etaSeconds))
                         }
                         if elapsed >= 1 {
                             metricBadge("Dauer", LHFormat.duration(elapsed))
@@ -194,17 +235,21 @@ struct AnimatedProgressCard: View {
     private func stepPill(index: Int, label: String) -> some View {
         let isDone = activity.state == .succeeded || index < activity.activeStep
         let isError = activity.state == .failed && index == activity.activeStep
+        let isPaused = activity.state == .paused && index == activity.activeStep
         let isActive = activity.state == .running && index == activity.activeStep
 
-        let iconName = isDone ? "checkmark.circle.fill" : (isError ? "exclamationmark.circle.fill" : (isActive ? "circle.inset.filled" : "circle"))
-        let fg: Color = isDone ? LHTheme.accent : (isError ? LHTheme.danger : (isActive ? LHTheme.sync : LHTheme.ink2))
-        let bg: Color = isDone ? LHTheme.accentSoft : (isError ? LHTheme.dangerSoft : (isActive ? LHTheme.sync.opacity(0.16) : LHTheme.surface2))
+        let iconName = isDone ? "checkmark.circle.fill"
+            : (isError ? "exclamationmark.circle.fill"
+               : (isPaused ? "pause.circle.fill"
+                  : (isActive ? "circle.inset.filled" : "circle")))
+        let fg: Color = isDone ? LHTheme.accent : (isError ? LHTheme.danger : (isPaused ? .orange : (isActive ? LHTheme.sync : LHTheme.ink2)))
+        let bg: Color = isDone ? LHTheme.accentSoft : (isError ? LHTheme.dangerSoft : (isPaused ? Color.orange.opacity(0.16) : (isActive ? LHTheme.sync.opacity(0.16) : LHTheme.surface2)))
 
         return HStack(spacing: 4) {
             Image(systemName: iconName)
                 .font(.caption2)
             Text(label)
-                .font(.caption2.weight(isActive ? .bold : .medium))
+                .font(.caption2.weight((isActive || isPaused) ? .bold : .medium))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -213,17 +258,17 @@ struct AnimatedProgressCard: View {
     }
 
     private func metricBadge(_ label: String, _ value: String) -> some View {
-        HStack(spacing: 4) {
-            Text("\(label):")
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(value)
-                .fontWeight(.semibold)
+                .font(.caption2.weight(.semibold))
                 .monospacedDigit()
         }
-        .font(.caption2)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9))
     }
 }
 
@@ -236,10 +281,10 @@ struct GlobalActivityOverlay: View {
     var body: some View {
         if let activity = sync.activity {
             Group {
-                if expanded || activity.state == .failed {
+                if expanded || activity.state == .failed || activity.state == .paused {
                     AnimatedProgressCard(activity: activity) {
                         withAnimation(.spring(duration: 0.25)) {
-                            if activity.state == .running {
+                            if activity.state == .running || activity.state == .paused {
                                 expanded = false
                             } else {
                                 sync.dismissActivity()
@@ -266,7 +311,10 @@ struct GlobalActivityOverlay: View {
     private func compactPill(_ activity: ActivityProgress) -> some View {
         HStack(spacing: 10) {
             if activity.state == .running {
-                ProgressView().controlSize(.small)
+                LiveSyncWaveView(color: LHTheme.sync)
+            } else if activity.state == .paused {
+                Image(systemName: "pause.circle.fill")
+                    .foregroundStyle(.orange)
             } else {
                 Image(systemName: activity.state == .succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(activity.state == .succeeded ? .green : .red)

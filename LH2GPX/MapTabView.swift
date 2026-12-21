@@ -58,30 +58,37 @@ struct MapTabView: View {
                     }
 
                     if model.sessionPoints.count >= 2 {
-                        let liveCoords = model.sessionPoints.map {
-                            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+                        let liveCoords = model.sessionPoints
+                            .map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+                            .filter { CLLocationCoordinate2DIsValid($0) }
+                        if liveCoords.count >= 2 {
+                            MapPolyline(coordinates: liveCoords)
+                                .stroke(Color.orange, lineWidth: 4.5)
                         }
-                        MapPolyline(coordinates: liveCoords)
-                            .stroke(Color.orange, lineWidth: 4.5)
                     }
 
                     if sync.showZones {
                         ForEach(Array(sync.state.zones), id: \.key) { _, z in
-                            MapCircle(center: CLLocationCoordinate2D(latitude: z.lat, longitude: z.lon),
-                                      radius: CLLocationDistance(z.radius))
-                                .foregroundStyle(.red.opacity(0.14))
-                                .stroke(.red.opacity(0.55), lineWidth: 1.5)
+                            let center = CLLocationCoordinate2D(latitude: z.lat, longitude: z.lon)
+                            if CLLocationCoordinate2DIsValid(center), z.radius.isFinite, z.radius > 0 {
+                                MapCircle(center: center, radius: CLLocationDistance(z.radius))
+                                    .foregroundStyle(.red.opacity(0.14))
+                                    .stroke(.red.opacity(0.55), lineWidth: 1.5)
+                            }
                         }
                     }
 
                     if sync.showPhotos {
-                        ForEach(sync.mapPhotos) { photo in
+                        ForEach(Array(sync.mapPhotos.prefix(120))) { photo in
                             if let lat = photo.lat, let lon = photo.lon {
-                                Annotation("", coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)) {
-                                    Button { selectedPhoto = photo } label: {
-                                        AsyncThumbnail(file: photo.file, size: 42, bordered: true)
+                                let coord = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                                if CLLocationCoordinate2DIsValid(coord) {
+                                    Annotation("", coordinate: coord) {
+                                        Button { selectedPhoto = photo } label: {
+                                            AsyncThumbnail(file: photo.file, size: 42, bordered: true)
+                                        }
+                                        .accessibilityLabel(photo.name ?? "Foto")
                                     }
-                                    .accessibilityLabel(photo.name ?? "Foto")
                                 }
                             }
                         }
@@ -99,8 +106,8 @@ struct MapTabView: View {
                     Button { showTracksSheet = true } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "list.bullet")
-                            Text(sync.state.tracks.count > 120
-                                 ? "120 / \(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos"
+                            Text(sync.state.tracks.count > 60
+                                 ? "60 / \(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos"
                                  : "\(sync.state.tracks.count) Strecken · \(sync.mapPhotos.count) Fotos")
                                 .font(.caption.weight(.semibold))
                         }
@@ -219,17 +226,27 @@ struct MapTabView: View {
 
     private func reloadLinesAsync() async {
         guard let store = sync.store else { return }
+        // Bound tracks and total rendered vertices to prevent MapKit/Metal OOM crashes on large accounts.
         let ids = sync.state.tracks.filter(\.value.loaded)
             .sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
-            .prefix(120)
+            .prefix(60)
             .map(\.key)
         let built: [MapTrackLine] = await Task.detached(priority: .userInitiated) {
+            let maxTotalPoints = 12_000
+            let maxPointsPerSegment = 240
+            var totalPoints = 0
             var result: [MapTrackLine] = []
             for id in ids {
-                if Task.isCancelled { return [] }
+                if Task.isCancelled || totalPoints >= maxTotalPoints { break }
                 let chunks = Self.splitSegments(store.points(id))
                 for (idx, coords) in chunks.enumerated() where coords.count >= 2 {
-                    result.append(MapTrackLine(id: "\(id.uuidString)-\(idx)", coordinates: coords))
+                    if totalPoints >= maxTotalPoints { break }
+                    let budget = min(maxPointsPerSegment, maxTotalPoints - totalPoints)
+                    guard budget >= 2 else { break }
+                    let sampled = Self.downsample(coords, maxCount: budget)
+                    guard sampled.count >= 2 else { continue }
+                    totalPoints += sampled.count
+                    result.append(MapTrackLine(id: "\(id.uuidString)-\(idx)", coordinates: sampled))
                 }
             }
             return result
@@ -238,11 +255,28 @@ struct MapTabView: View {
         lines = built
     }
 
-    /// Never draw through a privacy gap, even if it lasted just a few seconds.
+    /// Never draw through a privacy gap, even if it lasted just a few seconds; drops invalid coordinates.
     nonisolated static func splitSegments(_ rows: [[Double?]]) -> [[CLLocationCoordinate2D]] {
-        TrackPoint.sections(rows.compactMap(TrackPoint.init)).map { section in
-            section.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+        TrackPoint.sections(rows.compactMap(TrackPoint.init)).compactMap { section in
+            let valid = section
+                .map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                .filter { $0.latitude.isFinite && $0.longitude.isFinite && CLLocationCoordinate2DIsValid($0) }
+            return valid.count >= 2 ? valid : nil
         }
+    }
+
+    /// Uniform stride downsampling preserving start and end coordinates for smooth MapKit rendering.
+    nonisolated static func downsample(_ coords: [CLLocationCoordinate2D], maxCount: Int) -> [CLLocationCoordinate2D] {
+        guard coords.count > maxCount, maxCount >= 2 else { return coords }
+        var out: [CLLocationCoordinate2D] = []
+        out.reserveCapacity(maxCount)
+        let last = coords.count - 1
+        let step = Double(last) / Double(maxCount - 1)
+        for i in 0..<(maxCount - 1) {
+            out.append(coords[Int((Double(i) * step).rounded())])
+        }
+        out.append(coords[last])
+        return out
     }
 }
 
