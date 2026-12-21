@@ -46,6 +46,30 @@ struct MapTabView: View {
         }
     }
 
+    private var validLiveCoords: [CLLocationCoordinate2D] {
+        model.sessionPoints
+            .map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            .filter { CLLocationCoordinate2DIsValid($0) }
+    }
+
+    private var validZones: [(id: UUID, center: CLLocationCoordinate2D, radius: CLLocationDistance)] {
+        sync.state.zones.compactMap { key, z in
+            let center = CLLocationCoordinate2D(latitude: z.lat, longitude: z.lon)
+            let radius = CLLocationDistance(z.radius)
+            guard CLLocationCoordinate2DIsValid(center), radius.isFinite, radius > 0 else { return nil }
+            return (key, center, radius)
+        }
+    }
+
+    private var validMapPhotos: [(photo: SyncModel.GalleryPhoto, coord: CLLocationCoordinate2D)] {
+        sync.mapPhotos.prefix(120).compactMap { photo in
+            guard let lat = photo.lat, let lon = photo.lon else { return nil }
+            let coord = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+            guard CLLocationCoordinate2DIsValid(coord) else { return nil }
+            return (photo, coord)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ZStack(alignment: .topLeading) {
@@ -57,39 +81,26 @@ struct MapTabView: View {
                             .stroke(LHTheme.trackLine, lineWidth: 3)
                     }
 
-                    if model.sessionPoints.count >= 2 {
-                        let liveCoords = model.sessionPoints
-                            .map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-                            .filter { CLLocationCoordinate2DIsValid($0) }
-                        if liveCoords.count >= 2 {
-                            MapPolyline(coordinates: liveCoords)
-                                .stroke(Color.orange, lineWidth: 4.5)
-                        }
+                    if validLiveCoords.count >= 2 {
+                        MapPolyline(coordinates: validLiveCoords)
+                            .stroke(Color.orange, lineWidth: 4.5)
                     }
 
                     if sync.showZones {
-                        ForEach(Array(sync.state.zones), id: \.key) { _, z in
-                            let center = CLLocationCoordinate2D(latitude: z.lat, longitude: z.lon)
-                            if CLLocationCoordinate2DIsValid(center), z.radius.isFinite, z.radius > 0 {
-                                MapCircle(center: center, radius: CLLocationDistance(z.radius))
-                                    .foregroundStyle(.red.opacity(0.14))
-                                    .stroke(.red.opacity(0.55), lineWidth: 1.5)
-                            }
+                        ForEach(validZones, id: \.id) { item in
+                            MapCircle(center: item.center, radius: item.radius)
+                                .foregroundStyle(.red.opacity(0.14))
+                                .stroke(.red.opacity(0.55), lineWidth: 1.5)
                         }
                     }
 
                     if sync.showPhotos {
-                        ForEach(Array(sync.mapPhotos.prefix(120))) { photo in
-                            if let lat = photo.lat, let lon = photo.lon {
-                                let coord = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-                                if CLLocationCoordinate2DIsValid(coord) {
-                                    Annotation("", coordinate: coord) {
-                                        Button { selectedPhoto = photo } label: {
-                                            AsyncThumbnail(file: photo.file, size: 42, bordered: true)
-                                        }
-                                        .accessibilityLabel(photo.name ?? "Foto")
-                                    }
+                        ForEach(validMapPhotos, id: \.photo.id) { item in
+                            Annotation("", coordinate: item.coord) {
+                                Button { selectedPhoto = item.photo } label: {
+                                    AsyncThumbnail(file: item.photo.file, size: 42, bordered: true)
                                 }
+                                .accessibilityLabel(item.photo.name ?? "Foto")
                             }
                         }
                     }
