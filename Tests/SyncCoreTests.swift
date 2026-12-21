@@ -52,6 +52,28 @@ final class SyncCoreTests: XCTestCase {
                  latitude: 53.1, longitude: 8.2, horizontalAccuracy: 5, altitude: 10, speed: 1)
     }
 
+    func testDisconnectSeparatesCacheAndOutboxAcrossRestart() throws {
+        let support = try store().root
+        let old = try SyncStore.current(in: support)
+        try old.enqueue(.settings(["units": .string("mi")]))
+        let fresh = try old.separateWorkspace()
+        let reopened = try SyncStore.current(in: support)
+        XCTAssertEqual(reopened.root.path, fresh.root.path)
+        XCTAssertTrue(reopened.state.outbox.isEmpty)
+        XCTAssertEqual(try SyncStore(root: old.root).state.outbox.count, 1)
+    }
+
+    func testResetAndStalledFeedCannotReportSuccess() throws {
+        let s = try store()
+        XCTAssertEqual(s.state.statusLabel, "Noch kein Abgleich")
+        try s.update { $0.lastSync = Date(); $0.lastError = "Offline"; $0.settings["units"] = .string("mi") }
+        XCTAssertEqual(s.state.statusLabel, "Abgleich prüfen")
+        XCTAssertThrowsError(try s.apply(SyncPage(changes: [], more: true, cursor: "")))
+        try s.resetForFullSync()
+        XCTAssertTrue(s.state.settings.isEmpty)
+        XCTAssertNil(s.state.lastSync)
+    }
+
     func testDurableHandoffSurvivesReplayAndSplits() throws {
         let s = try store()
         let input = (0..<2001).map(point)
@@ -351,6 +373,20 @@ final class SyncCoreTests: XCTestCase {
         """
         let semRes = try TrackImporter.parse(data: Data(takeoutSem.utf8), filename: "Timeline.json")
         XCTAssertEqual(semRes.first?.fixes.count, 2)
+    }
+
+    func testShortPrivacyGapIsNotAConnectingLine() throws {
+        let rows: [[Double?]] = [[0, 0, 1000, 53, 8, 10], [0, 2, 11000, 53.001, 8, 25]]
+        let points = rows.compactMap(TrackPoint.init)
+        XCTAssertEqual(TrackPoint.sections(points).count, 2)
+        XCTAssertEqual(TrackAnalytics.summarize(rows: rows).distanceMetres, 0)
+        let tracks = [ExportableTrack(id: UUID(), name: "Gap", points: points)]
+        let gpx = String(decoding: TrackExporter.export(tracks, format: .gpx), as: UTF8.self)
+        XCTAssertEqual(gpx.components(separatedBy: "<trkseg>").count, 3)
+        for format in [ExportFormat.kml, .geojson] {
+            let output = String(decoding: TrackExporter.export(tracks, format: format), as: UTF8.self)
+            XCTAssertFalse(output.contains("LineString"))
+        }
     }
 
     func testTrackExporterAndAnalytics() throws {

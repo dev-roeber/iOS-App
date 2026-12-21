@@ -2,7 +2,7 @@
 
 ## Tracker am 20.12.2026
 
-Der Tracker liegt in [PR 52](https://github.com/dev-roeber/iOS-App/pull/52) auf `feat/gps-tracker-v0.1` bei `652cdc9`. Der Branch `main` steht noch auf `a09f5b2`. Für die Entwicklung den Tracker-Branch auschecken. Mindestversion laut Projekt ist iOS 17, die Marketingversion ist 2.0.
+[PR 52](https://github.com/dev-roeber/iOS-App/pull/52) ist gemergt. Geprüfter Stand von main am 20.12.2026 ist `6ca2e5b`. Im Entwicklungszweig W3 trennt „Gerät trennen“ auch den lokalen Datenbestand. Sichere ausstehende Aufnahmen vor dem Trennen. Der alte Datenordner bleibt auf dem Gerät erhalten und wird bei erneuter Kopplung nicht wieder geöffnet. Für die Abnahme sind ein Kontowechsel mit Offline-Aufnahmen, ein Neustart und der Widerruf im Webkonto nötig. Mindestversion laut Projekt ist iOS 17, die Marketingversion ist 2.0.
 
 | Bereich | Was der Tracker kann |
 |---|---|

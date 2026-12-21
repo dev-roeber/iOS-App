@@ -14,49 +14,51 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 
 /// Configurable tracking profiles balancing battery life and live update frequency.
 enum TrackingProfile: String, CaseIterable, Identifiable, Codable {
-    case eco, balanced, live
-
+    case eco, balanced, live, walking, vehicle, precision, individual
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .eco: return "Akkuschonend"
-        case .balanced: return "Normal"
-        case .live: return "Hochfrequenz"
+        case .eco: return "Energiesparend"
+        case .balanced: return "Alltag"
+        case .live: return "Sport"
+        case .walking: return "Spaziergang"
+        case .vehicle: return "Fahrzeug"
+        case .precision: return "Präzision"
+        case .individual: return "Individuell"
         }
     }
-    var subtitle: String {
-        switch self {
-        case .eco: return "Alle 30 s · 25 m Filter · Live alle 45 s"
-        case .balanced: return "Alle 10 s · 10 m Filter · Live alle 15 s"
-        case .live: return "Alle 5 s · höchste Genauigkeit · Live alle 5 s"
-        }
-    }
+    var subtitle: String { "Alle \(intervalSeconds) s · Live alle \(liveUploadSeconds) s" }
     var intervalSeconds: Int {
         switch self {
         case .eco: return 30
-        case .balanced: return 10
+        case .balanced, .individual: return 10
+        case .walking: return 3
         case .live: return 5
+        case .vehicle: return 2
+        case .precision: return 1
         }
     }
     var distanceFilter: CLLocationDistance {
         switch self {
         case .eco: return 25
-        case .balanced: return 10
-        case .live: return kCLDistanceFilterNone
+        case .balanced, .individual: return 10
+        case .walking: return 3
+        case .vehicle: return 5
+        case .live, .precision: return kCLDistanceFilterNone
         }
     }
     var desiredAccuracy: CLLocationAccuracy {
         switch self {
-        case .eco: return kCLLocationAccuracyNearestTenMeters
-        case .balanced: return kCLLocationAccuracyNearestTenMeters
-        case .live: return kCLLocationAccuracyBest
+        case .eco, .balanced, .individual: return kCLLocationAccuracyNearestTenMeters
+        default: return kCLLocationAccuracyBest
         }
     }
     var liveUploadSeconds: UInt64 {
         switch self {
         case .eco: return 45
-        case .balanced: return 15
-        case .live: return 5
+        case .balanced, .individual: return 15
+        case .walking, .live: return 5
+        case .vehicle, .precision: return 3
         }
     }
 }
@@ -67,7 +69,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published var profile: TrackingProfile {
         didSet {
             UserDefaults.standard.set(profile.rawValue, forKey: "tracker.profile")
-            recordingInterval = profile.intervalSeconds
+            recordingInterval = profile == .individual ? Self.individualInterval : profile.intervalSeconds
             if tracking { applyLocationPolicy() }
         }
     }
@@ -123,7 +125,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         let savedProfile = UserDefaults.standard.string(forKey: "tracker.profile")
             .flatMap(TrackingProfile.init(rawValue:)) ?? .balanced
         self.profile = savedProfile
-        self.recordingInterval = savedProfile.intervalSeconds
+        self.recordingInterval = savedProfile == .individual ? Self.individualInterval : savedProfile.intervalSeconds
         super.init()
         location.delegate = self
         location.activityType = .other
@@ -170,9 +172,15 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         }
     }
 
+    private static var individualInterval: Int {
+        let saved = UserDefaults.standard.integer(forKey: "tracker.individualInterval")
+        return saved > 0 ? min(300, saved) : 10
+    }
+
     func setRecordingInterval(_ seconds: Int) {
         guard !tracking, !requestingPermission else { return }
         recordingInterval = min(300, max(1, seconds))
+        if profile == .individual { UserDefaults.standard.set(recordingInterval, forKey: "tracker.individualInterval") }
     }
 
     func requestAlwaysPermission() {

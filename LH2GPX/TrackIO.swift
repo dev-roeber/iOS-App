@@ -16,13 +16,32 @@ struct TrackPoint: Equatable, Sendable {
     let lon: Double
     let altitude: Double?
 
+    func follows(_ previous: TrackPoint) -> Bool {
+        let dt = time.timeIntervalSince(previous.time)
+        return segment == previous.segment && previous.seq < Int.max && seq == previous.seq + 1 &&
+            dt >= 0 && dt <= 300
+    }
+
+    static func sections(_ points: [TrackPoint]) -> [[TrackPoint]] {
+        var result: [[TrackPoint]] = []
+        for point in points {
+            if let last = result.last?.last, point.follows(last) {
+                result[result.count - 1].append(point)
+            } else {
+                result.append([point])
+            }
+        }
+        return result
+    }
+
     init?(row: [Double?]) {
         guard row.count >= 5,
               let seg = row[0], let seq = row[1], let ms = row[2],
               let lat = row[3], let lon = row[4],
               (-90...90).contains(lat), (-180...180).contains(lon) else { return nil }
-        self.segment = Int(seg)
-        self.seq = Int(seq)
+        guard let segment = Int(exactly: seg), let sequence = Int(exactly: seq), ms.isFinite else { return nil }
+        self.segment = segment
+        self.seq = sequence
         self.time = Date(timeIntervalSince1970: ms / 1000.0)
         self.lat = lat
         self.lon = lon
@@ -85,9 +104,8 @@ enum TrackAnalytics {
                 minAlt = min(minAlt ?? alt, alt)
                 maxAlt = max(maxAlt ?? alt, alt)
             }
-            guard a.segment == b.segment else { continue }
+            guard b.follows(a) else { continue }
             let dt = b.time.timeIntervalSince(a.time)
-            guard dt >= 0, dt <= 300 else { continue }
             let d = haversine(lat1: a.lat, lon1: a.lon, lat2: b.lat, lon2: b.lon)
             let speedMs = dt > 0 ? d / dt : 0
             guard speedMs <= 1200.0 / 3.6 else { continue }
@@ -182,10 +200,9 @@ enum TrackExporter {
             out += "<gpx version=\"1.1\" creator=\"LH2GPX Tracker\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n"
             for trk in tracks where !trk.points.isEmpty {
                 out += "  <trk><name>\(xmlEscape(trk.name))</name>\n"
-                let grouped = Dictionary(grouping: trk.points, by: \.segment)
-                for seg in grouped.keys.sorted() {
+                for pts in TrackPoint.sections(trk.points) {
                     out += "    <trkseg>\n"
-                    for p in grouped[seg] ?? [] {
+                    for p in pts {
                         out += "      <trkpt lat=\"\(p.lat)\" lon=\"\(p.lon)\">"
                         if let alt = p.altitude { out += "<ele>\(String(format: "%.1f", alt))</ele>" }
                         out += "<time>\(iso(p.time))</time></trkpt>\n"
@@ -201,9 +218,7 @@ enum TrackExporter {
             var out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
             out += "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>LH2GPX Export</name>\n"
             for trk in tracks where !trk.points.isEmpty {
-                let grouped = Dictionary(grouping: trk.points, by: \.segment)
-                for seg in grouped.keys.sorted() {
-                    let pts = grouped[seg] ?? []
+                for pts in TrackPoint.sections(trk.points) {
                     guard !pts.isEmpty else { continue }
                     let coords = pts.map { p in
                         if let alt = p.altitude { return "\(p.lon),\(p.lat),\(String(format: "%.1f", alt))" }
@@ -235,9 +250,7 @@ enum TrackExporter {
         case .geojson:
             var features: [[String: Any]] = []
             for trk in tracks where !trk.points.isEmpty {
-                let grouped = Dictionary(grouping: trk.points, by: \.segment)
-                for seg in grouped.keys.sorted() {
-                    let pts = grouped[seg] ?? []
+                for pts in TrackPoint.sections(trk.points) {
                     guard !pts.isEmpty else { continue }
                     let coords: [[Double]] = pts.map { p in
                         if let alt = p.altitude { return [p.lon, p.lat, alt] }
@@ -252,7 +265,7 @@ enum TrackExporter {
                         "properties": [
                             "id": trk.id.uuidString.lowercased(),
                             "name": trk.name,
-                            "segment": seg,
+                            "segment": pts[0].segment,
                             "coordTimes": times
                         ],
                         "geometry": geometry
