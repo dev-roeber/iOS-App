@@ -1,12 +1,9 @@
 # Änderungen
 
-## W3 · 20.12.2026
+## 21.12.2026 · PR #62, O01–O04 Teilumsetzung
 
-- Beim Entkoppeln wechselt die App in einen neuen lokalen Datenordner. Bisherige Daten und ausstehende Uploads bleiben im alten Ordner. Vor dem Trennen sichern.
-- Die Aufnahmeansicht unterscheidet den ersten Abgleich, laufende Übertragungen, offene Downloads und Fehler. Beim vollständigen Neuladen werden auch der letzte Abgleichzeitpunkt und die Kontoeinstellungen zurückgesetzt.
-- Fehlende Sequenznummern trennen Linien auf der Karte und in GPX, KML und GeoJSON. Die Distanzberechnung überspringt solche Lücken.
-- [Plattformübergreifende Testfälle](https://github.com/dev-roeber/LH2GPX_Webseite/blob/142b715/docs/ABGLEICH-W3.md) und [Buildverfahren](docs/XCODE-CLOUD.md).
-
+- Kontoabhängige Workspaces, W3-Sync-Korrekturen, optionale GPS-Genauigkeit, strikter Konfliktstatus, begrenzte Wiederholungen und lesende Importliste; sieben Trackingprofile inklusive Individuell. Main-CI erfolgreich.
+- Interner Xcode-Cloud-Trigger `94966f6` gepusht; iOS-Archiv und Xcode-Cloud-Gesamtworkflow erfolgreich (12:45 MEZ), Trigger-CI erfolgreich; tatsächliche TestFlight-Verfügbarkeit noch zu prüfen. [Paketstatus](docs/O01-O04.md).
 
 ## 19.–20.12.2026 · Tracker bis `652cdc9`
 

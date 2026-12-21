@@ -597,6 +597,9 @@ struct SyncProgress: Equatable, Sendable {
     let totalUnits: Int
     let unitLabel: String
     let bytesTransferred: Int64
+    let pointsLoaded: Int
+    let remainingUnits: Int
+    let pausedSeconds: Int?
 }
 
 /// One sync run: pull every page, load missing points/photos, push the outbox, refresh stats.
@@ -613,7 +616,9 @@ struct SyncEngine: Sendable {
         completed: Int = 0,
         total: Int = 0,
         unit: String = "",
-        bytes: Int64 = 0
+        bytes: Int64 = 0,
+        points: Int = 0,
+        pausedSeconds: Int? = nil
     ) {
         guard let onProgress else { return }
         let base = Double(phase.index) / Double(SyncPhase.allCases.count)
@@ -627,7 +632,10 @@ struct SyncEngine: Sendable {
             completedUnits: completed,
             totalUnits: total,
             unitLabel: unit,
-            bytesTransferred: bytes
+            bytesTransferred: bytes,
+            pointsLoaded: points,
+            remainingUnits: max(0, total - completed),
+            pausedSeconds: pausedSeconds
         ))
     }
 
@@ -755,23 +763,47 @@ struct SyncEngine: Sendable {
         }
         let remainingTracks = Array(store.state.tracks.filter { !$0.value.loaded })
         if !remainingTracks.isEmpty {
-            for (idx, entry) in remainingTracks.enumerated() {
+            var loadedPoints = 0
+            var autoRetries = 0
+            var idx = 0
+            while idx < remainingTracks.count {
+                let entry = remainingTracks[idx]
                 emit(onProgress, phase: .downloadTracks,
                      phaseFraction: Double(idx) / Double(remainingTracks.count),
-                     detail: "Lade Strecke \(idx + 1) von \(remainingTracks.count) (\(entry.value.points) Punkte) …",
-                     completed: idx, total: remainingTracks.count, unit: "Strecken", bytes: bytes)
-                try await loadTrackPoints(
-                    entry.key,
-                    expectedPoints: entry.value.points,
-                    trackIndex: idx,
-                    trackTotal: remainingTracks.count,
-                    bytes: &bytes,
-                    onProgress: onProgress
-                )
+                     detail: "Lade Strecke \(idx + 1) von \(remainingTracks.count) (\(entry.value.points.formatted()) Punkte) …",
+                     completed: idx, total: remainingTracks.count, unit: "Strecken",
+                     bytes: bytes, points: loadedPoints)
+                do {
+                    try await loadTrackPoints(
+                        entry.key,
+                        expectedPoints: entry.value.points,
+                        trackIndex: idx,
+                        trackTotal: remainingTracks.count,
+                        bytes: &bytes,
+                        onProgress: onProgress
+                    )
+                    loadedPoints += max(0, entry.value.points)
+                    idx += 1
+                } catch SyncError.rateLimited(let retry) {
+                    guard let wait = retry, wait > 0, wait <= 90, autoRetries < 3 else {
+                        throw SyncError.rateLimited(retry)
+                    }
+                    autoRetries += 1
+                    let openCount = remainingTracks.count - idx
+                    for rem in stride(from: wait, through: 1, by: -1) {
+                        emit(onProgress, phase: .downloadTracks,
+                             phaseFraction: Double(idx) / Double(remainingTracks.count),
+                             detail: "Server-Limit · automatische Fortsetzung in \(rem) s (noch \(openCount) Strecken offen)",
+                             completed: idx, total: remainingTracks.count, unit: "Strecken",
+                             bytes: bytes, points: loadedPoints, pausedSeconds: rem)
+                        try await Task.sleep(nanoseconds: 1_000_000_000)
+                    }
+                }
             }
             emit(onProgress, phase: .downloadTracks, phaseFraction: 1.0,
-                 detail: "\(remainingTracks.count) Strecken geladen.",
-                 completed: remainingTracks.count, total: remainingTracks.count, unit: "Strecken", bytes: bytes)
+                 detail: "\(remainingTracks.count) Strecken (\(loadedPoints.formatted()) Punkte) geladen.",
+                 completed: remainingTracks.count, total: remainingTracks.count, unit: "Strecken",
+                 bytes: bytes, points: loadedPoints)
         }
         let missingPhotos = Array(store.state.photos.filter { !$0.value.loaded })
         if !missingPhotos.isEmpty {
