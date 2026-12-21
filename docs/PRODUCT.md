@@ -60,3 +60,6 @@ Die oben beschriebenen Risiken wurden im separaten W2-Zweig bearbeitet. Die ursp
 - Ungültige Streckendateien und ausstehende neue Privatzonen sperren den Zugriff auf die Punkte. Die Freigabe erstellter Exporte wird beim Abgleich zurückgesetzt. Bereits extern gespeicherte Dateien kann die App nicht zurückholen.
 - Der Sammelabruf ist auf vollständig ungeladene Sammlungen bis 100000 sichtbare Punkte begrenzt. Große Einzelstrecken werden seitenweise in eine temporäre Datei geschrieben. Bis zu drei Fotos und die zwei Statistikzeiträume können parallel geladen werden. Die App verwendet eine gemeinsame Sitzung für den Abgleich und berücksichtigt Retry-After in Sekunden.
 - Offen bleiben Geräteabnahme, Messung des Energiebedarfs, Dateiverhalten unter Speicherdruck und echte Konten mit langen Strecken.
+
+## O03/O04 – erste Umsetzung (21.12.2026)
+W3-Commits 255f160 und cace9c1 selektiv auf aktuellen Main-Bestand übertragen: getrennte Kontoworkspaces, Schutz beim Trennen, Segment-/Sequenzlücken in Karten/Statistik/Export, Tests. Sieben Tracking-Presets einschließlich Individuell mit gespeichertem Zeitintervall; keine vollständige adaptive Sensor-/Energieengine oder Empfängerjournale. Core/Simulator-CI und reale Geräteabnahme erforderlich. Keine Änderungen an Signing, Entitlements oder TestFlight.
