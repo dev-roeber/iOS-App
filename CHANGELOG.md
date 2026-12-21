@@ -3,7 +3,7 @@
 ## 21.12.2026 · PR #62, O01–O04 Teilumsetzung
 
 - Kontoabhängige Workspaces, W3-Sync-Korrekturen, optionale GPS-Genauigkeit, strikter Konfliktstatus, begrenzte Wiederholungen und lesende Importliste; sieben Trackingprofile inklusive Individuell. Main-CI erfolgreich.
-- Interner Xcode-Cloud-Trigger `94966f6` gepusht; iOS-Archiv erfolgreich, TestFlight-Verfügbarkeit noch zu prüfen. [Paketstatus](docs/O01-O04.md).
+- Interner Xcode-Cloud-Trigger `94966f6` gepusht; iOS-Archiv und Xcode-Cloud-Gesamtworkflow erfolgreich (12:45 MEZ), Trigger-CI erfolgreich; tatsächliche TestFlight-Verfügbarkeit noch zu prüfen. [Paketstatus](docs/O01-O04.md).
 
 ## 19.–20.12.2026 · Tracker bis `652cdc9`
 

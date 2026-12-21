@@ -2,7 +2,7 @@
 
 ## Build-Nachweis 21.12.2026, 12:42 MEZ
 
-Main `95db6e20f08925a0f10f312422cdbb12bc96623b` erfolgreich in GitHub CI. Interner Trigger `94966f63796533b93d80cd3645da3b1eec56ef1e` auf `feat/gps-tracker-v0.1`, unveränderter App-Code gegenüber Main. Web-Release `acd4200`/Schema 29 produktiv. [Apple Xcode Cloud](https://appstoreconnect.apple.com/teams/d68809e7-8ec5-4f2e-bbfc-9cc22d7794f6/apps/6762186477/ci/builds/8ccb94f7-0687-4d60-8ef2-b372adf9e241): iOS-Archiv erfolgreich laut GitHub Check, Gesamtworkflow pending. TestFlight-Bereitstellung und signierte Entitlements nicht unabhängig bestätigt, kein App Store Release. [GitHub Trigger-CI](https://github.com/dev-roeber/iOS-App/actions/runs/50792051007) noch laufend, Core erfolgreich. Signing-Ressourcen unverändert. Diese Doku wird auf einem separaten Docs-Branch gepflegt, um keinen weiteren TestFlight-Build auszulösen.
+Main `95db6e20f08925a0f10f312422cdbb12bc96623b` erfolgreich in GitHub CI. Interner Trigger `94966f63796533b93d80cd3645da3b1eec56ef1e` auf `feat/gps-tracker-v0.1`, unveränderter App-Code gegenüber Main. Web-Release `acd4200`/Schema 29 produktiv. [Apple Xcode Cloud](https://appstoreconnect.apple.com/teams/d68809e7-8ec5-4f2e-bbfc-9cc22d7794f6/apps/6762186477/ci/builds/8ccb94f7-0687-4d60-8ef2-b372adf9e241): iOS-Archiv und Gesamtworkflow erfolgreich laut GitHub Check/Commitstatus (12:45 MEZ). Tatsächliche TestFlight-Verfügbarkeit und signierte Entitlements nicht unabhängig bestätigt, kein App Store Release. [GitHub Trigger-CI](https://github.com/dev-roeber/iOS-App/actions/runs/50792051007) erfolgreich (Core und Simulator). Signing-Ressourcen unverändert. Diese Doku wird auf einem separaten Docs-Branch gepflegt, um keinen weiteren TestFlight-Build auszulösen.
 
 ## Nachweis vom 20.12.2026
 
