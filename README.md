@@ -1,5 +1,17 @@
 # LH2GPX Tracker
 
+## Aktueller Stand 21.12.2026
+
+**Stand 21.12.2026, 12:42 MEZ:** [PR #62](https://github.com/dev-roeber/iOS-App/pull/62) gemergt, Main-App-Code `95db6e20f08925a0f10f312422cdbb12bc96623b`; [Main Tracker CI](https://github.com/dev-roeber/iOS-App/actions/runs/50789999814) erfolgreich. Web-Backend und Frontend `acd4200`, Schema 29, produktiv. Interner Xcode-Cloud-Trigger `94966f63796533b93d80cd3645da3b1eec56ef1e` auf `feat/gps-tracker-v0.1`, App-Code wie Main, Signing-Konfiguration unverändert. Apple `Archive - iOS` erfolgreich (GitHub Check), Gesamtworkflow zum Prüfzeitpunkt noch laufend; TestFlight-Installation/Verfügbarkeit nicht nachgewiesen. [Tracker CI des Trigger-Commits](https://github.com/dev-roeber/iOS-App/actions/runs/50792051007) lief noch, Core grün.
+
+- O01: bekannte Messgenauigkeit optional übertragen; keine Änderung von Originalmessungen.
+- O02: lesende, aktualisierbare Web-Importliste (max. 100); keine native Jobsteuerung oder vollständige Importabnahme.
+- O03: getrennte Kontoworkspaces, Sequenzlücken in Karte/Statistik/Export, 409-Konflikt erhält Outbox, begrenzter Retry/Backoff. Vollständige geräteübergreifende Konflikt-/Offline-/Kontowechselabnahme offen.
+- O04: sieben Profile (Energiesparend 30 s, Alltag 10 s, Spaziergang 3 s, Sport 5 s, Fahrzeug 2 s, Präzision 1 s, Individuell konfigurierbar), keine garantierten realen Messintervalle. Adaptive Sensor-/Energie-Engine, vollständige Recovery, Empfängerjournale und OS-Integrationen bleiben offen.
+- O01–O04 teilweise umgesetzt; O01–O18 vor R01–R12, keine App-Store-Veröffentlichung.
+
+Die nachfolgende Tracker-Beschreibung vom 20.12.2026 ist historisch. [Paketdetails](docs/O01-O04.md).
+
 ## Tracker am 20.12.2026
 
 [PR 52](https://github.com/dev-roeber/iOS-App/pull/52) ist gemergt. Geprüfter Stand von main am 20.12.2026 ist `6ca2e5b`. Im Entwicklungszweig W3 trennt „Gerät trennen“ auch den lokalen Datenbestand. Sichere ausstehende Aufnahmen vor dem Trennen. Der alte Datenordner bleibt auf dem Gerät erhalten und wird bei erneuter Kopplung nicht wieder geöffnet. Für die Abnahme sind ein Kontowechsel mit Offline-Aufnahmen, ein Neustart und der Widerruf im Webkonto nötig. Mindestversion laut Projekt ist iOS 17, die Marketingversion ist 2.0.

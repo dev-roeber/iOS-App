@@ -1,5 +1,9 @@
 # LH2GPX Tracker – Produktanforderungen
 
+## Status der Optimierungspakete (21.12.2026)
+
+O01–O04 inzwischen teilweise umgesetzt. [Aktueller Code-, Test-, Build- und Abnahmestand](O01-O04.md). Die nachfolgenden Anforderungen bleiben als Zielbild unverändert; keine vollständige Abnahme.
+
 ## Ergänzende plattformübergreifende Optimierungs-Roadmap O01–O18 · 21.12.2026
 
 **Nutzerentscheidung, 21.12.2026:** Alle O01–O18 sind geplante Entwicklungsarbeiten und werden **vor R01–R12** priorisiert. Vollständige gemeinsame [Optimierungs- und Erweiterungsplanung O01–O18](https://github.com/dev-roeber/LH2GPX_Webseite/blob/a75a31ba2d6635edd09d0ad7fb599dd2f9911551/ROADMAP.md) im Web-Roadmap-[PR #110](https://github.com/dev-roeber/LH2GPX_Webseite/pull/110); der Obsidian-Projektstand bleibt kanonisch. Bestehende Anforderungen, frühere Pakete und Historie behalten; überschneidende R-Arbeiten einmal im jeweiligen O-Paket umsetzen und nachweisen. Kritische Sicherheit, Datenintegrität, Datenschutz und notwendige API-/Migrationsvoraussetzungen nicht aufschieben. Keine Implementierungs-, Merge-, Deployment- oder Release-Freigabe. Prüfgrundlage des vorangegangenen Audits: Web fae20c7, iOS 53044e1, Android 8266729. Vor Paketstart aktuellen Main-/Entwicklungsbranch, API-Vertrag, CI und Vault vergleichen.
