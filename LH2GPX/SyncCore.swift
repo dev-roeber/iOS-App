@@ -54,16 +54,31 @@ struct SyncPage: Decodable, Sendable {
     let cursor: String
 }
 
+struct RemoteImport: Decodable, Identifiable, Sendable {
+    let id: UUID
+    let name: String?
+    let state: String
+    let points: Int?
+    let size: Int64
+    let received: Int64
+    let progress: Double?
+    let phase: String?
+    let error: String?
+}
+struct ImportFeed: Decodable, Sendable { let imports: [RemoteImport]? }
+
 struct SyncFix: Codable, Equatable, Sendable {
     let lat, lon: Double
     let time: Date
     let altitude: Double?
+    let accuracy_m: Double?
 
-    init(lat: Double, lon: Double, time: Date, altitude: Double?) {
+    init(lat: Double, lon: Double, time: Date, altitude: Double?, accuracy_m: Double? = nil) {
         self.lat = lat
         self.lon = lon
         self.time = time
         self.altitude = altitude
+        self.accuracy_m = accuracy_m
     }
 
     init?(_ point: GPSPoint) {
@@ -72,6 +87,7 @@ struct SyncFix: Codable, Equatable, Sendable {
         lon = point.longitude
         time = point.recordedAt
         altitude = point.altitude.flatMap { (-12000...100000).contains($0) ? $0 : nil }
+        accuracy_m = (0...100000).contains(point.horizontalAccuracy) ? point.horizontalAccuracy : nil
     }
 }
 
@@ -159,7 +175,7 @@ struct SyncState: Codable, Equatable, Sendable {
 }
 
 enum SyncError: LocalizedError, Equatable {
-    case notAllowed, rateLimited(Int?), server(Int), storageFull
+    case notAllowed, rateLimited(Int?), server(Int), storageFull, conflict
 
     var errorDescription: String? {
         switch self {
@@ -167,6 +183,7 @@ enum SyncError: LocalizedError, Equatable {
         case .rateLimited: return "Zu viele Anfragen. Der Abgleich läuft gleich weiter."
         case .server(let code): return "Der Server antwortet mit Fehler \(code). Der Abgleich wird wiederholt."
         case .storageFull: return "Der Speicher im Webkonto ist voll."
+        case .conflict: return "GPS-Sequenzkonflikt. Lokaler Auftrag bleibt erhalten; bitte prüfen."
         }
     }
 }
@@ -485,7 +502,7 @@ struct SyncAPI: Sendable {
         struct Circle: Encodable { let lat, lon: Double; let radius: Int }
         switch item {
         case .points(let client, let start, let fixes):
-            return try request("PUT", "tracks/\(client.uuidString.lowercased())", json: Part(start: start, points: fixes))
+            return try request("PUT", "tracks/\(client.uuidString.lowercased())", query: [URLQueryItem(name: "strict", value: "true")], json: Part(start: start, points: fixes))
         case .photo(let client, let taken, let lat, let lon, let name):
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime]
@@ -973,6 +990,7 @@ struct SyncEngine: Sendable {
         switch status {
         case 200..<300: return data
         case 401, 403: throw SyncError.notAllowed
+        case 409: throw SyncError.conflict
         case 413: throw SyncError.storageFull
         case 429: throw SyncError.rateLimited(nil)
         default: throw SyncError.server(status)

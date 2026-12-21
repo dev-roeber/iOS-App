@@ -14,49 +14,51 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 
 /// Configurable tracking profiles balancing battery life and live update frequency.
 enum TrackingProfile: String, CaseIterable, Identifiable, Codable {
-    case eco, balanced, live
-
+    case eco, balanced, live, walking, vehicle, precision, individual
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .eco: return "Akkuschonend"
-        case .balanced: return "Normal"
-        case .live: return "Hochfrequenz"
+        case .eco: return "Energiesparend"
+        case .balanced: return "Alltag"
+        case .live: return "Sport"
+        case .walking: return "Spaziergang"
+        case .vehicle: return "Fahrzeug"
+        case .precision: return "Präzision"
+        case .individual: return "Individuell"
         }
     }
-    var subtitle: String {
-        switch self {
-        case .eco: return "Alle 30 s · 25 m Filter · Live alle 45 s"
-        case .balanced: return "Alle 10 s · 10 m Filter · Live alle 15 s"
-        case .live: return "Alle 5 s · höchste Genauigkeit · Live alle 5 s"
-        }
-    }
+    var subtitle: String { "Alle \(intervalSeconds) s · Live alle \(liveUploadSeconds) s" }
     var intervalSeconds: Int {
         switch self {
         case .eco: return 30
-        case .balanced: return 10
+        case .balanced, .individual: return 10
+        case .walking: return 3
         case .live: return 5
+        case .vehicle: return 2
+        case .precision: return 1
         }
     }
     var distanceFilter: CLLocationDistance {
         switch self {
         case .eco: return 25
-        case .balanced: return 10
-        case .live: return kCLDistanceFilterNone
+        case .balanced, .individual: return 10
+        case .walking: return 3
+        case .vehicle: return 5
+        case .live, .precision: return kCLDistanceFilterNone
         }
     }
     var desiredAccuracy: CLLocationAccuracy {
         switch self {
-        case .eco: return kCLLocationAccuracyNearestTenMeters
-        case .balanced: return kCLLocationAccuracyNearestTenMeters
-        case .live: return kCLLocationAccuracyBest
+        case .eco, .balanced, .individual: return kCLLocationAccuracyNearestTenMeters
+        default: return kCLLocationAccuracyBest
         }
     }
     var liveUploadSeconds: UInt64 {
         switch self {
         case .eco: return 45
-        case .balanced: return 15
-        case .live: return 5
+        case .balanced, .individual: return 15
+        case .walking, .live: return 5
+        case .vehicle, .precision: return 3
         }
     }
 }
@@ -67,7 +69,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published var profile: TrackingProfile {
         didSet {
             UserDefaults.standard.set(profile.rawValue, forKey: "tracker.profile")
-            recordingInterval = profile.intervalSeconds
+            recordingInterval = profile == .individual ? Self.individualInterval : profile.intervalSeconds
             if tracking { applyLocationPolicy() }
         }
     }
@@ -123,7 +125,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         let savedProfile = UserDefaults.standard.string(forKey: "tracker.profile")
             .flatMap(TrackingProfile.init(rawValue:)) ?? .balanced
         self.profile = savedProfile
-        self.recordingInterval = savedProfile.intervalSeconds
+        self.recordingInterval = savedProfile == .individual ? Self.individualInterval : savedProfile.intervalSeconds
         super.init()
         location.delegate = self
         location.activityType = .other
@@ -170,9 +172,15 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         }
     }
 
+    private static var individualInterval: Int {
+        let saved = UserDefaults.standard.integer(forKey: "tracker.individualInterval")
+        return saved > 0 ? min(300, saved) : 10
+    }
+
     func setRecordingInterval(_ seconds: Int) {
         guard !tracking, !requestingPermission else { return }
         recordingInterval = min(300, max(1, seconds))
+        if profile == .individual { UserDefaults.standard.set(recordingInterval, forKey: "tracker.individualInterval") }
     }
 
     func requestAlwaysPermission() {
@@ -252,7 +260,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 horizontalAccuracy: item.horizontalAccuracy,
                 altitude: item.verticalAccuracy >= 0 ? item.altitude : nil, speed: nil)
             guard TrackerPolicy.accepts(point, after: nil, now: Date()),
-                  let batch = LiveBatch(points: [point], consentSince: since) else { continue }
+                  let batch = LiveBatch(points: [point], consentSince: since, batteryPercent: currentBatteryPercent()) else { continue }
             singlePoint = point
             singleBatch = batch
             endMeasurement("Gemessen. Bereit zum Senden.")
@@ -336,7 +344,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 if batch == nil && !self.livePoints.isEmpty {
                     let chunk = Array(self.livePoints.prefix(128))
                     let earliest = chunk.map(\.recordedAt).min() ?? since
-                    batch = LiveBatch(points: chunk, consentSince: min(since, earliest))
+                    batch = LiveBatch(points: chunk, consentSince: min(since, earliest), batteryPercent: currentBatteryPercent())
                 }
                 if let outgoing = batch {
                     // Keychain is AfterFirstUnlockThisDeviceOnly, so read() stays available with locked screen.
@@ -401,7 +409,28 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         }
     }
 
-    // MARK: - Recording lifecycle
+    private func currentBatteryPercent() -> Int? {
+        #if canImport(UIKit)
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let level = UIDevice.current.batteryLevel
+        return level >= 0 ? Int((level * 100).rounded()) : nil
+        #else
+        return nil
+        #endif
+    }
+
+    private func updateLiveActivity() {
+        guard tracking else { return }
+        let dist = sessionDistanceMetres
+        let dur = max(0, Int(Date().timeIntervalSince(sessionStart ?? Date())))
+        LiveActivityBridge.update(
+            distanceMetres: dist,
+            durationSeconds: dur,
+            pointCount: acceptedThisSession,
+            liveActive: liveSince != nil,
+            profileTitle: profile.title
+        )
+    }
 
     func start(withLive: Bool = false) {
         guard storageReady, !measuring, !singleSending, !tracking, !requestingPermission else { return }
@@ -445,9 +474,11 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             liveRequestedOnStart = false
             if DeviceKey.present { startLive() }
         }
+        LiveActivityBridge.start(profileTitle: profile.title, liveActive: liveSince != nil)
     }
 
     func stop() {
+        LiveActivityBridge.end()
         if measuring { endMeasurement("Messung beendet.") }
         let hadLive = liveSince != nil
         stopLive(hadLive && !livePoints.isEmpty ? "Aufnahme beendet · \(livePoints.count) Punkte werden synchronisiert." : "Live-Senden ist aus.",
@@ -529,6 +560,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             }
             sessionPoints.append(point)
             if sessionPoints.count > 10_000 { sessionPoints.removeFirst(sessionPoints.count - 10_000) }
+            updateLiveActivity()
 
             let sentViaLive: Bool
             if let since = liveSince, point.recordedAt >= since {

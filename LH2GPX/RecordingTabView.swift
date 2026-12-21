@@ -8,7 +8,6 @@ import UIKit
 struct RecordingTabView: View {
     @ObservedObject var model: TrackerModel
     @EnvironmentObject private var sync: SyncModel
-    @Environment(\.colorScheme) private var scheme
 
     @State private var confirmLive = false
     @State private var confirmSingle = false
@@ -43,6 +42,7 @@ struct RecordingTabView: View {
                     singlePointCard
                 }
                 .padding()
+                .padding(.bottom, 72)
             }
             .background(LHTheme.bg)
             .navigationTitle("Aufnahme")

@@ -38,4 +38,14 @@ final class WebPairingTests: XCTestCase {
         XCTAssertNil(WebPairing.token(try reply(key, "active")))
         XCTAssertNil(WebPairing.token(try reply("bad", "pending")))
     }
+
+    func testLiveBatchEncodesAccuracyAndBatteryPercent() throws {
+        let now = Date()
+        let pt = GPSPoint(id: UUID(), recordedAt: now, latitude: 53.14, longitude: 8.21, horizontalAccuracy: 7.5, altitude: 14.0, speed: 1.2)
+        let batch = try XCTUnwrap(LiveBatch(points: [pt], consentSince: now.addingTimeInterval(-5), batteryPercent: 84))
+        let req = try batch.request(key: Data(String(repeating: "A", count: 43).utf8))
+        let body = try XCTUnwrap(String(data: XCTUnwrap(req.httpBody), encoding: .utf8))
+        XCTAssertTrue(body.contains("\"battery_percent\":84"))
+        XCTAssertTrue(body.contains("\"accuracy_m\":7.5"))
+    }
 }

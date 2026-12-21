@@ -122,6 +122,12 @@ struct AccountTabView: View {
                     }
                 }
 
+                NavigationLink {
+                    RemoteImportsView()
+                } label: {
+                    Label("Web-Importaufträge", systemImage: "square.and.arrow.down")
+                }
+
                 Button {
                     Task { await sync.sync(manual: true) }
                 } label: {
@@ -205,7 +211,7 @@ struct AccountTabView: View {
                         Label("Alle geladenen Strecken exportieren (\(loadedTrackCount))", systemImage: "doc.badge.arrow.up")
                     }
                 }
-                .disabled(loadedTrackCount == 0 || exporting)
+                .disabled(loadedTrackCount == 0 || exporting || sync.running || sync.state.pendingPrivacyChange)
             }
 
             if !exportNote.isEmpty {
@@ -223,7 +229,7 @@ struct AccountTabView: View {
     // MARK: - Section 4: Privatzonen
 
     private var privacySection: some View {
-        Section("Datenschutz") {
+        Section("Konto & Datenschutz") {
             NavigationLink {
                 PrivacyZonesView()
             } label: {
@@ -232,6 +238,16 @@ struct AccountTabView: View {
                     Spacer()
                     Text("\(sync.state.zones.count)")
                         .foregroundStyle(.secondary)
+                }
+            }
+            if let accURL = URL(string: "https://lh2gpx.devroeber.de/account.html") {
+                Link(destination: accURL) {
+                    Label("Webkonto, Passkeys & Sitzungen", systemImage: "person.badge.key.fill")
+                }
+            }
+            if let privURL = URL(string: "https://lh2gpx.devroeber.de/datenschutz.html") {
+                Link(destination: privURL) {
+                    Label("Datenschutzerklärung", systemImage: "hand.raised.fill")
                 }
             }
         }
@@ -361,6 +377,40 @@ struct AccountTabView: View {
 // MARK: - Outbox View
 
 @MainActor
+struct RemoteImportsView: View {
+    @EnvironmentObject private var sync: SyncModel
+    @State private var jobs: [RemoteImport] = []
+    @State private var error: String?
+    @State private var loading = true
+    var body: some View {
+        List {
+            if loading { ProgressView("Importaufträge werden geladen …") }
+            if let error { Text(error).foregroundStyle(.secondary) }
+            if !loading && error == nil && jobs.isEmpty { Text("Keine Importaufträge.") }
+            ForEach(jobs) { job in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(job.name ?? "Import").font(.headline)
+                    Text(["done":"Gespeichert","failed":"Fehlgeschlagen","preview":"Vorschau","upload":"Upload","queued":"Warteschlange","running":"Verarbeitung"][job.state] ?? job.state)
+                    if let progress = job.progress, job.state != "done" && job.state != "failed" {
+                        ProgressView(value: min(1,max(0,progress)))
+                    }
+                    Text("\(job.points ?? 0) Punkte · \(ByteCountFormatter.string(fromByteCount: job.received, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Web-Importaufträge")
+        .task(id: sync.workspaceID) { await load() }
+        .refreshable { await load() }
+    }
+    private func load() async {
+        loading = true; error = nil; jobs = []
+        defer { loading = false }
+        do { jobs = try await sync.remoteImports() }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
 struct OutboxView: View {
     @EnvironmentObject private var sync: SyncModel
 
@@ -399,6 +449,8 @@ struct OutboxView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(LHTheme.bg)
         .navigationTitle("Ausgangskorb")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -498,6 +550,7 @@ struct PhotoGalleryView: View {
             }
             .padding()
         }
+        .background(LHTheme.bg)
         .navigationTitle("Fotos (\(sync.allPhotos.count))")
         .sheet(isPresented: $cameraOpen) {
             CameraPicker { img, data in
@@ -718,6 +771,8 @@ struct PrivacyZonesView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(LHTheme.bg)
         .navigationTitle("Privatzonen")
         .alert("Privatzone löschen?", isPresented: Binding(
             get: { zoneToDelete != nil },
@@ -775,6 +830,8 @@ struct LegacyServerView: View {
                     .disabled(model.tracking || model.sending || model.pending == 0)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(LHTheme.bg)
         .navigationTitle("Eigener Fremdserver")
         .alert("Punkte an Fremdserver senden?", isPresented: $confirmSend) {
             Button("Abbrechen", role: .cancel) {}

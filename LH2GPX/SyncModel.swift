@@ -87,6 +87,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var attached = false
     private var pendingResync = false
     private var retryTask: Task<Void, Never>?
+    private var transientFailures = 0
     private var dismissActivityTask: Task<Void, Never>?
     private var locationTimeoutTask: Task<Void, Never>?
     private let locator = CLLocationManager()
@@ -339,6 +340,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                     }
                 }
             )
+            transientFailures = 0
             if result.throttled {
                 let open = store.state.tracks.values.filter { !$0.loaded }.count
                 message = "Abgleich pausiert (Server-Limit) · noch \(open) Strecken offen"
@@ -371,6 +373,14 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         } catch {
             message = error.localizedDescription
             finishActivity(actID, succeeded: false, phaseTitle: "Abgleich fehlgeschlagen", detail: message, autoHideSeconds: 8)
+            let temporary: Bool
+            if let syncError = error as? SyncError, case .server(let code) = syncError { temporary = code >= 500 || code == 408 }
+            else if let network = error as? URLError { temporary = network.code != .cancelled }
+            else { temporary = false }
+            if temporary {
+                transientFailures = min(6, transientFailures + 1)
+                retrySoon(seconds: min(900, 15 * (1 << transientFailures)))
+            }
         }
         state = store.state
         loadCachedStats()
@@ -393,6 +403,22 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         state = store.state
         revision += 1
         await sync(manual: true)
+    }
+
+    func remoteImports() async throws -> [RemoteImport] {
+        let owner = workspaceID
+        guard let key = DeviceKey.read(), let api = SyncAPI(key: key) else { throw SyncError.notAllowed }
+        let request = try api.request("GET", "changes", query: [.init(name: "limit", value: "1"),
+                                                                .init(name: "include_imports", value: "true")])
+        let (data, response) = try await syncSession.data(for: request)
+        guard workspaceID == owner, DeviceKey.read() == key else { throw SyncError.notAllowed }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw SyncError.server((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        guard let jobs = try JSONDecoder().decode(ImportFeed.self, from: data).imports else {
+            throw SyncError.server(501)
+        }
+        return jobs
     }
 
     func loadStats(for year: Int, force: Bool = false) async {

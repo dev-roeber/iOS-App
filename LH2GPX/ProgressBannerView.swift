@@ -11,7 +11,7 @@ struct AnimatedProgressBar: View {
 
     private var barColor: Color {
         switch state {
-        case .running: return .accentColor
+        case .running: return LHTheme.sync
         case .succeeded: return .green
         case .failed: return .red
         }
@@ -76,7 +76,7 @@ struct AnimatedProgressCard: View {
 
     private var statusColor: Color {
         switch activity.state {
-        case .running: return .accentColor
+        case .running: return LHTheme.sync
         case .succeeded: return .green
         case .failed: return .red
         }
@@ -197,8 +197,8 @@ struct AnimatedProgressCard: View {
         let isActive = activity.state == .running && index == activity.activeStep
 
         let iconName = isDone ? "checkmark.circle.fill" : (isError ? "exclamationmark.circle.fill" : (isActive ? "circle.inset.filled" : "circle"))
-        let fg: Color = isDone ? .green : (isError ? .red : (isActive ? .accentColor : .secondary))
-        let bg: Color = isDone ? .green.opacity(0.12) : (isError ? .red.opacity(0.12) : (isActive ? .accentColor.opacity(0.14) : Color(uiColor: .tertiarySystemFill)))
+        let fg: Color = isDone ? LHTheme.accent : (isError ? LHTheme.danger : (isActive ? LHTheme.sync : LHTheme.ink2))
+        let bg: Color = isDone ? LHTheme.accentSoft : (isError ? LHTheme.dangerSoft : (isActive ? LHTheme.sync.opacity(0.16) : LHTheme.surface2))
 
         return HStack(spacing: 4) {
             Image(systemName: iconName)
@@ -247,10 +247,14 @@ struct GlobalActivityOverlay: View {
                         }
                     }
                 } else {
-                    compactPill(activity)
-                        .onTapGesture {
-                            withAnimation(.spring(duration: 0.25)) { expanded = true }
-                        }
+                    Button {
+                        withAnimation(.spring(duration: 0.25)) { expanded = true }
+                    } label: {
+                        compactPill(activity)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(activity.title), \(activity.phaseTitle)")
+                    .accessibilityHint("Tippen, um Fortschrittsdetails einzublenden")
                 }
             }
             .padding(.horizontal, 12)
@@ -281,7 +285,7 @@ struct GlobalActivityOverlay: View {
                 Text("\(Int((f * 100).rounded())) %")
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(LHTheme.sync)
             }
             Image(systemName: "chevron.up")
                 .font(.caption2)
