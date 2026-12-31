@@ -12,6 +12,13 @@ struct TrackerApp: App {
         let m = TrackerModel()
         let s = SyncModel()
         s.registerProcessingTask()
+        // Here and not in a view: iOS may start the app in the background without showing one.
+        DeviceKey.migrateIfNeeded()
+        s.attach(m)
+        #if DEBUG
+        // Used by scripts/simulator-recording.sh.
+        if ProcessInfo.processInfo.arguments.contains("-startRecording") { m.start() }
+        #endif
         _model = StateObject(wrappedValue: m)
         _sync = StateObject(wrappedValue: s)
     }
@@ -31,10 +38,6 @@ struct TrackerApp: App {
                 .tint(LHTheme.accent)
                 .preferredColorScheme(preferredScheme)
                 .environmentObject(sync)
-                .onAppear {
-                    DeviceKey.migrateIfNeeded()
-                    sync.attach(model)
-                }
                 .onOpenURL { url in
                     guard url.isFileURL else { return }
                     Task {
@@ -47,7 +50,11 @@ struct TrackerApp: App {
         .onChange(of: phase) { _, now in
             if now == .active {
                 DeviceKey.migrateIfNeeded()
-                Task { await sync.sync() }
+                sync.recover()
+                Task {
+                    await model.refreshNotificationStatus()
+                    await sync.sync()
+                }
             }
             if now == .background {
                 sync.scheduleBackground()

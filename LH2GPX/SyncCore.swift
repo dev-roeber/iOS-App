@@ -54,6 +54,26 @@ struct SyncPage: Decodable, Sendable {
     let cursor: String
 }
 
+extension SyncPage {
+    private enum Key: String, CodingKey { case changes, more, cursor }
+    /// Kinds this version does not know yet are skipped instead of stopping every sync.
+    private struct Entry: Decodable {
+        enum Key: String, CodingKey { case kind }
+        let change: SyncChange?
+        init(from decoder: Decoder) throws {
+            let kind = try decoder.container(keyedBy: Key.self).decode(String.self, forKey: .kind)
+            change = SyncChange.Kind(rawValue: kind) == nil ? nil : try SyncChange(from: decoder)
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        changes = try c.decode([Entry].self, forKey: .changes).compactMap(\.change)
+        more = try c.decode(Bool.self, forKey: .more)
+        cursor = try c.decode(String.self, forKey: .cursor)
+    }
+}
+
 struct RemoteImport: Decodable, Identifiable, Sendable {
     let id: UUID
     let name: String?
@@ -188,6 +208,16 @@ enum SyncError: LocalizedError, Equatable {
     }
 }
 
+/// A recording or import whose points have not reached the Webkonto yet.
+struct LocalRecording: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let points: [TrackPoint]
+    /// The server refused these points; they are kept only on this device.
+    let rejected: Bool
+    var first: Date? { points.first?.time }
+    var last: Date? { points.last?.time }
+}
+
 /// File-backed local copy: one state file plus one file per track and photo.
 final class SyncStore: @unchecked Sendable {
     let root: URL
@@ -207,6 +237,16 @@ final class SyncStore: @unchecked Sendable {
         let name = try String(contentsOf: marker, encoding: .utf8)
         guard let id = UUID(uuidString: name) else { throw CocoaError(.fileReadCorruptFile) }
         return try SyncStore(root: support.appendingPathComponent(id.uuidString))
+    }
+
+    /// Moves an unreadable state file aside and starts with an empty copy in the same folder.
+    static func replacingDamaged(in support: URL) throws -> SyncStore {
+        let marker = support.appendingPathComponent("SyncWorkspace")
+        let name = (try? String(contentsOf: marker, encoding: .utf8)) ?? "WebkontoSyncV1"
+        let file = support.appendingPathComponent(name).appendingPathComponent("state.json")
+        try FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent()
+            .appendingPathComponent("state-defekt-\(Int(Date().timeIntervalSince1970)).json"))
+        return try current(in: support)
     }
 
     // Prepare the new directory before committing the pointer. The old copy is
@@ -379,6 +419,57 @@ final class SyncStore: @unchecked Sendable {
         return removed
     }
 
+    private struct RejectedPart: Codable { let client: UUID; let start: Int; let fixes: [SyncFix] }
+    private var rejectedFolder: URL { root.appendingPathComponent("rejected") }
+
+    /// Recorded points are never thrown away, even if the server refuses them.
+    func keepRejected(client: UUID, start: Int, fixes: [SyncFix]) throws {
+        try FileManager.default.createDirectory(at: rejectedFolder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(RejectedPart(client: client, start: start, fixes: fixes))
+            .write(to: rejectedFolder.appendingPathComponent("\(client.uuidString.lowercased())-\(start).json"), options: .atomic)
+    }
+
+    private func rejectedFiles() -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: rejectedFolder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }
+    }
+
+    func localRecordings() -> [LocalRecording] {
+        func collect(_ parts: [RejectedPart], rejected: Bool) -> [LocalRecording] {
+            Dictionary(grouping: parts, by: \.client).map { client, parts in
+                let points = parts.sorted { $0.start < $1.start }.flatMap { part in
+                    part.fixes.enumerated().map { offset, fix in
+                        TrackPoint(segment: 0, seq: part.start + offset, time: fix.time,
+                                   lat: fix.lat, lon: fix.lon, altitude: fix.altitude)
+                    }
+                }
+                return LocalRecording(id: client, points: points, rejected: rejected)
+            }
+        }
+        let waiting = state.outbox.compactMap { item -> RejectedPart? in
+            guard case .points(let client, let start, let fixes) = item else { return nil }
+            return RejectedPart(client: client, start: start, fixes: fixes)
+        }
+        let refused = rejectedFiles().compactMap {
+            try? JSONDecoder().decode(RejectedPart.self, from: Data(contentsOf: $0))
+        }
+        return (collect(waiting, rejected: false) + collect(refused, rejected: true))
+            .sorted { ($0.last ?? .distantPast) > ($1.last ?? .distantPast) }
+    }
+
+    func discard(_ recording: LocalRecording) throws {
+        guard !recording.rejected else {
+            let prefix = recording.id.uuidString.lowercased()
+            for file in rejectedFiles() where file.lastPathComponent.hasPrefix(prefix) {
+                try FileManager.default.removeItem(at: file)
+            }
+            return
+        }
+        try update { s in
+            s.outbox.removeAll { if case .points(let client, _, _) = $0 { return client == recording.id }; return false }
+        }
+    }
+
     /// Forces a clean reload from the server (source of truth) while preserving pending outbox work.
     func resetForFullSync() throws {
         try update { s in
@@ -481,10 +572,7 @@ struct SyncAPI: Sendable {
         req.setValue("1", forHTTPHeaderField: "X-Web1")
         req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         if let json {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = .sortedKeys
-            req.httpBody = try encoder.encode(json)
+            req.httpBody = try TrackerPolicy.preciseEncoder().encode(json)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         } else if let body {
             req.httpBody = body
@@ -540,6 +628,8 @@ extension URLSession: SyncTransport {
 
 struct SyncSummary: Equatable, Sendable {
     var pulled = 0, pushed = 0, waitingForWiFi = 0, rejected = 0
+    /// Kept in the outbox because the server did not take them this time.
+    var held = 0
     /// Downloads paused by the server's rate limit; the next run continues where this one stopped.
     var throttled = false
     var retryAfterSeconds: Int?
@@ -549,17 +639,17 @@ struct SyncSummary: Equatable, Sendable {
 /// Ordered phases of one server sync run, exposed for animated progress UIs.
 enum SyncPhase: String, CaseIterable, Equatable, Sendable {
     case pullFeed
+    case pushOutbox
     case downloadTracks
     case downloadPhotos
-    case pushOutbox
     case loadStats
 
     var index: Int {
         switch self {
         case .pullFeed: return 0
-        case .downloadTracks: return 1
-        case .downloadPhotos: return 2
-        case .pushOutbox: return 3
+        case .pushOutbox: return 1
+        case .downloadTracks: return 2
+        case .downloadPhotos: return 3
         case .loadStats: return 4
         }
     }
@@ -679,27 +769,47 @@ struct SyncEngine: Sendable {
              completed: finished.count, total: pendingCount, unit: "Strecken", bytes: bytes)
     }
 
-    /// Loads one track's points; automatically paginates tracks larger than 50,000 points.
+    private enum TrackDownload {
+        case done(UUID, Int), paged(UUID), limited(Int?), failed(Error)
+    }
+
+    /// Loads small tracks four at a time.
+    private func loadTrackGroup(_ ids: [UUID]) async -> [TrackDownload] {
+        @Sendable func load(_ id: UUID) async -> TrackDownload {
+            do {
+                let data = try await call(try api.request("GET", "tracks/\(id.uuidString.lowercased())/points"))
+                try data.write(to: store.pointsFile(id), options: .atomic)
+                return .done(id, data.count)
+            } catch SyncError.storageFull { return .paged(id)   // 413: only page by page
+            } catch SyncError.rateLimited(let retry) { return .limited(retry)
+            } catch { return .failed(error) }
+        }
+        return await withTaskGroup(of: TrackDownload.self) { group in
+            var waiting = ids.makeIterator()
+            for _ in 0..<4 { if let id = waiting.next() { group.addTask { await load(id) } } }
+            var results: [TrackDownload] = []
+            var open = true
+            for await result in group {
+                results.append(result)
+                switch result {
+                case .limited, .failed: open = false
+                default: break
+                }
+                if open, let id = waiting.next() { group.addTask { await load(id) } }
+            }
+            return results
+        }
+    }
+
+    /// Loads one large track's points page by page.
     private func loadTrackPoints(
         _ id: UUID,
-        expectedPoints: Int,
         trackIndex: Int,
         trackTotal: Int,
         bytes: inout Int64,
         onProgress: (@Sendable (SyncProgress) -> Void)?
     ) async throws {
         let path = "tracks/\(id.uuidString.lowercased())/points"
-        if expectedPoints <= 50_000 {
-            do {
-                let data = try await call(try api.request("GET", path))
-                bytes += Int64(data.count)
-                try data.write(to: store.pointsFile(id), options: .atomic)
-                try store.update { $0.tracks[id]?.loaded = true }
-                return
-            } catch SyncError.storageFull {
-                // Fall through to paginated fetch if server returned 413 (>200k points).
-            }
-        }
         let pageSize = 50_000
         // Keep only one decoded page in memory. Publish only after the final page.
         let target = store.pointsFile(id)
@@ -750,60 +860,85 @@ struct SyncEngine: Sendable {
     }
 
     private func loadMissingMedia(
-        allowBulk: Bool,
+        activeRecording: UUID?,
         bytes: inout Int64,
         onProgress: (@Sendable (SyncProgress) -> Void)?
     ) async throws {
-        guard allowBulk else { return }
         let missingTracks = store.state.tracks.filter { !$0.value.loaded }
         // Reserve the all-account endpoint for small, completely empty caches.
         if missingTracks.count > 1, missingTracks.count == store.state.tracks.count,
            missingTracks.values.reduce(0, { $0 + $1.points }) <= 100_000 {
             try await loadAllPoints(bytes: &bytes, onProgress: onProgress)
         }
-        let remainingTracks = Array(store.state.tracks.filter { !$0.value.loaded })
-        if !remainingTracks.isEmpty {
+        // The running recording is loaded once it is complete, not again at every sync.
+        var open = store.state.tracks.filter { !$0.value.loaded && ($0.value.client == nil || $0.value.client != activeRecording) }
+            .sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
+            .map { (id: $0.key, points: $0.value.points) }
+        if !open.isEmpty {
+            let total = open.count
             var loadedPoints = 0
             var autoRetries = 0
-            var idx = 0
-            while idx < remainingTracks.count {
-                let entry = remainingTracks[idx]
-                emit(onProgress, phase: .downloadTracks,
-                     phaseFraction: Double(idx) / Double(remainingTracks.count),
-                     detail: "Lade Strecke \(idx + 1) von \(remainingTracks.count) (\(entry.value.points.formatted()) Punkte) …",
-                     completed: idx, total: remainingTracks.count, unit: "Strecken",
-                     bytes: bytes, points: loadedPoints)
+            while !open.isEmpty {
+                let done = total - open.count
+                emit(onProgress, phase: .downloadTracks, phaseFraction: Double(done) / Double(total),
+                     detail: "Lade Strecke \(done + 1) von \(total) …",
+                     completed: done, total: total, unit: "Strecken", bytes: bytes, points: loadedPoints)
+                var limited = false
+                var retryAfter: Int?
                 do {
-                    try await loadTrackPoints(
-                        entry.key,
-                        expectedPoints: entry.value.points,
-                        trackIndex: idx,
-                        trackTotal: remainingTracks.count,
-                        bytes: &bytes,
-                        onProgress: onProgress
-                    )
-                    loadedPoints += max(0, entry.value.points)
-                    idx += 1
+                    let paged: [UUID]
+                    if open[0].points > 50_000 {
+                        paged = [open[0].id]
+                    } else {
+                        let ids = open.prefix(24).filter { $0.points <= 50_000 }.map(\.id)
+                        let results = await loadTrackGroup(ids)
+                        var finished = Set<UUID>()
+                        var large: [UUID] = []
+                        var failure: Error?
+                        for result in results {
+                            switch result {
+                            case .done(let id, let count): finished.insert(id); bytes += Int64(count)
+                            case .paged(let id): large.append(id)
+                            case .limited(let retry): limited = true; retryAfter = retry ?? retryAfter
+                            case .failed(let error): failure = error
+                            }
+                        }
+                        // One write per group: the state file covers the whole account.
+                        if !finished.isEmpty {
+                            try store.update { s in for id in finished { s.tracks[id]?.loaded = true } }
+                            loadedPoints += open.filter { finished.contains($0.id) }.reduce(0) { $0 + $1.points }
+                            open.removeAll { finished.contains($0.id) }
+                        }
+                        if let failure { throw failure }
+                        paged = large
+                    }
+                    for id in paged where !limited {
+                        try await loadTrackPoints(id, trackIndex: total - open.count, trackTotal: total,
+                                                  bytes: &bytes, onProgress: onProgress)
+                        loadedPoints += open.first { $0.id == id }?.points ?? 0
+                        open.removeAll { $0.id == id }
+                    }
                 } catch SyncError.rateLimited(let retry) {
-                    guard let wait = retry, wait > 0, wait <= 90, autoRetries < 3 else {
-                        throw SyncError.rateLimited(retry)
-                    }
-                    autoRetries += 1
-                    let openCount = remainingTracks.count - idx
-                    for rem in stride(from: wait, through: 1, by: -1) {
-                        emit(onProgress, phase: .downloadTracks,
-                             phaseFraction: Double(idx) / Double(remainingTracks.count),
-                             detail: "Server-Limit · automatische Fortsetzung in \(rem) s (noch \(openCount) Strecken offen)",
-                             completed: idx, total: remainingTracks.count, unit: "Strecken",
-                             bytes: bytes, points: loadedPoints, pausedSeconds: rem)
-                        try await Task.sleep(nanoseconds: 1_000_000_000)
-                    }
+                    limited = true
+                    retryAfter = retry
+                }
+                guard limited else { continue }
+                guard let wait = retryAfter, wait > 0, wait <= 90, autoRetries < 3 else {
+                    throw SyncError.rateLimited(retryAfter)
+                }
+                autoRetries += 1
+                let ready = total - open.count
+                for rem in stride(from: wait, through: 1, by: -1) {
+                    emit(onProgress, phase: .downloadTracks, phaseFraction: Double(ready) / Double(total),
+                         detail: "Server-Limit · automatische Fortsetzung in \(rem) s (noch \(open.count) Strecken offen)",
+                         completed: ready, total: total, unit: "Strecken",
+                         bytes: bytes, points: loadedPoints, pausedSeconds: rem)
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
                 }
             }
             emit(onProgress, phase: .downloadTracks, phaseFraction: 1.0,
-                 detail: "\(remainingTracks.count) Strecken (\(loadedPoints.formatted()) Punkte) geladen.",
-                 completed: remainingTracks.count, total: remainingTracks.count, unit: "Strecken",
-                 bytes: bytes, points: loadedPoints)
+                 detail: "\(total) Strecken (\(loadedPoints.formatted()) Punkte) geladen.",
+                 completed: total, total: total, unit: "Strecken", bytes: bytes, points: loadedPoints)
         }
         let missingPhotos = Array(store.state.photos.filter { !$0.value.loaded })
         if !missingPhotos.isEmpty {
@@ -880,26 +1015,27 @@ struct SyncEngine: Sendable {
                      completed: summary.pulled, total: summary.pulled, unit: "Änderungen", bytes: bytes)
                 if !page.more { break }
             }
-            // 2. Bulk downloads. On rate limit, stop cleanly and continue in next run.
-            if allowBulk {
-                do {
-                    try await loadMissingMedia(allowBulk: true, bytes: &bytes, onProgress: onProgress)
-                } catch SyncError.rateLimited(let retry) {
-                    summary.throttled = true
-                    summary.retryAfterSeconds = retry
-                    return summary
-                }
-            }
-            // 3. Push, oldest first. Bulk items wait for Wi-Fi unless allowed.
+            // 2. Push, oldest first, before any long download: own recordings are the only copy.
+            // Bulk items wait for Wi-Fi unless allowed. One refused item never blocks the others.
             let initialOutbox = store.state.outbox.count
             var processedOutbox = 0
             var index = 0
+            var accountFull = false
             while index < store.state.outbox.count {
                 let item = store.state.outbox[index]
                 if item.bulk && !allowBulk {
                     summary.waitingForWiFi += 1
                     index += 1
                     continue
+                }
+                if item.bulk && accountFull {
+                    index += 1
+                    continue
+                }
+                func hold(_ reason: String) {
+                    summary.held += 1
+                    summary.rejectedReason = reason
+                    index += 1
                 }
                 emit(onProgress, phase: .pushOutbox,
                      phaseFraction: Double(processedOutbox) / Double(max(1, initialOutbox)),
@@ -940,7 +1076,30 @@ struct SyncEngine: Sendable {
                     bytes += reqBytes
                     try consumeUploaded()
                     summary.pushed += 1
+                } catch SyncError.storageFull where item.bulk {
+                    accountFull = true
+                    hold(SyncError.storageFull.localizedDescription)
+                } catch SyncError.conflict {
+                    if case .zone = item {
+                        // 50 zones at most. Keeping it queued would hide every track in the app.
+                        try consumeUploaded()
+                        summary.rejected += 1
+                        summary.rejectedReason = "Privatzone abgelehnt: Mehr als 50 Zonen sind nicht möglich."
+                    } else if case .points = item {
+                        hold(SyncError.conflict.localizedDescription)
+                    } else {
+                        hold("\(item.label): Der Server ist gerade damit beschäftigt. Neuer Versuch beim nächsten Abgleich.")
+                    }
                 } catch SyncError.server(let code) where (400..<500).contains(code) && code != 408 {
+                    if case .points(let client, let start, let fixes) = item {
+                        // Only 422 is about the points themselves. Anything else can be a server fault.
+                        guard code == 422 else {
+                            hold("\(item.label) nicht angenommen (HTTP \(code)). Die Punkte bleiben in der App.")
+                            processedOutbox += 1
+                            continue
+                        }
+                        try store.keepRejected(client: client, start: start, fixes: fixes)
+                    }
                     // Already gone on DELETE (404) is harmless; otherwise record the rejection clearly.
                     let isHarmlessDelete: Bool
                     switch item {
@@ -963,7 +1122,7 @@ struct SyncEngine: Sendable {
                      detail: "\(summary.pushed) von \(initialOutbox) Paketen bestätigt.",
                      completed: summary.pushed, total: initialOutbox, unit: "Pakete", bytes: bytes)
             }
-            // 4. Pick up server IDs of freshly pushed items and immediately materialize them locally.
+            // 3. Pick up the server IDs of what was just pushed.
             if summary.pushed > 0 {
                 while true {
                     let raw = try await call(api.changes(after: store.state.cursor))
@@ -972,13 +1131,14 @@ struct SyncEngine: Sendable {
                     try store.apply(page, activeRecording: activeRecording)
                     if !page.more { break }
                 }
-                if allowBulk {
-                    do {
-                        try await loadMissingMedia(allowBulk: true, bytes: &bytes, onProgress: onProgress)
-                    } catch SyncError.rateLimited(let retry) {
-                        summary.throttled = true
-                        summary.retryAfterSeconds = retry
-                    }
+            }
+            // 4. Bulk downloads. On rate limit, stop cleanly and continue in the next run.
+            if allowBulk {
+                do {
+                    try await loadMissingMedia(activeRecording: activeRecording, bytes: &bytes, onProgress: onProgress)
+                } catch SyncError.rateLimited(let retry) {
+                    summary.throttled = true
+                    summary.retryAfterSeconds = retry
                 }
             }
             // 5. Statistics of the current year + all time (0000) from the server engine.
