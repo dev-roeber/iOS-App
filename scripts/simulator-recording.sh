@@ -17,7 +17,7 @@ session() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"
 grows() { # waits until more than $1 points are stored
     for _ in $(seq 25); do n=$(points); if [ "${n:-0}" -gt "$1" ]; then return 0; fi; sleep 3; done
     echo "Only $(points) points, expected more than $1"; ls -la "$data"
-    xcrun simctl spawn "$device" log show --last 5m --style compact --predicate 'eventMessage CONTAINS "LH2GPX "' | tail -30
+    xcrun simctl spawn "$device" log show --last 5m --style compact --predicate 'eventMessage BEGINSWITH "LH2GPX "' | tail -30
     xcrun simctl io "$device" screenshot simulator.png; return 1
 }
 xcrun simctl launch "$device" "$id" -startRecording

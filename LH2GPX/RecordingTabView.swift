@@ -276,6 +276,7 @@ struct RecordingTabView: View {
             Text("Alle \(model.recordingInterval) s · Live alle \(model.profile.liveUploadSeconds) s · im Stand mindestens alle 2 min")
                 .font(.caption).foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .trackerCard()
     }
 
