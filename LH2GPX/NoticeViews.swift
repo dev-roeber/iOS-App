@@ -216,6 +216,7 @@ struct LookBackMonthView: View {
     @State private var bars: [(day: Date, metres: Double)] = []
     @State private var loaded = false
 
+    private var span: DateInterval { Calendar.current.dateInterval(of: .month, for: start) ?? DateInterval(start: start, duration: 86400) }
     private var unit: Double { sync.usesMiles ? 1609.344 : 1000 }
 
     var body: some View {
@@ -230,6 +231,7 @@ struct LookBackMonthView: View {
                             BarMark(x: .value("Tag", bar.day, unit: .day), y: .value(sync.usesMiles ? "mi" : "km", bar.metres / unit))
                                 .foregroundStyle(LHTheme.accent)
                         }
+                        .chartXScale(domain: span.start...span.end)
                         .frame(height: 170)
                     }
                     .trackerCard()
@@ -259,9 +261,7 @@ struct LookBackMonthView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             let result = await notices.month(start)
-            if let range = Calendar.current.dateInterval(of: .month, for: start) {
-                bars = result.days.filter { $0.key >= range.start && $0.key < range.end }.map { ($0.key, $0.value.metres) }.sorted { $0.day < $1.day }
-            }
+            bars = result.days.filter { $0.key >= span.start && $0.key < span.end }.map { ($0.key, $0.value.metres) }.sorted { $0.day < $1.day }
             report = result.report
             loaded = true
         }
