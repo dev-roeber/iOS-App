@@ -88,7 +88,13 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private(set) var sessionEnd: Date?
     @Published private(set) var meter = SessionMeter()
     @Published private(set) var acceptedThisSession = 0
-    @Published private(set) var status = "Bereit"
+    @Published private(set) var status = "Bereit" {
+        didSet {
+            #if DEBUG
+            if status != oldValue { NSLog("LH2GPX status: %@", status) }
+            #endif
+        }
+    }
     @Published private(set) var transferStatus = "Noch keine Übertragung"
     @Published private(set) var storageReady = false
 
@@ -126,6 +132,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private var recordJournal: PointJournal?
     private var recorded: [GPSPoint] = []
     private var journalBroken = false
+    private var authorizationKnown = false
     private var heartbeat: Task<Void, Never>?
     private var finishTask: Task<Void, Never>?
     private var lastCallback = Date()
@@ -212,6 +219,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             if flushRecorded(to: id), transferPending(to: id) { onRecordingStateChanged?(false) }
             return
         }
+        // Core Location may not know the permission yet right after launch; the delegate call follows.
+        guard location.authorizationStatus != .notDetermined || authorizationKnown else { return }
         let allowed = location.authorizationStatus == .authorizedAlways || location.authorizationStatus == .authorizedWhenInUse
         guard allowed, old.canResume(at: Date()) else {
             guard flushRecorded(to: old.id), transferPending(to: old.id) else { return }
@@ -767,6 +776,11 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     private func handleAuthorizationChange(_ newStatus: CLAuthorizationStatus) {
         authStatus = newStatus
+        authorizationKnown = true
+        #if DEBUG
+        NSLog("LH2GPX authorization %d, precise %d, start requested %d", newStatus.rawValue, preciseLocation ? 1 : 0, startRequested ? 1 : 0)
+        #endif
+        recover()
         switch newStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             if measuring { beginFreshUpdates() } else if startRequested { begin() }

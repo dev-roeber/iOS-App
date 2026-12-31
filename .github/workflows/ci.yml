@@ -19,3 +19,6 @@ jobs:
       - name: Recording survives the end of the process
         run: scripts/simulator-recording.sh build/Build/Products/Debug-iphonesimulator/LH2GPX.app
         timeout-minutes: 12
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: simulator, path: simulator.png, if-no-files-found: ignore, retention-days: 3 }

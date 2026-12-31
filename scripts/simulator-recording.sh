@@ -15,8 +15,10 @@ data="$(xcrun simctl get_app_container "$device" "$id" data)/Library/Application
 points() { grep -c recordedAt "$data/RecordingV1.ndjson" 2>/dev/null || true; }
 session() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$data/RecordingSession.json"; }
 grows() { # waits until more than $1 points are stored
-    for _ in $(seq 40); do n=$(points); if [ "${n:-0}" -gt "$1" ]; then return 0; fi; sleep 3; done
-    echo "Only $(points) points, expected more than $1"; ls -la "$data"; return 1
+    for _ in $(seq 25); do n=$(points); if [ "${n:-0}" -gt "$1" ]; then return 0; fi; sleep 3; done
+    echo "Only $(points) points, expected more than $1"; ls -la "$data"
+    xcrun simctl spawn "$device" log show --last 5m --style compact --predicate 'eventMessage CONTAINS "LH2GPX "' | tail -30
+    xcrun simctl io "$device" screenshot simulator.png; return 1
 }
 xcrun simctl launch "$device" "$id" -startRecording
 grows 2
