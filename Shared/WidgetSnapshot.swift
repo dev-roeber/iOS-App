@@ -1,0 +1,133 @@
+import Foundation
+
+// What the app leaves for its widgets. Widgets have no access to the app's own files and
+// never load anything themselves; this one small file in the app group is all they get.
+
+/// A route reduced to its outline: x, y, x, y … between 0 and 1, y pointing down. No coordinates.
+enum RouteShape {
+    static func make(_ points: [(lat: Double, lon: Double)], maxCount: Int = 48) -> [Double] {
+        let valid = points.filter { $0.lat.isFinite && $0.lon.isFinite && abs($0.lat) <= 90 && abs($0.lon) <= 180 }
+        guard valid.count >= 2, maxCount >= 2 else { return [] }
+        let count = min(maxCount, valid.count)
+        let picked = (0..<count).map { valid[$0 * (valid.count - 1) / (count - 1)] }
+        let scale = cos(picked[0].lat * .pi / 180)
+        let xs = picked.map { $0.lon * scale }, ys = picked.map { -$0.lat }
+        let minX = xs.min()!, minY = ys.min()!
+        let width = xs.max()! - minX, height = ys.max()! - minY
+        let size = max(width, height)
+        // Less than about 10 metres is only noise.
+        guard size > 0.0001 else { return [] }
+        let left = minX - (size - width) / 2, top = minY - (size - height) / 2
+        var values: [Double] = []
+        for index in picked.indices {
+            let x: Double = (xs[index] - left) / size
+            let y: Double = (ys[index] - top) / size
+            values.append((x * 1000).rounded() / 1000)
+            values.append((y * 1000).rounded() / 1000)
+        }
+        return values
+    }
+}
+
+struct WidgetSnapshot: Codable, Equatable, Sendable {
+    struct Recording: Codable, Equatable, Sendable {
+        var startedAt: Date
+        var distance: Double
+        var points: Int
+        var live: Bool
+        var profile: String
+    }
+    struct Day: Codable, Equatable, Sendable {
+        var start: Date
+        var metres: Double
+    }
+    struct Route: Codable, Equatable, Sendable {
+        var start: Date
+        var seconds: Double
+        var metres: Double
+        var ascent: Double
+        var shape: [Double]
+    }
+    struct Year: Codable, Equatable, Sendable {
+        var year: Int
+        var metres: Double
+        var months: [Double]
+        var activeDays: Int
+        var streak: Int
+    }
+
+    var updated: Date
+    var recording: Recording?
+    /// Only days with movement, at most the last 31.
+    var days: [Day] = []
+    var latest: Route?
+    /// From the Webkonto; missing without a paired account.
+    var year: Year?
+    var total: Double?
+    var miles = false
+    var paired = false
+
+    /// Distances of the last `count` days, oldest first, without gaps. The running recording is
+    /// not stored yet and counts for today.
+    func lastDays(_ count: Int, until now: Date, calendar: Calendar = .current) -> [Day] {
+        let today = calendar.startOfDay(for: now)
+        return (0..<count).reversed().compactMap { back in
+            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { return nil }
+            var metres = days.filter { calendar.isDate($0.start, inSameDayAs: day) }.reduce(0) { $0 + $1.metres }
+            if back == 0, let recording, calendar.isDate(recording.startedAt, inSameDayAs: now) { metres += recording.distance }
+            return Day(start: day, metres: metres)
+        }
+    }
+
+    // MARK: File in the app group
+
+    static let group = "group.de.roeber.LH2GPXWrapper"
+
+    static var url: URL? {
+        #if os(iOS)
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+            .appendingPathComponent("WidgetSnapshotV1.json")
+        #else
+        nil
+        #endif
+    }
+
+    static func load(from file: URL? = url) -> WidgetSnapshot? {
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    }
+
+    func save(to file: URL? = url) throws {
+        guard let file else { return }
+        let data = try JSONEncoder().encode(self)
+        #if os(iOS)
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try data.write(to: file, options: .atomic)
+        #endif
+    }
+}
+
+extension WidgetSnapshot {
+    /// Shown in the widget gallery of iOS, where no real data may appear.
+    static func example(now: Date = Date(), calendar: Calendar = .current) -> WidgetSnapshot {
+        let today = calendar.startOfDay(for: now)
+        let metres = [5200.0, 8400, 0, 12600, 3100, 7800, 16200, 2400, 9100, 4300]
+        let days = (0..<30).compactMap { back in
+            calendar.date(byAdding: .day, value: -back, to: today).map { Day(start: $0, metres: metres[back % metres.count]) }
+        }
+        let loop = (0...40).map { step -> (lat: Double, lon: Double) in
+            let angle = Double(step) / 40 * 2 * .pi
+            let radius = 0.02 + 0.006 * sin(3 * angle) + 0.003 * cos(5 * angle)
+            return (47.5 + radius * sin(angle) * 0.7, 11.0 + radius * cos(angle) * 1.4)
+        }
+        var example = WidgetSnapshot(updated: now, days: days.reversed())
+        example.latest = Route(start: today.addingTimeInterval(8 * 3600), seconds: 5040, metres: 12600, ascent: 340, shape: RouteShape.make(loop))
+        example.year = Year(year: calendar.component(.year, from: now), metres: 1_840_000,
+                            months: [90_000, 110_000, 140_000, 170_000, 210_000, 230_000, 240_000, 220_000, 160_000, 120_000, 90_000, 60_000],
+                            activeDays: 212, streak: 6)
+        example.total = 9_350_000
+        example.paired = true
+        return example
+    }
+}

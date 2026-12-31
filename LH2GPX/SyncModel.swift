@@ -77,9 +77,18 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         var years = Set<Int>([Calendar.current.component(.year, from: Date())])
         if case .object(let map)? = allStats["years"] {
             for key in map.keys { if let y = Int(key) { years.insert(y) } }
+        } else if case .object(let map)? = localStats[0]?["years"] {
+            for key in map.keys { if let y = Int(key) { years.insert(y) } }
         }
         return years.sorted(by: >)
     }
+
+    /// Statistics worked out from the tracks on this phone, for years without an answer of the server.
+    @Published private(set) var localStats: [Int: [String: JSONValue]] = [:]
+    @Published private(set) var localStatsMissing = 0
+    private let dayBook = DayBook()
+    var noticePackage: (() -> [SyncNotice])?
+    var noticesReceived: (([SyncNotice], [SyncNotice]) -> Void)?
 
     private(set) var store: SyncStore?
     private let monitor = NWPathMonitor()
@@ -147,6 +156,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         store = fresh
         state = fresh.state
         statsByYear = [:]
+        localStats = [:]
         activity = nil
         message = "Noch kein Abgleich"
         workspaceID = UUID()
@@ -416,6 +426,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 retrySoon(seconds: min(900, 15 * (1 << transientFailures)))
             }
         }
+        await exchangeNotices()
         state = store.state
         loadCachedStats()
         revision += 1
@@ -467,6 +478,33 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             guard self.store === store else { return }
             statsByYear[year] = decoded
         }
+    }
+
+    /// Works without a connection and without an account.
+    func loadLocalStats(for year: Int) async {
+        guard let store else { return }
+        let result = await dayBook.days(from: store, excluding: activeRecording)
+        guard !Task.isCancelled, self.store === store else { return }
+        localStatsMissing = result.missing
+        localStats[0] = LocalStats.make(result, year: 0)
+        if year != 0 { localStats[year] = LocalStats.make(result, year: year) }
+    }
+
+    func rename(_ recording: UUID, to name: String) {
+        guard let store else { return }
+        do { try store.rename(recording, to: name) } catch { message = "Name konnte nicht gespeichert werden."; return }
+        state = store.state
+        revision += 1
+    }
+
+    /// Read and dismissed notices to the server, the whole list back. Errors are left to the next sync.
+    func exchangeNotices() async {
+        guard let store, let received = noticesReceived, let key = DeviceKey.read(), let api = SyncAPI(key: key) else { return }
+        let sent = noticePackage?() ?? []
+        let engine = SyncEngine(api: api, store: store, transport: syncSession)
+        guard let list = try? await engine.exchangeNotices(sent, timeZone: TimeZone.current.identifier),
+              self.store === store else { return }
+        received(list, sent)
     }
 
     private func retrySoon(seconds: Int) {
@@ -544,8 +582,9 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func exportLocal(_ recording: LocalRecording, format: ExportFormat) async -> URL? {
-        await Task.detached(priority: .userInitiated) {
-            let name = "LH2GPX \(recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Aufnahme")"
+        let given = state.names?[recording.id]
+        return await Task.detached(priority: .userInitiated) {
+            let name = given ?? "LH2GPX \(recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Aufnahme")"
             let data = TrackExporter.export([ExportableTrack(id: recording.id, name: name, points: recording.points)], format: format)
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("lh2gpx-aufnahme-\(recording.id.uuidString.prefix(8).lowercased()).\(format.fileExtension)")
