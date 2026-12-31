@@ -1,0 +1,36 @@
+#!/bin/bash
+# Takes the App Store screenshots with simulated data. Usage: store-screenshots.sh <LH2GPX.app> <iphone|ipad>
+set -euo pipefail
+app="$1"; kind="$2"; id=de.roeber.LH2GPXWrapper
+here="$(cd "$(dirname "$0")" && pwd)"; mkdir -p shots
+if [ "$kind" = iphone ]; then pattern='Pro Max'; size=1320x2868; else pattern='iPad Pro 13'; size=2064x2752; fi
+device=$(xcrun simctl list devices available -j | python3 -c '
+import json,sys
+d=[x["udid"] for v in json.load(sys.stdin)["devices"].values() for x in v if sys.argv[1] in x["name"]]
+print(d[-1])' "$pattern")
+trap 'xcrun simctl shutdown "$device" || true' EXIT
+xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" -b >/dev/null
+xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+xcrun simctl install "$device" "$app"
+xcrun simctl privacy "$device" grant location-always "$id"
+data="$(xcrun simctl get_app_container "$device" "$id" data)"
+cp "$here/store/demo.gpx" "$data/Documents/demo.gpx"
+de=(-AppleLanguages "(de)" -AppleLocale de_DE)
+shot() { # name, seconds to wait, launch arguments
+    name="$1"; wait="$2"; shift 2
+    xcrun simctl launch --terminate-running-process "$device" "$id" "${de[@]}" "$@" >/dev/null
+    sleep "$wait"
+    xcrun simctl io "$device" screenshot "shots/$kind-$name.png"
+}
+# simctl reads the way points from standard input.
+sed -nE 's/.*lat="([^"]+)" lon="([^"]+)".*/\1,\2/p' "$here/store/demo.gpx" | xcrun simctl location "$device" start --speed=6 --interval=1 -
+xcrun simctl launch "$device" "$id" "${de[@]}" -importFile "$data/Documents/demo.gpx" >/dev/null; sleep 15
+xcrun simctl launch --terminate-running-process "$device" "$id" "${de[@]}" -startRecording >/dev/null; sleep 100
+shot 1-aufnahme 12 -tab 0
+shot 2-karte 20 -tab 1
+shot 3-strecke 20 -showLocal YES
+shot 4-konto 8 -tab 3
+for f in shots/"$kind"-*.png; do
+    got=$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/{print $2}' | paste -sd x -)
+    echo "$f $got"; [ "$got" = "$size" ]
+done

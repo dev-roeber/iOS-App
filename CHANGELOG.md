@@ -1,5 +1,11 @@
 # Änderungen
 
+## 31.12.2026 · Vorbereitung App Store
+
+- Datenschutz-Datei `PrivacyInfo.xcprivacy` ergänzt: genauer Standort, Fotos, Benutzer-ID und andere Daten, nur für die App-Funktion und ohne Tracking.
+- Unbenutzten Hintergrundmodus `remote-notification` entfernt. Berechtigungen und Signierung sind unverändert.
+- `scripts/store-screenshots.sh` erzeugt die Store-Bilder für iPhone 6,9" und iPad 13" im Simulator (Workflow „Store screenshots“).
+
 ## 31.12.2026 · Aufnahme ohne Abbrüche, Abgleich ohne Datenverlust
 
 **Aufnahme**

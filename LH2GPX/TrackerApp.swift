@@ -16,8 +16,11 @@ struct TrackerApp: App {
         DeviceKey.migrateIfNeeded()
         s.attach(m)
         #if DEBUG
-        // Used by scripts/simulator-recording.sh.
+        // Used by scripts/simulator-recording.sh and scripts/store-screenshots.sh.
         if ProcessInfo.processInfo.arguments.contains("-startRecording") { m.start() }
+        if let file = UserDefaults.standard.string(forKey: "importFile") {
+            Task { _ = await s.importFile(url: URL(fileURLWithPath: file)) }
+        }
         #endif
         _model = StateObject(wrappedValue: m)
         _sync = StateObject(wrappedValue: s)
@@ -71,9 +74,28 @@ struct TrackerApp: App {
 struct MainTabView: View {
     @ObservedObject var model: TrackerModel
     @EnvironmentObject private var sync: SyncModel
+    #if DEBUG
+    // Launch arguments of scripts/store-screenshots.sh: "-tab 1", "-showLocal YES".
+    @State private var selectedTab = UserDefaults.standard.integer(forKey: "tab")
+    @State private var shown: LocalRecording?
+    #else
     @State private var selectedTab = 0
+    #endif
 
     var body: some View {
+        #if DEBUG
+        tabs
+            .task {
+                guard UserDefaults.standard.bool(forKey: "showLocal"), let store = sync.store else { return }
+                shown = store.localRecordings().last
+            }
+            .fullScreenCover(item: $shown) { recording in NavigationStack { LocalRecordingView(recording: recording) } }
+        #else
+        tabs
+        #endif
+    }
+
+    private var tabs: some View {
         TabView(selection: $selectedTab) {
             RecordingTabView(model: model)
                 .tabItem { Label("Aufnahme", systemImage: model.tracking ? "record.circle.fill" : "location.fill") }

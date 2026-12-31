@@ -20,7 +20,8 @@ let package = Package(
                 "ProgressBannerView.swift",
                 "LiveActivitySupport.swift",
                 "RecordingIntents.swift",
-                "Assets.xcassets"
+                "Assets.xcassets",
+                "PrivacyInfo.xcprivacy"
             ],
             sources: ["TrackerCore.swift", "WebPairing.swift", "SyncCore.swift", "TrackIO.swift", "RecordingCore.swift"]
         ),
