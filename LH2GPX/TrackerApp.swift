@@ -15,6 +15,10 @@ struct TrackerApp: App {
         // Here and not in a view: iOS may start the app in the background without showing one.
         DeviceKey.migrateIfNeeded()
         s.attach(m)
+        #if DEBUG
+        // Used by scripts/simulator-recording.sh.
+        if ProcessInfo.processInfo.arguments.contains("-startRecording") { m.start() }
+        #endif
         _model = StateObject(wrappedValue: m)
         _sync = StateObject(wrappedValue: s)
     }
