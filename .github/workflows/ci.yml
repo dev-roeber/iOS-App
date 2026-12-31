@@ -21,7 +21,7 @@ jobs:
         timeout-minutes: 12
       - name: Widgets and Dynamic Island
         run: scripts/simulator-widgets.sh build/Build/Products/Debug-iphonesimulator/LH2GPX.app
-        timeout-minutes: 8
+        timeout-minutes: 12
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: widgets, path: widgets, if-no-files-found: ignore, retention-days: 7 }

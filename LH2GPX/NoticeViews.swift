@@ -76,7 +76,7 @@ struct NoticeBell: View {
     var body: some View {
         Button { notices.target = .list } label: {
             Image(systemName: notices.unread > 0 ? "bell.badge.fill" : "bell")
-                .symbolRenderingMode(.multicolor)
+                .foregroundStyle(notices.unread > 0 ? Color.orange : LHTheme.accent)
         }
         .accessibilityLabel(notices.unread > 0 ? "Mitteilungen, \(notices.unread) ungelesen" : "Mitteilungen")
     }

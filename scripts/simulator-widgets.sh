@@ -49,6 +49,8 @@ shot() { # name, arguments
     xcrun simctl io "$device" screenshot "widgets/$name.png"
 }
 shot import -tab 1 -importFile "$PWD/widgets/year.gpx"
+state="$(xcrun simctl get_app_container "$device" "$id" data)/Library/Application Support/WebkontoSyncV1/state.json"
+for _ in $(seq 20); do grep -q '"outbox":\[{' "$state" && break; sleep 3; done
 shot stats -tab 2
 shot day -openLink "day=$last"
 shot month -openLink "month=${last%-*}"
