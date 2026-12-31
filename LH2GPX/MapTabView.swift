@@ -299,6 +299,7 @@ struct TracksListView: View {
     let onSelect: (UUID) -> Void
     @State private var query = ""
     @State private var pendingDelete: UUID?
+    @State private var local: [LocalRecording] = []
 
     private var sortedTracks: [(UUID, SyncTrack)] {
         let all = sync.state.tracks.sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
@@ -312,6 +313,19 @@ struct TracksListView: View {
 
     var body: some View {
         List {
+            if !local.isEmpty && query.isEmpty {
+                Section("Noch nicht im Webkonto") {
+                    ForEach(local) { recording in
+                        NavigationLink { LocalRecordingView(recording: recording) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Ohne Datum").font(.headline)
+                                Text(recording.rejected ? "Vom Server abgelehnt · \(recording.points.count) Punkte" : "Nur auf diesem iPhone · \(recording.points.count) Punkte")
+                                    .font(.caption).foregroundStyle(recording.rejected ? .red : .orange)
+                            }
+                        }
+                    }
+                }
+            }
             ForEach(sortedTracks, id: \.0) { id, trk in
                 Button { onSelect(id) } label: {
                     HStack {
@@ -337,8 +351,12 @@ struct TracksListView: View {
             }
         }
         .searchable(text: $query, prompt: "Datum suchen")
+        .task(id: sync.revision) {
+            guard let store = sync.store else { return }
+            local = await Task.detached(priority: .userInitiated) { store.localRecordings() }.value
+        }
         .overlay {
-            if sortedTracks.isEmpty {
+            if sortedTracks.isEmpty && (local.isEmpty || !query.isEmpty) {
                 ContentUnavailableView("Keine Strecken", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
                                        description: Text("Starte eine Aufnahme, importiere eine Datei oder gleiche mit deinem Webkonto ab."))
             }
@@ -353,6 +371,80 @@ struct TracksListView: View {
                 pendingDelete = nil
             }
             Button("Abbrechen", role: .cancel) { pendingDelete = nil }
+        }
+    }
+}
+
+/// A recording that exists only on this iPhone: look at it, share it or throw it away.
+@MainActor
+struct LocalRecordingView: View {
+    let recording: LocalRecording
+    @EnvironmentObject private var sync: SyncModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var metrics: TrackMetrics?
+    @State private var lines: [[CLLocationCoordinate2D]] = []
+    @State private var format: ExportFormat = .gpx
+    @State private var file: URL?
+    @State private var confirmDiscard = false
+
+    var body: some View {
+        List {
+            if !lines.isEmpty {
+                Map {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        MapPolyline(coordinates: line).stroke(Color.orange, lineWidth: 4)
+                    }
+                }
+                .frame(height: 230)
+                .listRowInsets(EdgeInsets())
+            }
+            if let m = metrics {
+                Section("Messwerte") {
+                    LabeledContent("Strecke", value: LHFormat.distance(m.distanceMetres, miles: sync.usesMiles))
+                    LabeledContent("Dauer", value: LHFormat.duration(m.durationSeconds))
+                    LabeledContent("In Bewegung", value: LHFormat.duration(m.movingSeconds))
+                    LabeledContent("Aufstieg", value: LHFormat.altitude(m.ascentMetres, miles: sync.usesMiles))
+                    LabeledContent("Punkte", value: "\(m.pointCount)")
+                }
+            }
+            Section("Exportieren") {
+                Picker("Format", selection: $format) {
+                    ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0) }
+                }
+                if let file {
+                    ShareLink(item: file) { Label("Teilen / sichern", systemImage: "square.and.arrow.up") }
+                }
+            }
+            Section {
+                Button("Aufnahme verwerfen", role: .destructive) { confirmDiscard = true }
+                    .disabled(sync.running)
+            } footer: {
+                Text(recording.rejected
+                     ? "Der Server hat diese Punkte abgelehnt. Sichere sie bei Bedarf als Datei."
+                     : "Wird beim nächsten Abgleich ins Webkonto übertragen und bleibt bis dahin hier.")
+            }
+        }
+        .navigationTitle(recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Aufnahme")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            let points = recording.points
+            let result = await Task.detached(priority: .userInitiated) {
+                let lines = TrackPoint.sections(points).filter { $0.count >= 2 }.prefix(60).map { section in
+                    MapTabView.downsample(section.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }, maxCount: 1000)
+                }
+                return (TrackAnalytics.summarize(points), Array(lines))
+            }.value
+            metrics = result.0
+            lines = result.1
+        }
+        .task(id: format) {
+            file = nil
+            file = await sync.exportLocal(recording, format: format)
+        }
+        .confirmationDialog("Diese Aufnahme endgültig löschen? Sie ist nicht im Webkonto.",
+                            isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) { sync.discard(recording); dismiss() }
+            Button("Abbrechen", role: .cancel) {}
         }
     }
 }

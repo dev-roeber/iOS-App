@@ -21,8 +21,8 @@ struct RecordingTabView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     statusHero
 
-                    if !model.hasAlwaysPermission {
-                        backgroundPermissionCard
+                    if !hints.isEmpty {
+                        backgroundCheckCard
                     }
 
                     recordingControlCard
@@ -138,27 +138,57 @@ struct RecordingTabView: View {
         )
     }
 
-    private var backgroundPermissionCard: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "location.circle.fill")
-                .font(.title2).foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Hintergrund-Standort aktivieren").font(.subheadline.bold())
-                Text("Für zuverlässiges Live-Senden bei gesperrtem Bildschirm benötigt iOS die Freigabe „Immer“.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    if model.authStatus == .authorizedWhenInUse || model.authStatus == .notDetermined {
-                        Button("Freigabe anfragen") { model.requestAlwaysPermission() }
-                            .buttonStyle(.borderedProminent).controlSize(.small)
-                    }
-                    Button("iOS-Einstellungen") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
+    private struct Hint: Identifiable {
+        let id: String
+        let text: String
+        var ask: (() -> Void)?
+    }
+
+    /// Everything on this iPhone that can interrupt a recording or make it useless.
+    private var hints: [Hint] {
+        var list: [Hint] = []
+        if !model.hasAlwaysPermission {
+            let canAsk = model.authStatus == .authorizedWhenInUse || model.authStatus == .notDetermined
+            list.append(Hint(id: "Standort „Immer“ fehlt",
+                             text: "Nur damit setzt iOS eine Aufnahme fort, nachdem das System die App beendet hat.",
+                             ask: canAsk ? { model.requestAlwaysPermission() } : nil))
+        }
+        if !model.preciseLocation {
+            list.append(Hint(id: "Genauer Standort ist aus",
+                             text: "Der ungefähre Standort ist mehrere Kilometer ungenau. Es werden keine Punkte gespeichert."))
+        }
+        if UIApplication.shared.backgroundRefreshStatus != .available {
+            list.append(Hint(id: "Hintergrundaktualisierung ist aus",
+                             text: "Aufnahmen werden dann erst beim Öffnen der App mit dem Webkonto abgeglichen."))
+        }
+        if model.notificationsAllowed == false {
+            list.append(Hint(id: "Mitteilungen sind aus", text: "Du erfährst nicht, wenn eine Aufnahme unterbrochen wurde."))
+        }
+        if model.tracking && ProcessInfo.processInfo.isLowPowerModeEnabled {
+            list.append(Hint(id: "Stromsparmodus ist an", text: "iOS kann Standorte seltener liefern."))
+        }
+        return list
+    }
+
+    private var backgroundCheckCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Hintergrund-Check", systemImage: "checklist").font(.headline)
+            ForEach(hints) { hint in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(hint.id).font(.subheadline.bold())
+                        Text(hint.text).font(.caption).foregroundStyle(.secondary)
+                        if let ask = hint.ask {
+                            Button("Freigabe anfragen", action: ask).buttonStyle(.bordered).controlSize(.small)
                         }
                     }
-                    .buttonStyle(.bordered).controlSize(.small)
                 }
             }
+            Button("iOS-Einstellungen öffnen") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            .buttonStyle(.bordered).controlSize(.small)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .trackerCard()
@@ -206,8 +236,12 @@ struct RecordingTabView: View {
             let elapsed = model.sessionStart.map { max(0, end.timeIntervalSince($0)) } ?? 0
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 metricTile("Dauer", value: LHFormat.duration(elapsed), icon: "clock")
+                metricTile("In Bewegung", value: LHFormat.duration(model.meter.movingSeconds), icon: "figure.walk")
                 metricTile("Punkte", value: "\(model.acceptedThisSession)", icon: "point.topleft.down.to.point.bottomright.curvepath")
                 metricTile("Tempo", value: model.lastPoint?.speed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–", icon: "speedometer")
+                metricTile("Ø Tempo", value: model.meter.averageSpeed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–", icon: "gauge.with.dots.needle.33percent")
+                metricTile("Max. Tempo", value: LHFormat.speed(model.meter.maxSpeed * 3.6, miles: sync.usesMiles), icon: "gauge.with.dots.needle.67percent")
+                metricTile("Aufstieg", value: LHFormat.altitude(model.meter.climb.ascent, miles: sync.usesMiles), icon: "arrow.up.right")
                 metricTile("Höhe", value: model.lastPoint?.altitude.map { LHFormat.altitude($0, miles: sync.usesMiles) } ?? "–", icon: "mountain.2")
                 metricTile("Genauigkeit", value: model.lastPoint.map { "±\(Int($0.horizontalAccuracy.rounded())) m" } ?? "–", icon: "scope")
                 metricTile("Letzter Fix", value: model.lastPoint?.recordedAt.formatted(date: .omitted, time: .standard) ?? "–", icon: "checkmark.circle")
@@ -232,8 +266,15 @@ struct RecordingTabView: View {
                     Text(p.title).tag(p)
                 }
             }
-            .pickerStyle(.segmented)
-            Text(model.profile.subtitle).font(.caption).foregroundStyle(.secondary)
+            .pickerStyle(.menu)
+            if model.profile == .individual {
+                Stepper("Abstand: \(model.recordingInterval) s", value: Binding(
+                    get: { model.recordingInterval }, set: { model.setRecordingInterval($0) }
+                ), in: 1...300)
+                .disabled(model.tracking)
+            }
+            Text("Alle \(model.recordingInterval) s · Live alle \(model.profile.liveUploadSeconds) s · im Stand mindestens alle 2 min")
+                .font(.caption).foregroundStyle(.secondary)
         }
         .trackerCard()
     }

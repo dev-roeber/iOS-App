@@ -34,6 +34,15 @@ struct TrackPoint: Equatable, Sendable {
         return result
     }
 
+    init(segment: Int, seq: Int, time: Date, lat: Double, lon: Double, altitude: Double?) {
+        self.segment = segment
+        self.seq = seq
+        self.time = time
+        self.lat = lat
+        self.lon = lon
+        self.altitude = altitude
+    }
+
     init?(row: [Double?]) {
         guard row.count >= 5,
               let seg = row[0], let seq = row[1], let ms = row[2],
@@ -82,7 +91,10 @@ enum TrackAnalytics {
     }
 
     static func summarize(rows: [[Double?]]) -> TrackMetrics {
-        let pts = rows.compactMap(TrackPoint.init)
+        summarize(rows.compactMap(TrackPoint.init))
+    }
+
+    static func summarize(_ pts: [TrackPoint]) -> TrackMetrics {
         guard let first = pts.first, let last = pts.last else {
             return TrackMetrics(pointCount: 0, distanceMetres: 0, durationSeconds: 0, movingSeconds: 0,
                                 ascentMetres: 0, descentMetres: 0, minAltitude: nil, maxAltitude: nil,
@@ -90,8 +102,8 @@ enum TrackAnalytics {
         }
         var totalDist = 0.0
         var moving = 0.0
-        var ascent = 0.0
-        var descent = 0.0
+        var climb = ClimbCounter()
+        if let altitude = first.altitude { climb.add(altitude) }
         var maxSpeed = 0.0
         var minAlt: Double? = first.altitude
         var maxAlt: Double? = first.altitude
@@ -104,7 +116,11 @@ enum TrackAnalytics {
                 minAlt = min(minAlt ?? alt, alt)
                 maxAlt = max(maxAlt ?? alt, alt)
             }
-            guard b.follows(a) else { continue }
+            guard b.follows(a) else {
+                climb.interrupt()
+                if let altitude = b.altitude { climb.add(altitude) }
+                continue
+            }
             let dt = b.time.timeIntervalSince(a.time)
             let d = haversine(lat1: a.lat, lon1: a.lon, lat2: b.lat, lon2: b.lon)
             let speedMs = dt > 0 ? d / dt : 0
@@ -112,9 +128,7 @@ enum TrackAnalytics {
             totalDist += d
             if speedMs > 0.4 { moving += dt }
             if dt >= 2, speedMs * 3.6 <= 1200 { maxSpeed = max(maxSpeed, speedMs * 3.6) }
-            if let pa = a.altitude, let pb = b.altitude {
-                if pb > pa { ascent += pb - pa } else { descent += pa - pb }
-            }
+            if let altitude = b.altitude { climb.add(altitude) }
             if let alt = b.altitude { rawProfile.append((totalDist, alt)) }
         }
 
@@ -136,8 +150,8 @@ enum TrackAnalytics {
             distanceMetres: totalDist,
             durationSeconds: duration,
             movingSeconds: moving,
-            ascentMetres: ascent,
-            descentMetres: descent,
+            ascentMetres: climb.ascent,
+            descentMetres: climb.descent,
             minAltitude: minAlt,
             maxAltitude: maxAlt,
             averageSpeedKmh: avgSpeed,

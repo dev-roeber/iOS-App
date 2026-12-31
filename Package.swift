@@ -19,9 +19,10 @@ let package = Package(
                 "AccountTabView.swift",
                 "ProgressBannerView.swift",
                 "LiveActivitySupport.swift",
+                "RecordingIntents.swift",
                 "Assets.xcassets"
             ],
-            sources: ["TrackerCore.swift", "WebPairing.swift", "SyncCore.swift", "TrackIO.swift"]
+            sources: ["TrackerCore.swift", "WebPairing.swift", "SyncCore.swift", "TrackIO.swift", "RecordingCore.swift"]
         ),
         .testTarget(name: "TrackerCoreTests", dependencies: ["TrackerCore"], path: "Tests")
     ]

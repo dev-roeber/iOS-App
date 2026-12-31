@@ -83,7 +83,8 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private(set) var store: SyncStore?
     private let monitor = NWPathMonitor()
-    private var activeRecording: UUID?
+    private weak var tracker: TrackerModel?
+    private var activeRecording: UUID? { tracker?.recordingID }
     private var attached = false
     private var pendingResync = false
     private var retryTask: Task<Void, Never>?
@@ -96,26 +97,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     override init() {
         super.init()
-        if let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                      appropriateFor: nil, create: true) {
-            let dir = support.appendingPathComponent("WebkontoSyncV1", isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes:
-                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-            do {
-                let current = try SyncStore.current(in: support)
-                let old = current.state
-                let hasAccountData = old.lastSync != nil || !old.cursor.isEmpty || !old.tracks.isEmpty ||
-                    !old.photos.isEmpty || !old.zones.isEmpty || !old.settings.isEmpty
-                if DeviceKey.absent && hasAccountData {
-                    store = try current.separateWorkspace()
-                } else {
-                    store = current
-                }
-            } catch { store = nil }
-        }
-        state = store?.state ?? SyncState()
-        message = state.lastError ?? (state.lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen")
-        loadCachedStats()
+        openStore()
         monitor.pathUpdateHandler = { [weak self] path in
             let cheap = path.status == .satisfied && !path.isExpensive && !path.isConstrained
             Task { @MainActor in self?.onWiFi = cheap }
@@ -124,15 +106,44 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         locator.delegate = self
     }
 
+    /// Fails before the first unlock after a restart of the phone; called again later.
+    private func openStore() {
+        guard store == nil, let support = try? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return }
+        try? FileManager.default.createDirectory(at: support.appendingPathComponent("WebkontoSyncV1", isDirectory: true),
+            withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        do {
+            let current: SyncStore
+            do { current = try SyncStore.current(in: support) } catch is DecodingError {
+                // Unreadable content: keep the file for rescue and load everything from the server again.
+                current = try SyncStore.replacingDamaged(in: support)
+            }
+            let old = current.state
+            let hasAccountData = old.lastSync != nil || !old.cursor.isEmpty || !old.tracks.isEmpty ||
+                !old.photos.isEmpty || !old.zones.isEmpty || !old.settings.isEmpty
+            store = try (DeviceKey.absent && hasAccountData) ? current.separateWorkspace() : current
+        } catch { message = "Lokaler Speicher noch nicht verfügbar."; return }
+        state = store?.state ?? SyncState()
+        message = state.lastError ?? (state.lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen")
+        loadCachedStats()
+    }
+
+    /// At launch, when the app becomes active and after the first unlock of the phone.
+    func recover() {
+        openStore()
+        tracker?.recover()
+    }
+
     private lazy var syncSession = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     @Published private(set) var workspaceID = UUID()
 
     func disconnect() throws {
+        // Points of this recording belong to the account that is being disconnected.
+        guard tracker?.tracking != true, tracker?.liveWaiting ?? 0 == 0 else { throw DisconnectError.recording }
         guard let previous = store, !running, loadingStatsYear == nil, activity?.state != .running else { throw CocoaError(.fileWriteUnknown) }
         let fresh = try previous.separateWorkspace()
         retryTask?.cancel()
         pendingResync = false
-        activeRecording = nil
         store = fresh
         state = fresh.state
         statsByYear = [:]
@@ -146,6 +157,11 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    enum DisconnectError: LocalizedError {
+        case recording
+        var errorDescription: String? { "Beende zuerst die Aufnahme und warte, bis alle Live-Punkte übertragen sind." }
+    }
+
     var paired: Bool { DeviceKey.present }
     var bulkAllowed: Bool { onWiFi || allowCellular }
     var waiting: Int { state.outbox.count }
@@ -155,23 +171,26 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     func attach(_ tracker: TrackerModel) {
         guard !attached else { return }
         attached = true
+        self.tracker = tracker
         tracker.onRecordingStateChanged = { [weak self] isOn in
-            guard let self else { return }
-            if isOn {
-                self.activeRecording = UUID()
-            } else {
-                self.activeRecording = nil
-                Task { await self.sync() }
-            }
+            guard let self, !isOn else { return }
+            Task { await self.sync() }
         }
-        tracker.savePending = { [weak self] points, handoff in
+        tracker.onCheckpoint = { [weak self] in
+            guard let self, self.paired, self.bulkAllowed else { return }
+            Task { await self.sync() }
+        }
+        tracker.savePending = { [weak self] points, recording in
             guard let self, let store = self.store else { throw CocoaError(.fileWriteUnknown) }
-            let rec = self.activeRecording ?? UUID()
-            try store.recordBatch(points, recording: rec, handoff: handoff)
-            self.activeRecording = rec
+            try store.recordBatch(points, recording: recording, handoff: true)
             self.state = store.state
+            self.revision += 1
         }
-        tracker.drainRestoredLivePoints()
+        NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.recover() }
+        }
+        recover()
     }
 
     func dismissActivity() {
@@ -270,6 +289,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             if manual { message = "Verbinde die App zuerst mit der Website." }
             return
         }
+        tracker?.flushRecorded()
         retryTask?.cancel()
         retryTask = nil
         pendingResync = false
@@ -465,7 +485,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     func registerProcessingTask() {
         guard !processingRegistered else { return }
         processingRegistered = true
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.processingTaskID, using: nil) { [weak self] task in
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.processingTaskID, using: .main) { [weak self] task in
             guard let processing = task as? BGProcessingTask else {
                 task.setTaskCompleted(success: false)
                 return
@@ -514,6 +534,23 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// Sends only the modified key as a patch so concurrent website settings are preserved.
     func setSetting(_ key: String, _ value: JSONValue) {
         enqueue(.settings([key: value]))
+    }
+
+    func discard(_ recording: LocalRecording) {
+        guard let store, !running else { return }
+        do { try store.discard(recording) } catch { message = "Aufnahme konnte nicht gelöscht werden."; return }
+        state = store.state
+        revision += 1
+    }
+
+    func exportLocal(_ recording: LocalRecording, format: ExportFormat) async -> URL? {
+        await Task.detached(priority: .userInitiated) {
+            let name = "LH2GPX \(recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Aufnahme")"
+            let data = TrackExporter.export([ExportableTrack(id: recording.id, name: name, points: recording.points)], format: format)
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("lh2gpx-aufnahme-\(recording.id.uuidString.prefix(8).lowercased()).\(format.fileExtension)")
+            do { try data.write(to: url, options: .atomic); return url } catch { return nil }
+        }.value
     }
 
     func dropOutboxItem(_ item: SyncOutgoing) {
