@@ -192,6 +192,8 @@ struct SyncState: Codable, Equatable, Sendable {
     }
     var lastSync: Date?
     var lastError: String?
+    /// Names given on this phone; the server has none.
+    var names: [UUID: String]?
 }
 
 enum SyncError: LocalizedError, Equatable {
@@ -417,6 +419,16 @@ final class SyncStore: @unchecked Sendable {
             try? FileManager.default.removeItem(at: existingOutgoingFile(client))
         }
         return removed
+    }
+
+    /// `recording` is the client id, so the name stays after the upload.
+    func rename(_ recording: UUID, to name: String) throws {
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        try update { s in
+            var names = s.names ?? [:]
+            names[recording] = clean.isEmpty ? nil : clean
+            s.names = names.isEmpty ? nil : names
+        }
     }
 
     private struct RejectedPart: Codable { let client: UUID; let start: Int; let fixes: [SyncFix] }
@@ -978,6 +990,15 @@ struct SyncEngine: Sendable {
                  detail: "\(missingPhotos.count) Fotos lokal bereit.",
                  completed: missingPhotos.count, total: missingPhotos.count, unit: "Fotos", bytes: bytes)
         }
+    }
+
+    /// Sends new and changed notices and returns the whole list. nil: this server does not have them yet.
+    func exchangeNotices(_ notices: [SyncNotice], timeZone: String) async throws -> [SyncNotice]? {
+        struct Body: Encodable { let notices: [SyncNotice] }
+        do {
+            return try SyncNotice.list(try await call(try api.request("POST", "changes",
+                query: [URLQueryItem(name: "tz", value: timeZone)], json: Body(notices: notices))))
+        } catch SyncError.server(let code) where code == 404 || code == 405 { return nil }
     }
 
     func fetchStats(year: Int, timeZone: String) async throws -> Data {

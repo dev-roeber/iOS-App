@@ -97,6 +97,9 @@ struct RecordingSession: Codable, Equatable, Sendable {
     var liveSince: Date?
     var accepted = 0
     var meter = SessionMeter()
+    /// Started by the app itself; such a recording also ends by itself.
+    var automatic: Bool?
+    var modes: ModeMeter?
 
     func canResume(at now: Date) -> Bool {
         let gap = now.timeIntervalSince(lastActive)

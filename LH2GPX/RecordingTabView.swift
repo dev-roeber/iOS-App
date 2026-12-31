@@ -35,6 +35,14 @@ struct RecordingTabView: View {
                         liveMetricsGrid
                     }
 
+                    if !model.modes.sums.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Fortbewegung", systemImage: "figure.walk.motion").font(.headline)
+                            ForEach(model.modes.sums, id: \.mode) { ModeRow(mode: $0.mode.rawValue, sum: $0.sum) }
+                        }
+                        .trackerCard()
+                    }
+
                     profileCard
 
                     quickActionsCard
@@ -48,6 +56,7 @@ struct RecordingTabView: View {
             .navigationTitle("Aufnahme")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { NoticeBell() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await sync.sync(manual: true) }
@@ -272,6 +281,10 @@ struct RecordingTabView: View {
                     get: { model.recordingInterval }, set: { model.setRecordingInterval($0) }
                 ), in: 1...300)
                 .disabled(model.tracking)
+            }
+            if model.resting {
+                Label("Stillstand: GPS ist gedrosselt und misst bei Bewegung wieder genau.", systemImage: "leaf.fill")
+                    .font(.caption).foregroundStyle(.green)
             }
             Text("Alle \(model.recordingInterval) s · Live alle \(model.profile.liveUploadSeconds) s · im Stand mindestens alle 2 min")
                 .font(.caption).foregroundStyle(.secondary)

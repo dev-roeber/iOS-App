@@ -42,6 +42,7 @@ struct AccountTabView: View {
                 importExportSection
                 privacySection
                 settingsSection
+                automaticSection
                 legacyServerSection
             }
             .scrollContentBackground(.hidden)
@@ -303,6 +304,32 @@ struct AccountTabView: View {
                     Label("„Immer“ für Hintergrund-Live erlauben", systemImage: "gear")
                 }
             }
+        }
+    }
+
+    // MARK: - Aufnahme-Automatik
+
+    private var automaticSection: some View {
+        Section {
+            Toggle("Akku-Automatik im Stand", isOn: $model.savesBattery)
+            Toggle("Verkehrsmittel erkennen", isOn: $model.detectsModes)
+            Picker("Automatischer Start", selection: $model.autoStart) {
+                Text("Aus").tag(AutoStart.Setting.off)
+                Text("Nachfragen").tag(AutoStart.Setting.ask)
+                Text("Starten").tag(AutoStart.Setting.start)
+            }
+            if model.autoStart != .off && !model.hasAlwaysPermission {
+                Label("Braucht die Standortfreigabe „Immer“.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            NavigationLink { RecordingLogsView(model: model) } label: {
+                Label("Aufnahme-Protokoll", systemImage: "doc.text.magnifyingglass")
+            }
+            NavigationLink { NoticesView() } label: { Label("Mitteilungen", systemImage: "bell") }
+        } header: {
+            Text("Automatik und Protokoll")
+        } footer: {
+            Text("iOS weckt die App erst nach etwa 100 bis 500 m Bewegung. Der Anfang eines Wegs fehlt deshalb beim automatischen Start. Automatische Aufnahmen werden nicht live gesendet und enden nach 20 Minuten an einem Ort. Mit dem Profil „Präzision“ wird im Stand nicht gedrosselt.")
         }
     }
 

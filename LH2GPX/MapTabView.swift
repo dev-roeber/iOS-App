@@ -306,7 +306,8 @@ struct TracksListView: View {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return all }
         let q = query.lowercased()
         return all.filter { _, trk in
-            let label = trk.first?.formatted(date: .abbreviated, time: .shortened).lowercased() ?? ""
+            let name = trk.client.flatMap { sync.state.names?[$0] } ?? ""
+            let label = "\(name) \(trk.first?.formatted(date: .abbreviated, time: .shortened) ?? "")".lowercased()
             return label.contains(q)
         }
     }
@@ -318,7 +319,7 @@ struct TracksListView: View {
                     ForEach(local) { recording in
                         NavigationLink { LocalRecordingView(recording: recording) } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Ohne Datum").font(.headline)
+                                Text(sync.state.names?[recording.id] ?? recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Ohne Datum").font(.headline)
                                 Text(recording.rejected ? "Vom Server abgelehnt · \(recording.points.count) Punkte" : "Nur auf diesem iPhone · \(recording.points.count) Punkte")
                                     .font(.caption).foregroundStyle(recording.rejected ? .red : .orange)
                             }
@@ -330,7 +331,7 @@ struct TracksListView: View {
                 Button { onSelect(id) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(trk.first?.formatted(date: .abbreviated, time: .shortened) ?? "Ohne Datum")
+                            Text(trk.client.flatMap { sync.state.names?[$0] } ?? trk.first?.formatted(date: .abbreviated, time: .shortened) ?? "Ohne Datum")
                                 .font(.headline).foregroundStyle(.primary)
                             HStack(spacing: 8) {
                                 Text("\(trk.points) Punkte")
@@ -350,7 +351,7 @@ struct TracksListView: View {
                 }
             }
         }
-        .searchable(text: $query, prompt: "Datum suchen")
+        .searchable(text: $query, prompt: "Name oder Datum suchen")
         .task(id: sync.revision) {
             guard let store = sync.store else { return }
             local = await Task.detached(priority: .userInitiated) { store.localRecordings() }.value
@@ -386,6 +387,10 @@ struct LocalRecordingView: View {
     @State private var format: ExportFormat = .gpx
     @State private var file: URL?
     @State private var confirmDiscard = false
+    @State private var naming = false
+    @State private var newName = ""
+
+    private var name: String? { sync.state.names?[recording.id] }
 
     var body: some View {
         List {
@@ -424,8 +429,18 @@ struct LocalRecordingView: View {
                      : "Wird beim nächsten Abgleich ins Webkonto übertragen und bleibt bis dahin hier.")
             }
         }
-        .navigationTitle(recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Aufnahme")
+        .navigationTitle(name ?? recording.first?.formatted(date: .abbreviated, time: .shortened) ?? "Aufnahme")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Button("Umbenennen", systemImage: "pencil") { newName = name ?? ""; naming = true }
+        }
+        .alert("Aufnahme umbenennen", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Sichern") { sync.rename(recording.id, to: newName) }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Der Name bleibt auf diesem iPhone und steht in exportierten Dateien. Leer lassen, um das Datum zu zeigen.")
+        }
         .task {
             let points = recording.points
             let result = await Task.detached(priority: .userInitiated) {
@@ -437,7 +452,7 @@ struct LocalRecordingView: View {
             metrics = result.0
             lines = result.1
         }
-        .task(id: format) {
+        .task(id: "\(format.rawValue) \(name ?? "")") {
             file = nil
             file = await sync.exportLocal(recording, format: format)
         }

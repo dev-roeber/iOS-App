@@ -1,0 +1,18 @@
+name: Store screenshots
+on:
+  workflow_dispatch:
+jobs:
+  shots:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { kind: [iphone, ipad] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -project LH2GPX.xcodeproj -scheme LH2GPXWrapper -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -3
+      - run: test -f build/Build/Products/Debug-iphonesimulator/LH2GPX.app/PrivacyInfo.xcprivacy
+      - run: scripts/store-screenshots.sh build/Build/Products/Debug-iphonesimulator/LH2GPX.app ${{ matrix.kind }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.kind }}", path: shots, retention-days: 7 }

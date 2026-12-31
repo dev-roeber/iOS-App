@@ -20,7 +20,7 @@ grows() { # waits until more than $1 points are stored
     xcrun simctl spawn "$device" log show --last 5m --style compact --predicate 'eventMessage BEGINSWITH "LH2GPX "' | tail -30
     xcrun simctl io "$device" screenshot simulator.png; return 1
 }
-xcrun simctl launch "$device" "$id" -startRecording
+xcrun simctl launch "$device" "$id" -startRecording -noQuestions
 grows 2
 first=$(session); before=$(points)
 # Another app in front: recording has to go on in the background.
@@ -34,4 +34,7 @@ before=$(points)
 xcrun simctl launch "$device" "$id"
 grows $((before + 2))
 [ "$(session)" = "$first" ]
+# The log has to name the end of the app.
+log="$data/RecordingLogs/$(echo "$first" | tr A-Z a-z).json"
+grep -q '"resumed"' "$log"; grep -q '"started"' "$log"
 echo "OK: recording $first continued, $(points) points"

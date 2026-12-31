@@ -18,5 +18,10 @@
 	<!-- WeatherKit-Capability; Wetteransicht noch nicht implementiert. -->
 	<key>com.apple.developer.weatherkit</key>
 	<true/>
+	<!-- Für die Widgets: gemeinsame Datei mit LH2GPXWidget. Gruppe aus der App 1.0 übernommen. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.de.roeber.LH2GPXWrapper</string>
+	</array>
 </dict>
 </plist>
