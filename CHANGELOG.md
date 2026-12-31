@@ -1,5 +1,13 @@
 # Änderungen
 
+## 31.12.2026 · Widgets und Dynamic Island
+
+- Live-Aktivität einer Aufnahme auf Sperrbildschirm, in der Dynamic Island, in StandBy, auf der Apple Watch und in CarPlay: Strecke, Dauer, Tempo, Aufstieg, Höhe, Form der Strecke, Live-Status und Stopp-Taste. Sie läuft nach einem Neustart der App weiter und zeigt das Ergebnis nach dem Stopp noch 15 Minuten.
+- Widgets „Aufnahme“, „Kilometer“ (7 Tage, 30 Tage, Jahr) und „Letzte Strecke“ für Home-Bildschirm und Sperrbildschirm.
+- Ab iOS 18 Start und Stopp im Kontrollzentrum, als Taste auf dem Sperrbildschirm und auf der Aktionstaste.
+- Neue Erweiterung `LH2GPXWidget` mit der Kennung `de.roeber.LH2GPXWrapper.Widget` und der App-Gruppe `group.de.roeber.LH2GPXWrapper`, beide aus der App 1.0 übernommen.
+- Widgets erhalten nur eine kleine Datei der App mit Summen und der Form der letzten Strecke, keine Koordinaten.
+
 ## 31.12.2026 · Vorbereitung App Store
 
 - Datenschutz-Datei `PrivacyInfo.xcprivacy` ergänzt: genauer Standort, Fotos, Benutzer-ID und andere Daten, nur für die App-Funktion und ohne Tracking.

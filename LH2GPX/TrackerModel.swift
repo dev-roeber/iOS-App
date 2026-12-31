@@ -119,8 +119,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     var onCheckpoint: (() -> Void)?
     var recordingID: UUID? { session?.id }
     var sessionDistanceMetres: Double { meter.distance }
-    /// For Siri and Shortcuts.
-    private(set) static weak var shared: TrackerModel?
+    /// Unit of the Live Activity; set by the settings of the Webkonto.
+    var usesMiles: (() -> Bool)?
 
     private let location = CLLocationManager()
     private var backgroundActivity: CLBackgroundActivitySession?
@@ -160,7 +160,21 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         authStatus = location.authorizationStatus
         applyLocationPolicy()
 
-        Self.shared = self
+        RecordingCommand.start = { [weak self] in
+            guard let self else { return "LH2GPX ist noch nicht bereit." }
+            if self.tracking { return "Die Aufnahme läuft bereits." }
+            // Same as the button without a paired account: live sending stays a decision made in the app.
+            self.start()
+            return self.tracking ? "Aufnahme gestartet." : "Bitte die Standortfreigabe in der App prüfen."
+        }
+        RecordingCommand.stop = { [weak self] in
+            guard let self, self.tracking else {
+                LiveActivityBridge.endAll()
+                return "Es läuft keine Aufnahme."
+            }
+            self.stop()
+            return "Aufnahme beendet."
+        }
         preciseLocation = location.accuracyAuthorization == .fullAccuracy
         openStorage()
     }
@@ -225,6 +239,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         guard allowed, old.canResume(at: Date()) else {
             guard flushRecorded(to: old.id), transferPending(to: old.id) else { return }
             closeSession()
+            LiveActivityBridge.endAll()
             status = "Unterbrochene Aufnahme wurde gesichert."
             onRecordingStateChanged?(false)
             return
@@ -578,18 +593,21 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         #endif
     }
 
-    private func updateLiveActivity() {
-        guard tracking, Date().timeIntervalSince(lastActivityUpdate) >= 5 else { return }
-        lastActivityUpdate = Date()
-        let dist = sessionDistanceMetres
-        let dur = max(0, Int(Date().timeIntervalSince(sessionStart ?? Date())))
-        LiveActivityBridge.update(
-            distanceMetres: dist,
-            durationSeconds: dur,
-            pointCount: acceptedThisSession,
-            liveActive: liveSince != nil,
-            profileTitle: profile.title
+    private func activityState() -> RecordingAttributes.ContentState {
+        RecordingAttributes.ContentState(
+            distance: meter.distance, points: acceptedThisSession, ascent: meter.climb.ascent,
+            speed: lastPoint?.speed, altitude: lastPoint?.altitude,
+            live: liveSince != nil, waiting: livePoints.count, profile: profile.title,
+            miles: usesMiles?() ?? false, searching: status.hasPrefix("Warte auf GPS"),
+            route: RouteShape.make(sessionPoints.map { ($0.latitude, $0.longitude) })
         )
+    }
+
+    /// Also called when the app comes to the front, because only then a missing activity can start.
+    func updateLiveActivity(now: Bool = false) {
+        guard tracking, let session, now || Date().timeIntervalSince(lastActivityUpdate) >= 5 else { return }
+        lastActivityUpdate = Date()
+        LiveActivityBridge.show(recording: session.id, startedAt: session.startedAt, state: activityState())
     }
 
     func start(withLive: Bool = false) {
@@ -653,7 +671,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         watchForRelaunch()
         startHeartbeat()
         onRecordingStateChanged?(true)
-        LiveActivityBridge.start(profileTitle: profile.title, liveActive: session?.liveSince != nil)
+        updateLiveActivity(now: true)
     }
 
     /// With "Always" iOS restarts a terminated app after a move of about 500 metres; `recover` continues.
@@ -681,6 +699,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                     self.applyLocationPolicy()
                     self.location.startUpdatingLocation()
                     self.status = "Warte auf GPS-Signal …"
+                    self.updateLiveActivity(now: true)
                 }
                 if minutes % 10 == 0, self.liveSince == nil { self.onCheckpoint?() }
             }
@@ -728,7 +747,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         guard tracking else { return }
         let hadLive = liveSince != nil
         let id = session?.id ?? UUID()
-        LiveActivityBridge.end()
+        LiveActivityBridge.finish(activityState())
         heartbeat?.cancel()
         heartbeat = nil
         cancelInterruptionNotice()

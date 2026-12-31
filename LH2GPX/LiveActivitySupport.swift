@@ -1,69 +1,63 @@
-import Foundation
-#if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
 import ActivityKit
+import Foundation
+import UIKit
 
-@available(iOS 16.2, *)
-struct LH2GPXRecordingAttributes: ActivityAttributes {
-    public struct ContentState: Codable, Hashable {
-        var distanceMetres: Double
-        var durationSeconds: Int
-        var pointCount: Int
-        var liveActive: Bool
-        var profileTitle: String
-    }
-
-    var startedAt: Date
-}
-#endif
-
+/// Shows the running recording on the Lock Screen and in the Dynamic Island.
 @MainActor
 enum LiveActivityBridge {
-    #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
-    @available(iOS 16.2, *)
-    private static var currentActivity: Activity<LH2GPXRecordingAttributes>?
-    #endif
+    typealias State = RecordingAttributes.ContentState
+    private static var current: Activity<RecordingAttributes>?
+    /// The person swiped the activity of this recording away: do not bring it back.
+    private static var dismissed: UUID?
 
-    static func start(profileTitle: String, liveActive: Bool) {
-        #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
-        guard #available(iOS 16.2, *), ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        end()
-        // Left over from a process that iOS ended.
-        for old in Activity<LH2GPXRecordingAttributes>.activities {
+    /// Updates the activity of this recording. If there is none it is started, which iOS allows only in the foreground.
+    static func show(recording: UUID, startedAt: Date, state: State) {
+        if current?.attributes.recording != recording { adopt(recording) }
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(300), relevanceScore: 100)
+        if let activity = current, activity.activityState == .active || activity.activityState == .stale {
+            Task { await activity.update(content) }
+            return
+        }
+        guard dismissed != recording, UIApplication.shared.applicationState != .background,
+              ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // Also the way back after the eight hours that iOS allows for one activity.
+        endAll(except: nil)
+        current = try? Activity.request(attributes: RecordingAttributes(recording: recording, startedAt: startedAt), content: content)
+        watch()
+    }
+
+    /// After a restart of the app the activity from before is still there and continues.
+    private static func adopt(_ recording: UUID) {
+        current = Activity<RecordingAttributes>.activities.first {
+            $0.attributes.recording == recording && ($0.activityState == .active || $0.activityState == .stale)
+        }
+        endAll(except: current?.id)
+        watch()
+    }
+
+    private static func watch() {
+        guard let activity = current else { return }
+        Task {
+            for await state in activity.activityStateUpdates where state == .dismissed {
+                if current?.id == activity.id { dismissed = activity.attributes.recording }
+            }
+        }
+    }
+
+    /// The result stays on the Lock Screen for a quarter of an hour.
+    static func finish(_ state: State) {
+        guard let activity = current else { return }
+        current = nil
+        var last = state
+        last.finished = last.finished ?? Date()
+        let content = ActivityContent(state: last, staleDate: nil)
+        Task { await activity.end(content, dismissalPolicy: .after(Date().addingTimeInterval(900))) }
+    }
+
+    /// Removes what a recording left behind that no longer runs.
+    static func endAll(except kept: String? = nil) {
+        for old in Activity<RecordingAttributes>.activities where old.id != kept {
             Task { await old.end(nil, dismissalPolicy: .immediate) }
         }
-        let attrs = LH2GPXRecordingAttributes(startedAt: Date())
-        let state = LH2GPXRecordingAttributes.ContentState(
-            distanceMetres: 0,
-            durationSeconds: 0,
-            pointCount: 0,
-            liveActive: liveActive,
-            profileTitle: profileTitle
-        )
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(300))
-        currentActivity = try? Activity.request(attributes: attrs, content: content, pushType: nil)
-        #endif
-    }
-
-    static func update(distanceMetres: Double, durationSeconds: Int, pointCount: Int, liveActive: Bool, profileTitle: String) {
-        #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
-        guard #available(iOS 16.2, *), let activity = currentActivity else { return }
-        let state = LH2GPXRecordingAttributes.ContentState(
-            distanceMetres: distanceMetres,
-            durationSeconds: durationSeconds,
-            pointCount: pointCount,
-            liveActive: liveActive,
-            profileTitle: profileTitle
-        )
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(300))
-        Task { await activity.update(content) }
-        #endif
-    }
-
-    static func end() {
-        #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
-        guard #available(iOS 16.2, *), let activity = currentActivity else { return }
-        currentActivity = nil
-        Task { await activity.end(nil, dismissalPolicy: .immediate) }
-        #endif
     }
 }

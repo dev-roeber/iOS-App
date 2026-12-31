@@ -1,8 +1,6 @@
 name: Store screenshots
 on:
   workflow_dispatch:
-  pull_request:
-    paths: [scripts/store-screenshots.sh, scripts/store/**, .github/workflows/store-screenshots.yml]
 jobs:
   shots:
     runs-on: macos-latest
