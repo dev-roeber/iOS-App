@@ -1,5 +1,7 @@
 # LH2GPX Tracker
 
+**Stand 31.12.2026:** Aufnahmen überstehen das Ende des Prozesses, Funklöcher und lange Pausen; Einzelheiten im [Änderungsprotokoll](CHANGELOG.md). Aussagen weiter unten, nach denen das Tracking nach einem Neustart aus bleibt, sind überholt.
+
 ## Aktueller Stand 21.12.2026
 
 **Stand 21.12.2026, 12:42 MEZ:** [PR #62](https://github.com/dev-roeber/iOS-App/pull/62) gemergt, Main-App-Code `95db6e20f08925a0f10f312422cdbb12bc96623b`; [Main Tracker CI](https://github.com/dev-roeber/iOS-App/actions/runs/50789999814) erfolgreich. Web-Backend und Frontend `acd4200`, Schema 29, produktiv. Interner Xcode-Cloud-Trigger `94966f63796533b93d80cd3645da3b1eec56ef1e` auf `feat/gps-tracker-v0.1`, App-Code wie Main, Signing-Konfiguration unverändert. Apple `Archive - iOS` und der gesamte Xcode-Cloud-Workflow erfolgreich (GitHub Check und Commitstatus, 12:45 MEZ); tatsächliche TestFlight-Installation/Verfügbarkeit nicht unabhängig nachgewiesen. [Tracker CI des Trigger-Commits](https://github.com/dev-roeber/iOS-App/actions/runs/50792051007) ebenfalls erfolgreich (Core und Simulator).

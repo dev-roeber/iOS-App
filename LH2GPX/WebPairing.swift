@@ -78,9 +78,7 @@ struct LiveBatch: Encodable {
         req.setValue("1", forHTTPHeaderField: "X-Web1")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        let encoder = TrackerPolicy.encoder()
-        encoder.outputFormatting = .sortedKeys
-        req.httpBody = try encoder.encode(self)
+        req.httpBody = try TrackerPolicy.preciseEncoder().encode(self)
         return req
     }
 

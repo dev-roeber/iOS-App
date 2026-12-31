@@ -1,5 +1,28 @@
 # Änderungen
 
+## 31.12.2026 · Aufnahme ohne Abbrüche, Abgleich ohne Datenverlust
+
+**Aufnahme**
+- Eine laufende Aufnahme wird fortgesetzt, wenn iOS die App beendet hat oder das iPhone neu gestartet wurde (höchstens 12 Stunden Lücke). Mit der Freigabe „Immer“ startet iOS die App dafür nach etwa 500 m Bewegung selbst, sonst beim nächsten Öffnen.
+- Kein Distanzfilter mehr bei Core Location: Seit iOS 16.4 kann das System Hintergrund-Apps mit Filter anhalten. Mindestabstand und Zeitabstand prüft jetzt die App (`RecordingGate`). Im Stand wird alle 2 Minuten ein Punkt gespeichert, damit Strecken bei Pausen nicht zerfallen.
+- Punkte werden einzeln an eine Datei angehängt, statt je Punkt den gesamten Abgleichstand neu zu schreiben. Ein Speicherfehler beendet die Aufnahme nicht mehr.
+- Bleiben Standorte drei Minuten aus, fordert die App sie neu an. Läuft sie nicht mehr, erscheint nach 20 Minuten eine Mitteilung.
+- Beim Stoppen werden die letzten Live-Punkte noch live gesendet. Bisher wurden sie eine eigene kleine Strecke.
+- Zeitstempel mit Millisekunden, „Präzision“ erreicht wirklich 1 s, GPS-Rauschen im Stand zählt nicht als Strecke, Aufstieg erst ab 3 m Höhenänderung.
+
+**Abgleich**
+- Eigene Aufnahmen werden vor langen Downloads gesendet.
+- Punkte werden nie verworfen: Lehnt der Server sie ab, bleiben sie auf dem iPhone. Ein abgelehnter Eintrag hält die übrigen nicht mehr auf.
+- Vier Strecken gleichzeitig laden und den Stand je Gruppe statt je Strecke speichern.
+- Unbekannte Änderungsarten und eine beschädigte Zustandsdatei legen den Abgleich nicht mehr lahm.
+
+**Neu**
+- Noch nicht übertragene Aufnahmen ansehen, exportieren und verwerfen (Karte → Strecken).
+- Hintergrund-Check, Zeit in Bewegung, Durchschnitts- und Höchsttempo, Aufstieg; Abstand im Profil „Individuell“ einstellbar.
+- Start und Stopp über Siri, Kurzbefehle und Aktionstaste.
+
+Offen: Test auf einem echten iPhone. Die Live-Aktivität braucht noch ein Widget-Ziel mit eigener Signierung.
+
 ## 21.12.2026 · PR #62, O01–O04 Teilumsetzung
 
 - Kontoabhängige Workspaces, W3-Sync-Korrekturen, optionale GPS-Genauigkeit, strikter Konfliktstatus, begrenzte Wiederholungen und lesende Importliste; sieben Trackingprofile inklusive Individuell. Main-CI erfolgreich.

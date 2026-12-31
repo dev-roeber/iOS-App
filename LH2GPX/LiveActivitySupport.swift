@@ -27,6 +27,10 @@ enum LiveActivityBridge {
         #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
         guard #available(iOS 16.2, *), ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         end()
+        // Left over from a process that iOS ended.
+        for old in Activity<LH2GPXRecordingAttributes>.activities {
+            Task { await old.end(nil, dismissalPolicy: .immediate) }
+        }
         let attrs = LH2GPXRecordingAttributes(startedAt: Date())
         let state = LH2GPXRecordingAttributes.ContentState(
             distanceMetres: 0,

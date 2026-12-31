@@ -2,6 +2,7 @@ import SwiftUI
 @preconcurrency import CoreLocation
 import Foundation
 import UIKit
+import UserNotifications
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -27,7 +28,6 @@ enum TrackingProfile: String, CaseIterable, Identifiable, Codable {
         case .individual: return "Individuell"
         }
     }
-    var subtitle: String { "Alle \(intervalSeconds) s · Live alle \(liveUploadSeconds) s" }
     var intervalSeconds: Int {
         switch self {
         case .eco: return 30
@@ -38,13 +38,14 @@ enum TrackingProfile: String, CaseIterable, Identifiable, Codable {
         case .precision: return 1
         }
     }
-    var distanceFilter: CLLocationDistance {
+    /// Checked in RecordingGate, never handed to Core Location (see there).
+    var minimumDistance: Double {
         switch self {
         case .eco: return 25
         case .balanced, .individual: return 10
         case .walking: return 3
         case .vehicle: return 5
-        case .live, .precision: return kCLDistanceFilterNone
+        case .live, .precision: return 0
         }
     }
     var desiredAccuracy: CLLocationAccuracy {
@@ -85,9 +86,15 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private(set) var sessionPoints: [GPSPoint] = []
     @Published private(set) var sessionStart: Date?
     @Published private(set) var sessionEnd: Date?
-    @Published private(set) var sessionDistanceMetres: Double = 0
+    @Published private(set) var meter = SessionMeter()
     @Published private(set) var acceptedThisSession = 0
-    @Published private(set) var status = "Bereit"
+    @Published private(set) var status = "Bereit" {
+        didSet {
+            #if DEBUG
+            if status != oldValue { NSLog("LH2GPX status: %@", status) }
+            #endif
+        }
+    }
     @Published private(set) var transferStatus = "Noch keine Übertragung"
     @Published private(set) var storageReady = false
 
@@ -102,15 +109,35 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private(set) var synced = 0
     @Published private(set) var lastDelivery = "Noch keine Serverbestätigung"
     @Published private(set) var livePoints: [GPSPoint] = []
+    @Published private(set) var preciseLocation = true
+    @Published private(set) var notificationsAllowed: Bool?
 
-    /// Bridges recorded points to SyncModel. `sentViaLive` prevents duplicate track creation.
-    var savePending: (([GPSPoint], Bool) throws -> Void)?
+    /// Hands points to the outbox of SyncModel as part of the given recording.
+    var savePending: (([GPSPoint], UUID) throws -> Void)?
     var onRecordingStateChanged: ((Bool) -> Void)?
+    /// Called every ten minutes of a recording that is not sent live.
+    var onCheckpoint: (() -> Void)?
+    var recordingID: UUID? { session?.id }
+    var sessionDistanceMetres: Double { meter.distance }
+    /// For Siri and Shortcuts.
+    private(set) static weak var shared: TrackerModel?
 
     private let location = CLLocationManager()
     private var backgroundActivity: CLBackgroundActivitySession?
     private var queue: PointQueue?
-    private var liveQueueURL: URL?
+    private var session: RecordingSession?
+    private var sessionURL: URL?
+    private var liveJournal: PointJournal?
+    /// Points of the recording that are not in the outbox yet, on disk and in memory.
+    private var recordJournal: PointJournal?
+    private var recorded: [GPSPoint] = []
+    private var journalBroken = false
+    private var authorizationKnown = false
+    private var heartbeat: Task<Void, Never>?
+    private var finishTask: Task<Void, Never>?
+    private var lastCallback = Date()
+    private var lastSaved = Date.distantPast
+    private var lastActivityUpdate = Date.distantPast
     private var startRequested = false
     private var liveRequestedOnStart = false
     private var singleBatch: LiveBatch?
@@ -133,43 +160,160 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         authStatus = location.authorizationStatus
         applyLocationPolicy()
 
-        if let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                      appropriateFor: nil, create: true) {
-            let file = support.appendingPathComponent("LivePendingV1.json")
-            liveQueueURL = file
-            if FileManager.default.fileExists(atPath: file.path) {
-                do { livePoints = try JSONDecoder().decode([GPSPoint].self, from: Data(contentsOf: file)) }
-                catch { status = "GPS-Puffer nicht lesbar. Datei bleibt erhalten."; return }
-            }
-        } else { status = "GPS-Speicher nicht verfügbar."; return }
-        do {
-            let store = try PointQueue()
-            pending = try store.count()
-            queue = store
-            storageReady = true
-        } catch { status = "Lokaler Speicher nicht verfügbar. App nach Entsperrung neu öffnen." }
+        Self.shared = self
+        preciseLocation = location.accuracyAuthorization == .fullAccuracy
+        openStorage()
     }
 
-    /// Hands any restored unsent live points (from a previous killed session) over to SyncStore.
-    func drainRestoredLivePoints() {
-        guard !tracking, liveSince == nil, !livePoints.isEmpty else { return }
-        if transferPending() { onRecordingStateChanged?(false) }
+    // MARK: - Storage and recovery
+
+    /// Fails before the first unlock after a restart of the phone; `recover` then tries again.
+    private func openStorage() {
+        guard !storageReady else { return }
+        do {
+            let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                      appropriateFor: nil, create: true)
+            let live = PointJournal(url: support.appendingPathComponent("LivePendingV2.ndjson"))
+            let record = PointJournal(url: support.appendingPathComponent("RecordingV1.ndjson"))
+            var pendingLive = try live.load()
+            recorded = try record.load()
+            let old = support.appendingPathComponent("LivePendingV1.json")
+            if FileManager.default.fileExists(atPath: old.path) {
+                let data = try Data(contentsOf: old)
+                if let points = try? JSONDecoder().decode([GPSPoint].self, from: data) {
+                    let known = Set(pendingLive.map(\.id))
+                    pendingLive = points.filter { !known.contains($0.id) } + pendingLive
+                    try live.replace(with: pendingLive)
+                    try FileManager.default.removeItem(at: old)
+                } else {
+                    try? FileManager.default.moveItem(at: old, to: old.appendingPathExtension("defekt"))
+                }
+            }
+            let file = support.appendingPathComponent("RecordingSession.json")
+            if FileManager.default.fileExists(atPath: file.path) {
+                session = try? JSONDecoder().decode(RecordingSession.self, from: Data(contentsOf: file))
+            }
+            sessionURL = file
+            livePoints = pendingLive
+            liveJournal = live
+            recordJournal = record
+            storageReady = true
+            status = "Bereit"
+        } catch {
+            status = "Speicher noch gesperrt. iPhone einmal entsperren."
+            return
+        }
+        // The optional third-party queue must never keep the recorder from working.
+        queue = try? PointQueue()
+        pending = (try? queue?.count()) ?? 0
+    }
+
+    /// Continues a recording that was cut off by iOS, or saves what is left of an old one.
+    /// Runs at every launch, also when iOS starts the app in the background for a new location.
+    func recover() {
+        openStorage()
+        guard storageReady, savePending != nil, !tracking, !requestingPermission else { return }
+        guard let old = session else {
+            guard finishTask == nil, !(livePoints.isEmpty && recorded.isEmpty) else { return }
+            let id = UUID()
+            if flushRecorded(to: id), transferPending(to: id) { onRecordingStateChanged?(false) }
+            return
+        }
+        // Core Location may not know the permission yet right after launch; the delegate call follows.
+        guard location.authorizationStatus != .notDetermined || authorizationKnown else { return }
+        let allowed = location.authorizationStatus == .authorizedAlways || location.authorizationStatus == .authorizedWhenInUse
+        guard allowed, old.canResume(at: Date()) else {
+            guard flushRecorded(to: old.id), transferPending(to: old.id) else { return }
+            closeSession()
+            status = "Unterbrochene Aufnahme wurde gesichert."
+            onRecordingStateChanged?(false)
+            return
+        }
+        if let saved = TrackingProfile(rawValue: old.profile), saved != profile { profile = saved }
+        recordingInterval = old.interval
+        acceptedThisSession = old.accepted
+        meter = old.meter
+        sessionStart = old.startedAt
+        sessionEnd = nil
+        sessionPoints = (livePoints + recorded).sorted { $0.recordedAt < $1.recordedAt }
+        lastPoint = sessionPoints.last
+        activate()
+        status = "Aufnahme fortgesetzt"
+        if let since = old.liveSince { startLive(since: since) }
+    }
+
+    private func saveSession() {
+        guard var current = session, let sessionURL else { return }
+        current.lastActive = Date()
+        current.profile = profile.rawValue
+        current.interval = recordingInterval
+        current.liveSince = liveSince
+        current.accepted = acceptedThisSession
+        current.meter = meter
+        session = current
+        lastSaved = Date()
+        try? JSONEncoder().encode(current)
+            .write(to: sessionURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private func closeSession() {
+        session = nil
+        if let sessionURL { try? FileManager.default.removeItem(at: sessionURL) }
+    }
+
+    /// Moves the recorded points into the outbox. They stay in the journal until that worked.
+    @discardableResult
+    func flushRecorded(to recording: UUID? = nil) -> Bool {
+        guard !recorded.isEmpty else { return true }
+        guard let id = recording ?? session?.id, let savePending else { return false }
+        do {
+            try savePending(recorded, id)
+            recorded.removeAll()
+            try? recordJournal?.replace(with: [])
+            journalBroken = false
+            return true
+        } catch {
+            status = "Speicher voll? Die Punkte bleiben vorerst im Puffer."
+            return false
+        }
     }
 
     @discardableResult
-    private func transferPending() -> Bool {
+    private func transferPending(to recording: UUID) -> Bool {
         guard !livePoints.isEmpty else { return true }
         do {
-            guard let savePending, let url = liveQueueURL else { throw CocoaError(.fileWriteUnknown) }
-            try savePending(livePoints, true)
-            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            guard let savePending else { throw CocoaError(.fileWriteUnknown) }
+            try savePending(livePoints, recording)
             livePoints.removeAll()
+            try? liveJournal?.replace(with: [])
             return true
         } catch {
-            liveStatus = "GPS-Punkte ausstehend. Speicher prüfen und Übernahme erneut versuchen."
+            liveStatus = "GPS-Punkte ausstehend. Speicherplatz auf dem iPhone prüfen."
             status = liveStatus
             return false
         }
+    }
+
+    private func keep(_ point: GPSPoint) {
+        recorded.append(point)
+        do {
+            // After a failed write (storage full) the next success has to write everything.
+            if journalBroken { try recordJournal?.replace(with: recorded) } else { try recordJournal?.append(point) }
+            journalBroken = false
+        } catch {
+            journalBroken = true
+            status = "iPhone-Speicher voll. Aufnahme läuft im Arbeitsspeicher weiter."
+        }
+        // One full upload part. More often would rewrite the whole sync state again and again.
+        if recorded.count >= 2000, recorded.count % 500 == 0 { flushRecorded() }
+    }
+
+    private func keepLive(_ point: GPSPoint) {
+        // Offline for hours: the outbox stores large amounts better than the live buffer.
+        if livePoints.count >= 5000, let id = session?.id { transferPending(to: id) }
+        livePoints.append(point)
+        do { try liveJournal?.append(point) }
+        catch { status = "iPhone-Speicher voll. Live-Punkte liegen nur im Arbeitsspeicher." }
     }
 
     private static var individualInterval: Int {
@@ -195,26 +339,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     private func applyLocationPolicy() {
-        location.distanceFilter = profile.distanceFilter
+        location.distanceFilter = kCLDistanceFilterNone
         location.desiredAccuracy = profile.desiredAccuracy
-    }
-
-    @discardableResult private func persistLivePoints() -> Bool {
-        guard let url = liveQueueURL else { return false }
-        if livePoints.isEmpty {
-            try? FileManager.default.removeItem(at: url)
-            return true
-        }
-        if let data = try? JSONEncoder().encode(livePoints) {
-            do { try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
-            catch { return false }
-            var target = url
-            var vals = URLResourceValues()
-            vals.isExcludedFromBackup = true
-            try? target.setResourceValues(vals)
-            return true
-        }
-        return false
     }
 
     // MARK: - Single point measurement
@@ -304,108 +430,141 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     // MARK: - Live background streaming
 
-    func stopLive(_ message: String = "Live-Senden ist aus.", keepPending: Bool = false) {
+    /// Ends live sending; points that were not confirmed continue as part of the recording.
+    func stopLive(_ message: String = "Live-Senden ist aus.") {
         liveSince = nil
-        applyLocationPolicy()
         liveTask?.cancel()
         liveTask = nil
         liveStatus = message
-        if !keepPending { transferPending() }
+        if let id = session?.id { transferPending(to: id) }
+        saveSession()
     }
 
-    func startLive() {
+    private func liveSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.waitsForConnectivity = true
+        config.timeoutIntervalForResource = 60
+        return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+    }
+
+    private enum Delivery { case sent, wait(UInt64, String), refused(String) }
+
+    /// Sends one batch and removes exactly its points. Repeating a batch is harmless: the
+    /// server drops points it already has.
+    private func deliver(_ batch: LiveBatch, ids: Set<UUID>, key: Data, over session: URLSession) async -> Delivery {
+        var bgID: UIBackgroundTaskIdentifier = .invalid
+        bgID = UIApplication.shared.beginBackgroundTask(withName: "lh2gpx.live.upload") {
+            if bgID != .invalid { UIApplication.shared.endBackgroundTask(bgID); bgID = .invalid }
+        }
+        defer { if bgID != .invalid { UIApplication.shared.endBackgroundTask(bgID); bgID = .invalid } }
+        do {
+            let (data, response) = try await session.data(for: batch.request(key: key))
+            let http = response as? HTTPURLResponse
+            switch http?.statusCode ?? 0 {
+            case 200:
+                let receipt = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
+                let before = livePoints.count
+                livePoints.removeAll { ids.contains($0.id) }
+                if livePoints.count != before { try? liveJournal?.replace(with: livePoints) }
+                accepted(receipt, count: batch.points.count)
+                return .sent
+            case 401, 403: return .refused("Auf der Website unter „Meine Daten → Geräte“ Empfang erlauben.")
+            case 413: return .refused("Webkonto-Speicher voll. Live-Senden gestoppt.")
+            case 422: return .refused("Server hat das Paket abgelehnt (HTTP 422).")
+            case 429:
+                let after = http?.value(forHTTPHeaderField: "Retry-After").flatMap(UInt64.init) ?? 30
+                return .wait(min(120, max(5, after)), "Server-Limit")
+            default: return .wait(0, "Server nicht bereit")
+            }
+        } catch { return .wait(0, "Offline") }
+    }
+
+    private func nextBatch(since: Date) -> (LiveBatch, Set<UUID>)? {
+        let chunk = Array(livePoints.prefix(128))
+        guard let earliest = chunk.map(\.recordedAt).min(),
+              let batch = LiveBatch(points: chunk, consentSince: min(since, earliest), batteryPercent: currentBatteryPercent())
+        else { return nil }
+        return (batch, Set(chunk.map(\.id)))
+    }
+
+    func startLive(since consent: Date? = nil) {
         guard tracking, liveSince == nil, !measuring, !singleSending else { return }
         guard let key = DeviceKey.read() else {
             liveStatus = "Verbinde dein iPhone zuerst mit der Website."
             return
         }
-        // Prompt for Always authorization when currently only WhenInUse so background sessions survive lock/suspend.
-        if location.authorizationStatus == .authorizedWhenInUse {
-            location.requestAlwaysAuthorization()
+        if consent == nil {
+            // Earlier points were recorded without consent to live sending and go through the outbox.
+            guard flushRecorded() else { return }
+            if let id = session?.id, !transferPending(to: id) { return }
         }
-        guard transferPending() else { return }
-        let since = Date()
+        let since = consent ?? Date()
         liveSince = since
-        applyLocationPolicy()
+        saveSession()
         liveStatus = "Live aktiv (\(profile.title)) · warte auf GPS …"
 
         liveTask = Task { [weak self] in
-            let config = URLSessionConfiguration.ephemeral
-            config.httpShouldSetCookies = false
-            config.urlCache = nil
-            config.waitsForConnectivity = true
-            let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+            guard let session = self?.liveSession() else { return }
             defer { session.invalidateAndCancel() }
-            var batch: LiveBatch?
+            var next: (LiveBatch, Set<UUID>)?
             var backoff: UInt64 = 0
             while !Task.isCancelled {
                 guard let self, self.liveSince == since else { return }
-                let baseDelay = self.profile.liveUploadSeconds
-                if batch == nil && !self.livePoints.isEmpty {
-                    let chunk = Array(self.livePoints.prefix(128))
-                    let earliest = chunk.map(\.recordedAt).min() ?? since
-                    batch = LiveBatch(points: chunk, consentSince: min(since, earliest), batteryPercent: currentBatteryPercent())
-                }
-                if let outgoing = batch {
+                var delay = self.profile.liveUploadSeconds
+                if next == nil { next = self.nextBatch(since: since) }
+                if let outgoing = next {
                     // Keychain is AfterFirstUnlockThisDeviceOnly, so read() stays available with locked screen.
-                    guard DeviceKey.read() == key else {
-                        self.stopLive("Geräteschlüssel entfernt. Live-Senden beendet.", keepPending: true)
+                    if DeviceKey.absent {
+                        self.stopLive("Geräteschlüssel entfernt. Live-Senden beendet.")
                         return
                     }
-                    var bgID: UIBackgroundTaskIdentifier = .invalid
-                    bgID = UIApplication.shared.beginBackgroundTask(withName: "lh2gpx.live.upload") {
-                        if bgID != .invalid {
-                            UIApplication.shared.endBackgroundTask(bgID)
-                            bgID = .invalid
+                    let result = await self.deliver(outgoing.0, ids: outgoing.1, key: key, over: session)
+                    guard !Task.isCancelled, self.liveSince == since else { return }
+                    switch result {
+                    case .sent:
+                        next = nil
+                        backoff = 0
+                        if self.livePoints.isEmpty {
+                            self.liveStatus = "Live bestätigt (\(Date().formatted(date: .omitted, time: .shortened)))"
+                        } else {
+                            // Work off a backlog without waiting for the regular interval.
+                            self.liveStatus = "Bestätigt · \(self.livePoints.count) warten"
+                            delay = 2
                         }
-                    }
-                    defer {
-                        if bgID != .invalid {
-                            UIApplication.shared.endBackgroundTask(bgID)
-                            bgID = .invalid
-                        }
-                    }
-                    do {
-                        let (data, response) = try await session.data(for: outgoing.request(key: key))
-                        guard !Task.isCancelled, self.liveSince == since else { return }
-                        let http = response as? HTTPURLResponse
-                        switch http?.statusCode {
-                        case 200:
-                            let receipt = try JSONDecoder().decode(LiveBatch.Receipt.self, from: data)
-                            self.accepted(receipt, count: outgoing.points.count)
-                            let removeCount = min(outgoing.points.count, self.livePoints.count)
-                            self.livePoints.removeFirst(removeCount)
-                            self.persistLivePoints()
-                            self.liveStatus = self.livePoints.isEmpty
-                                ? "Live bestätigt (\(Date().formatted(date: .omitted, time: .shortened)))"
-                                : "Bestätigt · \(self.livePoints.count) warten"
-                            batch = nil
-                            backoff = 0
-                        case 401, 403:
-                            self.stopLive("Auf der Website unter „Meine Daten → Geräte“ Empfang erlauben.", keepPending: true)
-                            return
-                        case 413:
-                            self.stopLive("Webkonto-Speicher voll. Live-Senden gestoppt.", keepPending: true)
-                            return
-                        case 429:
-                            let retryAfter = http?.value(forHTTPHeaderField: "Retry-After").flatMap(UInt64.init) ?? 30
-                            backoff = max(retryAfter, min(120, max(15, backoff * 2)))
-                            self.liveStatus = "Server-Limit · neuer Versuch in \(backoff) s"
-                        case 404, 422:
-                            self.stopLive("Server hat das Paket abgelehnt (HTTP \(http?.statusCode ?? 0)).", keepPending: true)
-                            return
-                        default:
-                            throw URLError(.badServerResponse)
-                        }
-                    } catch {
-                        guard !Task.isCancelled, self.liveSince == since else { return }
-                        backoff = backoff == 0 ? 10 : min(120, backoff * 2)
-                        self.liveStatus = "Offline · \(self.livePoints.count) zwischengespeichert · Versuch in \(backoff) s"
+                    case .refused(let reason):
+                        self.stopLive(reason)
+                        return
+                    case .wait(let seconds, let reason):
+                        backoff = seconds > 0 ? seconds : min(60, max(5, backoff * 2))
+                        delay = backoff
+                        self.liveStatus = "\(reason) · \(self.livePoints.count) zwischengespeichert · Versuch in \(delay) s"
                     }
                 }
-                let waitSeconds = backoff > 0 ? backoff : baseDelay
-                try? await Task.sleep(nanoseconds: waitSeconds * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
             }
+        }
+    }
+
+    /// Sends the last live points after stopping. Otherwise they would end up as a separate
+    /// tiny track in the Webkonto. Without a connection they go to the outbox.
+    private func finishLive(recording: UUID) {
+        guard !livePoints.isEmpty else { return }
+        guard let key = DeviceKey.read() else { transferPending(to: recording); return }
+        liveStatus = "Letzte Punkte werden gesendet …"
+        finishTask = Task { [weak self] in
+            guard let session = self?.liveSession() else { return }
+            defer { session.invalidateAndCancel() }
+            let deadline = Date().addingTimeInterval(20)
+            while let self, !Task.isCancelled, Date() < deadline, let next = self.nextBatch(since: Date()) {
+                guard case .sent = await self.deliver(next.0, ids: next.1, key: key, over: session) else { break }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.finishTask = nil
+            self.liveStatus = self.livePoints.isEmpty ? "Alle Live-Punkte bestätigt." : "Restliche Punkte folgen beim Abgleich."
+            self.transferPending(to: recording)
+            self.onRecordingStateChanged?(false)
         }
     }
 
@@ -420,7 +579,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     private func updateLiveActivity() {
-        guard tracking else { return }
+        guard tracking, Date().timeIntervalSince(lastActivityUpdate) >= 5 else { return }
+        lastActivityUpdate = Date()
         let dist = sessionDistanceMetres
         let dur = max(0, Int(Date().timeIntervalSince(sessionStart ?? Date())))
         LiveActivityBridge.update(
@@ -434,7 +594,11 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     func start(withLive: Bool = false) {
         guard storageReady, !measuring, !singleSending, !tracking, !requestingPermission else { return }
-        guard transferPending() else { return }
+        finishTask?.cancel()
+        finishTask = nil
+        // Leftovers of an earlier recording must not become part of the new one.
+        let leftover = UUID()
+        guard flushRecorded(to: leftover), transferPending(to: leftover) else { return }
         startRequested = true
         liveRequestedOnStart = withLive
         switch location.authorizationStatus {
@@ -458,51 +622,142 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         acceptedThisSession = 0
         synced = 0
         sessionPoints = []
-        sessionDistanceMetres = 0
+        meter = SessionMeter()
         sessionStart = Date()
         sessionEnd = nil
         lastPoint = nil
+        session = RecordingSession(id: UUID(), startedAt: Date(), lastActive: Date(),
+                                   profile: profile.rawValue, interval: recordingInterval)
+        activate()
+        saveSession()
+        status = "Aufnahme läuft (\(profile.title))"
+        if location.accuracyAuthorization == .reducedAccuracy {
+            location.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "Recording")
+        }
+        if location.authorizationStatus == .authorizedWhenInUse { location.requestAlwaysAuthorization() }
+        askForNotifications()
+        if liveRequestedOnStart {
+            liveRequestedOnStart = false
+            if DeviceKey.present { startLive() }
+        }
+    }
+
+    private func activate() {
         applyLocationPolicy()
         location.allowsBackgroundLocationUpdates = true
         location.showsBackgroundLocationIndicator = true
         backgroundActivity = CLBackgroundActivitySession()
         tracking = true
-        status = "Aufnahme läuft (\(profile.title))"
+        lastCallback = Date()
         location.startUpdatingLocation()
+        watchForRelaunch()
+        startHeartbeat()
         onRecordingStateChanged?(true)
-        if liveRequestedOnStart {
-            liveRequestedOnStart = false
-            if DeviceKey.present { startLive() }
+        LiveActivityBridge.start(profileTitle: profile.title, liveActive: session?.liveSince != nil)
+    }
+
+    /// With "Always" iOS restarts a terminated app after a move of about 500 metres; `recover` continues.
+    private func watchForRelaunch() {
+        guard location.authorizationStatus == .authorizedAlways,
+              CLLocationManager.significantLocationChangeMonitoringAvailable() else { return }
+        location.startMonitoringSignificantLocationChanges()
+    }
+
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        scheduleInterruptionNotice()
+        heartbeat = Task { [weak self] in
+            var minutes = 0
+            while true {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                guard !Task.isCancelled, let self, self.tracking else { return }
+                minutes += 1
+                self.saveSession()
+                self.scheduleInterruptionNotice()
+                if Date().timeIntervalSince(self.lastCallback) > 180 {
+                    // Core Location went silent: request the updates anew.
+                    self.lastCallback = Date()
+                    self.location.stopUpdatingLocation()
+                    self.applyLocationPolicy()
+                    self.location.startUpdatingLocation()
+                    self.status = "Warte auf GPS-Signal …"
+                }
+                if minutes % 10 == 0, self.liveSince == nil { self.onCheckpoint?() }
+            }
         }
-        LiveActivityBridge.start(profileTitle: profile.title, liveActive: liveSince != nil)
+    }
+
+    // MARK: - Notice when a recording was cut off
+
+    private static let noticeID = "recording.interrupted"
+
+    private func askForNotifications() {
+        Task {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            await refreshNotificationStatus()
+            if tracking { scheduleInterruptionNotice() }
+        }
+    }
+
+    func refreshNotificationStatus() async {
+        let current = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        notificationsAllowed = current == .notDetermined ? nil : current != .denied
+    }
+
+    /// Pushed back every minute. It only appears if the app no longer runs.
+    private func scheduleInterruptionNotice() {
+        let content = UNMutableNotificationContent()
+        content.title = "Aufnahme unterbrochen"
+        content.body = "Seit 20 Minuten kommen keine Standorte mehr an. Öffne LH2GPX, um die Aufnahme fortzusetzen."
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: Self.noticeID, content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 20 * 60, repeats: false)))
+    }
+
+    private func cancelInterruptionNotice() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.noticeID])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.noticeID])
     }
 
     func stop() {
-        LiveActivityBridge.end()
         if measuring { endMeasurement("Messung beendet.") }
-        let hadLive = liveSince != nil
-        stopLive(hadLive && !livePoints.isEmpty ? "Aufnahme beendet · \(livePoints.count) Punkte werden synchronisiert." : "Live-Senden ist aus.",
-                 keepPending: !livePoints.isEmpty)
         startRequested = false
+        requestingPermission = false
         liveRequestedOnStart = false
+        guard tracking else { return }
+        let hadLive = liveSince != nil
+        let id = session?.id ?? UUID()
+        LiveActivityBridge.end()
+        heartbeat?.cancel()
+        heartbeat = nil
+        cancelInterruptionNotice()
         location.stopUpdatingLocation()
+        location.stopMonitoringSignificantLocationChanges()
         location.allowsBackgroundLocationUpdates = false
         backgroundActivity?.invalidate()
         backgroundActivity = nil
-        let wasTracking = tracking
+        liveTask?.cancel()
+        liveTask = nil
+        liveSince = nil
+        liveStatus = "Live-Senden ist aus."
         tracking = false
-        if sessionStart != nil { sessionEnd = Date() }
+        sessionEnd = Date()
         status = "Aufnahme beendet"
-        // Hand over any unsent live points to SyncStore so nothing is lost if live ended while offline.
-        transferPending()
-        if wasTracking { onRecordingStateChanged?(false) }
+        // Whatever cannot be handed over stays in the journals and is saved at the next launch.
+        flushRecorded(to: id)
+        if hadLive { finishLive(recording: id) } else { transferPending(to: id) }
+        closeSession()
+        onRecordingStateChanged?(false)
     }
 
     // MARK: - CLLocationManagerDelegate
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
+        let precise = manager.accuracyAuthorization == .fullAccuracy
         Task { @MainActor in
+            self.preciseLocation = precise
             self.handleAuthorizationChange(status)
         }
     }
@@ -521,14 +776,21 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     private func handleAuthorizationChange(_ newStatus: CLAuthorizationStatus) {
         authStatus = newStatus
+        authorizationKnown = true
+        #if DEBUG
+        NSLog("LH2GPX authorization %d, precise %d, start requested %d", newStatus.rawValue, preciseLocation ? 1 : 0, startRequested ? 1 : 0)
+        #endif
+        recover()
         switch newStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             if measuring { beginFreshUpdates() } else if startRequested { begin() }
+            if tracking { watchForRelaunch() }
         case .denied, .restricted:
             if measuring { endMeasurement("Standortzugriff verweigert.") }
             stop()
             status = "Standortzugriff nicht erlaubt."
-        case .notDetermined: break
+        case .notDetermined:
+            if tracking { status = "Standortfreigabe abgelaufen. App öffnen und erneut erlauben." }
         @unknown default:
             stop()
             status = "Unbekannter Berechtigungsstatus."
@@ -536,6 +798,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     private func handleLocations(_ locations: [CLLocation]) {
+        lastCallback = Date()
         if measuring { capture(locations) }
         guard tracking else { return }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
@@ -544,41 +807,19 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 horizontalAccuracy: item.horizontalAccuracy,
                 altitude: item.verticalAccuracy >= 0 && item.altitude.isFinite ? item.altitude : nil,
                 speed: item.speed >= 0 && item.speed.isFinite ? item.speed : nil)
-            let interval = TimeInterval(recordingInterval)
-            if let since = liveSince {
-                guard TrackerPolicy.acceptsLive(point, since: since, previous: lastPoint, now: Date(), interval: interval) else { continue }
-            } else if !TrackerPolicy.accepts(point, after: lastPoint, now: Date(), interval: interval) {
-                continue
-            }
-
-            if let prev = lastPoint {
-                let d = TrackAnalytics.haversine(lat1: prev.latitude, lon1: prev.longitude, lat2: point.latitude, lon2: point.longitude)
-                let dt = point.recordedAt.timeIntervalSince(prev.recordedAt)
-                if dt >= 0 && dt <= 300 && (dt == 0 || d / dt <= 1200.0 / 3.6) {
-                    sessionDistanceMetres += d
-                }
-            }
+            guard RecordingGate.keeps(point, after: lastPoint, now: Date(), interval: TimeInterval(recordingInterval),
+                                      minimumDistance: profile.minimumDistance) else { continue }
+            meter.add(point)
             sessionPoints.append(point)
-            if sessionPoints.count > 10_000 { sessionPoints.removeFirst(sessionPoints.count - 10_000) }
-            updateLiveActivity()
-
-            let sentViaLive: Bool
-            if let since = liveSince, point.recordedAt >= since {
-                if livePoints.count < TrackerPolicy.capacity {
-                    if livePoints.isEmpty { liveStatus = "Neuer Punkt erfasst · Übertragung läuft" }
-                    livePoints.append(point)
-                    guard persistLivePoints() else {
-                        stop()
-                        status = "GPS-Puffer konnte nicht gespeichert werden. Aufnahme gestoppt."
-                        return
-                    }
-                    sentViaLive = true
-                } else {
-                    sentViaLive = false
-                }
-            } else {
-                sentViaLive = false
+            // Keep the whole route on the map: thin it out instead of cutting off its start.
+            if sessionPoints.count > 8000 {
+                sessionPoints = sessionPoints.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
             }
+            lastPoint = point
+            acceptedThisSession += 1
+            status = liveSince != nil ? "Aufnahme & Live aktiv" : "Aufnahme läuft"
+            if let since = liveSince, point.recordedAt >= since { keepLive(point) } else { keep(point) }
+            updateLiveActivity()
 
             // Optional legacy external server queue — only populated when explicitly enabled.
             if legacyServerEnabled, let queue, (try? queue.count()) ?? 0 < TrackerPolicy.capacity {
@@ -586,22 +827,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 pending = (try? queue.count()) ?? pending
             }
 
-            lastPoint = point
-            acceptedThisSession += 1
-            status = liveSince != nil ? "Aufnahme & Live aktiv" : "Aufnahme läuft"
-            if !sentViaLive {
-                do {
-                    guard let savePending else { throw CocoaError(.fileWriteUnknown) }
-                    try savePending([point], false)
-                } catch {
-                    livePoints.append(point)
-                    persistLivePoints()
-                    stop()
-                    status = "Speicherfehler. Aufnahme gestoppt. GPS-Puffer prüfen."
-                    return
-                }
-            }
         }
+        if Date().timeIntervalSince(lastSaved) >= 30 { saveSession() }
     }
 
     private func handleLocationError(_ error: Error) {
@@ -669,7 +896,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             try queue.clear()
             lastPoint = nil
             sessionPoints = []
-            sessionDistanceMetres = 0
+            meter = SessionMeter()
             acceptedThisSession = 0
             singlePoint = nil
             singleBatch = nil
