@@ -13,8 +13,10 @@ struct StatsTabView: View {
     private static let weekdayLabels = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
     private var data: [String: JSONValue] {
-        sync.statsByYear[selectedYear] ?? [:]
+        sync.statsByYear[selectedYear] ?? sync.localStats[selectedYear] ?? [:]
     }
+    /// Not from the server: worked out on this phone.
+    private var isLocal: Bool { sync.statsByYear[selectedYear] == nil }
 
     private var miles: Bool { sync.usesMiles }
     private var unitFactor: Double { miles ? 1609.344 : 1000.0 }
@@ -23,11 +25,11 @@ struct StatsTabView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if !sync.paired {
+                if !sync.paired && data.isEmpty {
                     ContentUnavailableView(
                         "Nicht verbunden",
                         systemImage: "chart.bar.xaxis",
-                        description: Text("Verbinde die App unter „Konto“ mit deinem Webkonto, um Statistiken über alle synchronisierten Daten zu sehen.")
+                        description: Text("Verbinde die App unter „Konto“ mit deinem Webkonto, um Statistiken über alle Daten zu sehen. Ohne Webkonto zählen hier die Aufnahmen auf diesem iPhone.")
                     )
                 } else {
                     ScrollView {
@@ -54,7 +56,9 @@ struct StatsTabView: View {
                                     .foregroundStyle(LHTheme.onAccent)
                                 }
                             } else {
+                                sourceNote
                                 overviewCard
+                                LookBackCard()
                                 if selectedYear == 0 {
                                     yearsChartCard
                                 } else {
@@ -99,11 +103,25 @@ struct StatsTabView: View {
                     }
                 }
             }
-            .task(id: "\(selectedYear)-\(sync.paired)") {
+            .task(id: "\(selectedYear)-\(sync.paired)-\(isLocal ? sync.revision : 0)") {
+                if isLocal { await sync.loadLocalStats(for: selectedYear) }
                 guard sync.paired else { return }
                 await sync.loadStats(for: selectedYear)
             }
         }
+    }
+
+    private var sourceNote: some View {
+        let text: String
+        if !isLocal {
+            text = sync.state.lastSync.map { "Aus deinem Webkonto · Stand \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Aus deinem Webkonto"
+        } else if sync.localStatsMissing > 0 {
+            text = "Auf diesem iPhone berechnet · \(sync.localStatsMissing) Strecken noch nicht geladen"
+        } else {
+            text = "Auf diesem iPhone berechnet"
+        }
+        return Label(text, systemImage: isLocal ? "iphone" : "icloud")
+            .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Period selector

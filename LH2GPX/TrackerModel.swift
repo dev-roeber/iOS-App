@@ -112,6 +112,36 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published private(set) var preciseLocation = true
     @Published private(set) var notificationsAllowed: Bool?
 
+    /// Lower accuracy while the phone stays in one place.
+    @Published var savesBattery = UserDefaults.standard.object(forKey: "tracker.savesBattery") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(savesBattery, forKey: "tracker.savesBattery")
+            if tracking { applyLocationPolicy(); watchMotion() }
+        }
+    }
+    @Published var detectsModes = UserDefaults.standard.object(forKey: "tracker.detectsModes") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(detectsModes, forKey: "tracker.detectsModes")
+            if tracking { watchMotion() }
+        }
+    }
+    @Published var autoStart = AutoStart.Setting(rawValue: UserDefaults.standard.string(forKey: "tracker.autoStart") ?? "") ?? .off {
+        didSet {
+            UserDefaults.standard.set(autoStart.rawValue, forKey: "tracker.autoStart")
+            if autoStart != .off {
+                motion.ask()
+                requestAlwaysPermission()
+                askForNotifications()
+            }
+            armAutoStart()
+        }
+    }
+    @Published private(set) var modes = ModeMeter()
+    @Published private(set) var resting = false
+    /// Notices for the shared list: key, title, text, and whether it signals at once.
+    var onNotice: ((SyncNotice, Bool) -> Void)?
+    let logs: RecordingLogStore
+
     /// Hands points to the outbox of SyncModel as part of the given recording.
     var savePending: (([GPSPoint], UUID) throws -> Void)?
     var onRecordingStateChanged: ((Bool) -> Void)?
@@ -123,6 +153,13 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     var usesMiles: (() -> Bool)?
 
     private let location = CLLocationManager()
+    private let motion = MotionWatcher()
+    private var rest = RestDetector()
+    private var log: RecordingLog?
+    /// Why no point was kept since the last one.
+    private var blocker: RecordingLog.Cause?
+    private var absence: RecordingLog.Cause?
+    private var checkingDeparture = false
     private var backgroundActivity: CLBackgroundActivitySession?
     private var queue: PointQueue?
     private var session: RecordingSession?
@@ -139,6 +176,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private var lastSaved = Date.distantPast
     private var lastActivityUpdate = Date.distantPast
     private var startRequested = false
+    private var startsAutomatically = false
     private var liveRequestedOnStart = false
     private var singleBatch: LiveBatch?
     private var singleStart: Date?
@@ -153,6 +191,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             .flatMap(TrackingProfile.init(rawValue:)) ?? .balanced
         self.profile = savedProfile
         self.recordingInterval = savedProfile == .individual ? Self.individualInterval : savedProfile.intervalSeconds
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        logs = RecordingLogStore(folder: support.appendingPathComponent("RecordingLogs", isDirectory: true))
         super.init()
         location.delegate = self
         location.activityType = .other
@@ -177,6 +217,70 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         }
         preciseLocation = location.accuracyAuthorization == .fullAccuracy
         openStorage()
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.tracking else { return }
+                self.log?.closing = Date()
+                self.saveSession()
+            }
+        }
+        center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.note(ProcessInfo.processInfo.isLowPowerModeEnabled ? .lowPowerOn : .lowPowerOff) }
+        }
+    }
+
+    // MARK: - Log of the recording
+
+    private func note(_ kind: RecordingLog.Kind, _ text: String? = nil) {
+        guard log != nil else { return }
+        log?.add(kind, at: Date(), note: text)
+    }
+
+    private func saveLog() {
+        guard var current = log else { return }
+        current.points = acceptedThisSession
+        current.metres = meter.distance
+        current.modes = Dictionary(uniqueKeysWithValues: modes.sums.map { ($0.mode.rawValue, $0.sum) })
+        log = current
+        try? logs.save(current)
+    }
+
+    private func closeLog(_ kind: RecordingLog.Kind, at time: Date = Date()) {
+        note(kind)
+        log?.endedAt = time
+        saveLog()
+        log = nil
+        logs.trim()
+    }
+
+    /// When the iPhone was switched on.
+    private static var booted: Date? {
+        var time = timeval()
+        var size = MemoryLayout<timeval>.size
+        guard sysctlbyname("kern.boottime", &time, &size, nil, 0) == 0, time.tv_sec > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(time.tv_sec))
+    }
+
+    /// The log of a recording that was cut off, with the reason.
+    private func reopenLog(_ old: RecordingSession) -> RecordingLog.Cause {
+        var current = logs.load(old.id) ?? RecordingLog(id: old.id, startedAt: old.startedAt, profile: old.profile)
+        let cause: RecordingLog.Cause
+        if ![.authorizedAlways, .authorizedWhenInUse].contains(location.authorizationStatus) { cause = .permission }
+        else { cause = current.absence(since: old.lastActive, booted: Self.booted) }
+        current.closing = nil
+        current.add(.resumed, at: Date(), note: cause.title)
+        log = current
+        return cause
+    }
+
+    private func reportInterruption(_ id: UUID, from: Date, cause: RecordingLog.Cause, ended: Bool) {
+        let minutes = Int(Date().timeIntervalSince(from) / 60)
+        guard minutes >= 20 || ended else { return }
+        onNotice?(SyncNotice(key: "recording:\(id.uuidString.lowercased())",
+                             title: ended ? "Aufnahme beendet" : "Aufnahme unterbrochen",
+                             body: (ended ? "Die unterbrochene Aufnahme wurde gesichert. " : "Lücke von \(minutes) Minuten. ") + cause.title + ".",
+                             link: "track=\(id.uuidString.lowercased())", due: Date()), ended)
     }
 
     // MARK: - Storage and recovery
@@ -238,6 +342,15 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         let allowed = location.authorizationStatus == .authorizedAlways || location.authorizationStatus == .authorizedWhenInUse
         guard allowed, old.canResume(at: Date()) else {
             guard flushRecorded(to: old.id), transferPending(to: old.id) else { return }
+            let cause = reopenLog(old)
+            acceptedThisSession = old.accepted
+            meter = old.meter
+            modes = old.modes ?? ModeMeter()
+            closeLog(.closed, at: old.lastActive)
+            reportInterruption(old.id, from: old.lastActive, cause: cause, ended: true)
+            acceptedThisSession = 0
+            meter = SessionMeter()
+            modes = ModeMeter()
             closeSession()
             LiveActivityBridge.endAll()
             status = "Unterbrochene Aufnahme wurde gesichert."
@@ -248,10 +361,15 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         recordingInterval = old.interval
         acceptedThisSession = old.accepted
         meter = old.meter
+        modes = old.modes ?? ModeMeter()
+        rest = RestDetector()
         sessionStart = old.startedAt
         sessionEnd = nil
         sessionPoints = (livePoints + recorded).sorted { $0.recordedAt < $1.recordedAt }
         lastPoint = sessionPoints.last
+        let cause = reopenLog(old)
+        absence = cause
+        reportInterruption(old.id, from: old.lastActive, cause: cause, ended: false)
         activate()
         status = "Aufnahme fortgesetzt"
         if let since = old.liveSince { startLive(since: since) }
@@ -265,7 +383,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         current.liveSince = liveSince
         current.accepted = acceptedThisSession
         current.meter = meter
+        current.modes = modes
         session = current
+        saveLog()
         lastSaved = Date()
         try? JSONEncoder().encode(current)
             .write(to: sessionURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -317,6 +437,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             journalBroken = false
         } catch {
             journalBroken = true
+            note(.storage)
             status = "iPhone-Speicher voll. Aufnahme läuft im Arbeitsspeicher weiter."
         }
         // One full upload part. More often would rewrite the whole sync state again and again.
@@ -355,7 +476,28 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     private func applyLocationPolicy() {
         location.distanceFilter = kCLDistanceFilterNone
-        location.desiredAccuracy = profile.desiredAccuracy
+        // Not below 100 metres: iOS may then suspend the app in the background.
+        let relaxed = tracking && rest.resting && savesBattery && profile != .precision
+        location.desiredAccuracy = relaxed ? kCLLocationAccuracyHundredMeters : profile.desiredAccuracy
+        resting = tracking && rest.resting
+    }
+
+    private func watchMotion() {
+        // Without the detection of transport nobody is asked for the permission.
+        guard tracking, detectsModes || (savesBattery && MotionWatcher.asked) else { motion.stop(); return }
+        motion.start { [weak self] sample in
+            guard let self, self.tracking else { return }
+            if self.detectsModes { self.modes.note(sample) }
+            if sample.confident, sample.mode != nil, self.rest.resting {
+                self.rest.wake(at: Date())
+                self.restChanged()
+            }
+        }
+    }
+
+    private func restChanged() {
+        note(rest.resting ? .resting : .moving)
+        applyLocationPolicy()
     }
 
     // MARK: - Single point measurement
@@ -641,11 +783,23 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         synced = 0
         sessionPoints = []
         meter = SessionMeter()
+        modes = ModeMeter()
+        rest = RestDetector()
+        blocker = nil
+        absence = nil
         sessionStart = Date()
         sessionEnd = nil
         lastPoint = nil
-        session = RecordingSession(id: UUID(), startedAt: Date(), lastActive: Date(),
-                                   profile: profile.rawValue, interval: recordingInterval)
+        let automatic = startsAutomatically
+        startsAutomatically = false
+        var fresh = RecordingSession(id: UUID(), startedAt: Date(), lastActive: Date(),
+                                     profile: profile.rawValue, interval: recordingInterval)
+        fresh.automatic = automatic
+        session = fresh
+        log = RecordingLog(id: fresh.id, startedAt: fresh.startedAt, profile: profile.title)
+        note(automatic ? .autoStarted : .started)
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { note(.lowPowerOn) }
+        if location.accuracyAuthorization == .reducedAccuracy { note(.imprecise) }
         activate()
         saveSession()
         status = "Aufnahme läuft (\(profile.title))"
@@ -661,13 +815,14 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     private func activate() {
-        applyLocationPolicy()
         location.allowsBackgroundLocationUpdates = true
         location.showsBackgroundLocationIndicator = true
         backgroundActivity = CLBackgroundActivitySession()
         tracking = true
         lastCallback = Date()
+        applyLocationPolicy()
         location.startUpdatingLocation()
+        watchMotion()
         watchForRelaunch()
         startHeartbeat()
         onRecordingStateChanged?(true)
@@ -692,9 +847,20 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 minutes += 1
                 self.saveSession()
                 self.scheduleInterruptionNotice()
-                if Date().timeIntervalSince(self.lastCallback) > 180 {
+                if self.session?.automatic == true, self.rest.restSeconds(at: Date()) >= AutoStart.endAfter {
+                    self.stop(automatic: true)
+                    return
+                }
+                let silence = Date().timeIntervalSince(self.lastCallback)
+                if silence > 100, self.rest.resting, self.location.desiredAccuracy == kCLLocationAccuracyHundredMeters {
+                    // Without GPS there may be nothing new to report. A restart always delivers the current place.
+                    self.location.stopUpdatingLocation()
+                    self.location.startUpdatingLocation()
+                }
+                if silence > 180 {
                     // Core Location went silent: request the updates anew.
                     self.lastCallback = Date()
+                    self.note(.requested)
                     self.location.stopUpdatingLocation()
                     self.applyLocationPolicy()
                     self.location.startUpdatingLocation()
@@ -711,6 +877,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private static let noticeID = "recording.interrupted"
 
     private func askForNotifications() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-noQuestions") { return }
+        #endif
         Task {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             await refreshNotificationStatus()
@@ -739,7 +908,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.noticeID])
     }
 
-    func stop() {
+    func stop(automatic: Bool = false) {
         if measuring { endMeasurement("Messung beendet.") }
         startRequested = false
         requestingPermission = false
@@ -753,6 +922,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         cancelInterruptionNotice()
         location.stopUpdatingLocation()
         location.stopMonitoringSignificantLocationChanges()
+        motion.stop()
         location.allowsBackgroundLocationUpdates = false
         backgroundActivity?.invalidate()
         backgroundActivity = nil
@@ -760,14 +930,83 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         liveTask = nil
         liveSince = nil
         liveStatus = "Live-Senden ist aus."
+        closeLog(automatic ? .autoStopped : .stopped)
         tracking = false
+        resting = false
         sessionEnd = Date()
-        status = "Aufnahme beendet"
+        status = automatic ? "Automatisch beendet nach 20 Minuten Stand" : "Aufnahme beendet"
+        if !automatic { UserDefaults.standard.set(Date(), forKey: "tracker.stopped") }
         // Whatever cannot be handed over stays in the journals and is saved at the next launch.
         flushRecorded(to: id)
         if hadLive { finishLive(recording: id) } else { transferPending(to: id) }
         closeSession()
+        armAutoStart()
         onRecordingStateChanged?(false)
+    }
+
+    // MARK: - Automatic start
+
+    private static let homeRegion = "lh2gpx.autostart"
+
+    /// iOS wakes the app when the phone leaves the current place or moves by about 500 metres. GPS stays off.
+    private func armAutoStart(at place: CLLocation? = nil) {
+        guard !tracking else { return }
+        for region in location.monitoredRegions where region.identifier == Self.homeRegion { location.stopMonitoring(for: region) }
+        guard autoStart != .off, location.authorizationStatus == .authorizedAlways else {
+            location.stopMonitoringSignificantLocationChanges()
+            return
+        }
+        if CLLocationManager.significantLocationChangeMonitoringAvailable() { location.startMonitoringSignificantLocationChanges() }
+        let center = place?.coordinate ?? lastPoint.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            ?? location.location?.coordinate
+        guard let center, CLLocationCoordinate2DIsValid(center),
+              CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        let region = CLCircularRegion(center: center, radius: 120, identifier: Self.homeRegion)
+        region.notifyOnEntry = false
+        location.startMonitoring(for: region)
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        Task { @MainActor in self.checkDeparture(self.location.location) }
+    }
+
+    private func checkDeparture(_ place: CLLocation?) {
+        guard autoStart != .off, !tracking, !measuring, !requestingPermission, !checkingDeparture, storageReady, session == nil else { return }
+        checkingDeparture = true
+        var task: UIBackgroundTaskIdentifier = .invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "lh2gpx.autostart") {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        Task {
+            defer {
+                checkingDeparture = false
+                if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+            }
+            let now = Date()
+            let samples = await motion.history(from: now.addingTimeInterval(-AutoStart.window), to: now)
+            let fresh = place.flatMap { now.timeIntervalSince($0.timestamp) < 60 && $0.speed >= 0 ? $0.speed : nil }
+            let defaults = UserDefaults.standard
+            guard !tracking, autoStart != .off,
+                  let mode = AutoStart.departure(samples, speed: fresh, now: now),
+                  AutoStart.allowed(now: now, stopped: defaults.object(forKey: "tracker.stopped") as? Date,
+                                    asked: defaults.object(forKey: "tracker.asked") as? Date) else {
+                armAutoStart(at: place)
+                return
+            }
+            if autoStart == .ask {
+                defaults.set(now, forKey: "tracker.asked")
+                NoticeSignals.askToRecord(mode)
+                armAutoStart(at: place)
+                return
+            }
+            startsAutomatically = true
+            start()
+            guard tracking, let session else { startsAutomatically = false; return }
+            onNotice?(SyncNotice(key: "autostart:\(session.id.uuidString.lowercased())", title: "Aufnahme automatisch gestartet",
+                                 body: "Erkannt: \(LHFormat.modeName(mode.rawValue)). Sie endet nach 20 Minuten an einem Ort.",
+                                 link: "track=\(session.id.uuidString.lowercased())", due: now), true)
+        }
     }
 
     // MARK: - CLLocationManagerDelegate
@@ -776,6 +1015,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         let status = manager.authorizationStatus
         let precise = manager.accuracyAuthorization == .fullAccuracy
         Task { @MainActor in
+            if self.preciseLocation != precise { self.note(precise ? .precise : .imprecise) }
             self.preciseLocation = precise
             self.handleAuthorizationChange(status)
         }
@@ -803,10 +1043,12 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         switch newStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             if measuring { beginFreshUpdates() } else if startRequested { begin() }
-            if tracking { watchForRelaunch() }
+            if tracking { watchForRelaunch() } else { armAutoStart() }
         case .denied, .restricted:
             if measuring { endMeasurement("Standortzugriff verweigert.") }
+            note(.permission)
             stop()
+            armAutoStart()
             status = "Standortzugriff nicht erlaubt."
         case .notDetermined:
             if tracking { status = "Standortfreigabe abgelaufen. App öffnen und erneut erlauben." }
@@ -819,16 +1061,38 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private func handleLocations(_ locations: [CLLocation]) {
         lastCallback = Date()
         if measuring { capture(locations) }
-        guard tracking else { return }
+        guard tracking else {
+            if !measuring, let last = locations.last { checkDeparture(last) }
+            return
+        }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
-            let point = GPSPoint(id: UUID(), recordedAt: item.timestamp,
+            let fix = GPSPoint(id: UUID(), recordedAt: item.timestamp,
                 latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
                 horizontalAccuracy: item.horizontalAccuracy,
                 altitude: item.verticalAccuracy >= 0 && item.altitude.isFinite ? item.altitude : nil,
                 speed: item.speed >= 0 && item.speed.isFinite ? item.speed : nil)
+            if !preciseLocation { blocker = .imprecise } else if !fix.isValid { blocker = .noSignal; note(.signalLost) }
+            // At launch iOS first repeats an old position.
+            if abs(item.timestamp.timeIntervalSinceNow) < 60 {
+                let before = rest.resting
+                rest.add(fix)
+                if rest.resting != before { restChanged() }
+            }
+            let point = rest.settled(fix)
             guard RecordingGate.keeps(point, after: lastPoint, now: Date(), interval: TimeInterval(recordingInterval),
-                                      minimumDistance: profile.minimumDistance) else { continue }
+                                      minimumDistance: rest.resting ? max(1, profile.minimumDistance) : profile.minimumDistance)
+            else { continue }
+            if let lastPoint {
+                log?.gap(from: lastPoint.recordedAt, to: point.recordedAt, cause: absence ?? blocker ?? .silent)
+            }
+            if log?.events.last?.kind == .signalLost { note(.signalBack) }
+            absence = nil
+            blocker = nil
+            let before = meter
             meter.add(point)
+            if detectsModes {
+                modes.add(metres: meter.distance - before.distance, seconds: meter.movingSeconds - before.movingSeconds, at: point.recordedAt)
+            }
             sessionPoints.append(point)
             // Keep the whole route on the map: thin it out instead of cutting off its start.
             if sessionPoints.count > 8000 {
@@ -863,6 +1127,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 status = "Standortzugriff verweigert."
             } else {
                 // Transient GPS loss in tunnels/indoors must not kill background tracking.
+                blocker = .noSignal
+                note(.signalLost)
                 status = "Warte auf GPS-Signal …"
             }
         }

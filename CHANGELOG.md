@@ -1,5 +1,21 @@
 # Änderungen
 
+## 31.12.2026 · Akku-Automatik, Protokoll, automatischer Start, Rückblick, gemeinsame Mitteilungen
+
+**Aufnahme**
+- Akku-Automatik (abschaltbar): Nach 3 Minuten an einem Ort sinkt die GPS-Genauigkeit auf 100 m, bei Bewegung misst die App wieder genau. Pausen zählen am bekannten Ort, WLAN-Ortungen erzeugen keine Zacken mehr. Profil „Präzision“ bleibt immer genau.
+- Aufnahme-Protokoll je Aufnahme (Konto → Aufnahme-Protokoll): Lücken über 5 Minuten mit Ursache (kein GPS, genauer Standort aus, Freigabe, App geschlossen, von iOS beendet, Neustart), Verlauf und Anteil der erfassten Zeit.
+- Verkehrsmittel (abschaltbar): Gehen, Laufen, Rad, Auto und Flug mit eigener Strecke und Zeit, aus den Bewegungssensoren und dem Tempo. Die Werte bleiben auf dem iPhone.
+- Automatischer Start (aus, nachfragen, starten; Vorgabe aus): iOS weckt die App nach etwa 100 bis 500 m. Automatische Aufnahmen werden nicht live gesendet und enden nach 20 Minuten an einem Ort.
+
+**Daten**
+- Statistik ohne Netz und ohne Webkonto aus den Strecken auf dem iPhone; Werte des Servers haben Vorrang.
+- Aufnahmen umbenennen. Der Name bleibt auf dem iPhone, auch nach dem Upload, und steht in Exporten.
+- Rückblick „Heute vor einem Jahr“ und Monatsbericht in der Statistik und als Mitteilung um 9 Uhr.
+- Mitteilungen gemeinsam mit Website und Android (`docs/SYNC-API.md` in LH2GPX_Webseite): gleiche Schlüssel, gelesen und verworfen gilt überall. Kein Push, der Abgleich läuft beim Öffnen und im üblichen Hintergrundtakt.
+
+Neue Freigabe: Bewegung und Fitness. Offen: Messung von Akku und Genauigkeit auf einem echten iPhone.
+
 ## 31.12.2026 · Widgets und Dynamic Island
 
 - Live-Aktivität einer Aufnahme auf Sperrbildschirm, in der Dynamic Island, in StandBy, auf der Apple Watch und in CarPlay: Strecke, Dauer, Tempo, Aufstieg, Höhe, Form der Strecke, Live-Status und Stopp-Taste. Sie läuft nach einem Neustart der App weiter und zeigt das Ergebnis nach dem Stopp noch 15 Minuten.

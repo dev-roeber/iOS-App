@@ -5,6 +5,7 @@
 <key>NSLocationWhenInUseUsageDescription</key><string>LH2GPX Tracker erfasst deinen Standort, wenn du eine Aufzeichnung oder ein Foto mit Aufnahmeort startest.</string>
 <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>LH2GPX Tracker nutzt deinen Standort im Hintergrund, damit aktive Aufzeichnungen und Live-Standorte auch bei gesperrtem Bildschirm zuverlässig weiter erfasst und an dein Webkonto übertragen werden.</string>
 <key>NSLocationTemporaryUsageDescriptionDictionary</key><dict><key>Recording</key><string>Für eine genaue Strecke braucht die Aufnahme deinen genauen Standort. Mit dem ungefähren Standort wird nichts aufgezeichnet.</string></dict>
+<key>NSMotionUsageDescription</key><string>Mit den Bewegungssensoren erkennt LH2GPX, ob du gehst, Rad fährst oder im Auto sitzt, spart im Stand Akku und kann eine Aufnahme automatisch starten. Diese Daten bleiben auf dem iPhone.</string>
 <key>NSCameraUsageDescription</key><string>Scanne den Kopplungscode von LH2GPX Web oder nimm Fotos auf. Fotos werden mit ihrem Aufnahmeort in dein Webkonto übertragen, sobald du den Abgleich erlaubt hast.</string>
 <key>NSPhotoLibraryUsageDescription</key><string>Wähle vorhandene Fotos aus deiner Mediathek, um sie inklusive Aufnahmezeit und Aufnahmeort mit deinem LH2GPX-Webkonto abzugleichen.</string>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>de.roeber.lh2gpx.sync</string><string>de.roeber.lh2gpx.sync.processing</string></array>

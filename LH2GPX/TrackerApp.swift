@@ -8,6 +8,7 @@ struct TrackerApp: App {
     @StateObject private var sync: SyncModel
     @Environment(\.scenePhase) private var phase
     @State private var selectedTab: Int
+    @StateObject private var notices: NoticeCenter
     private let widgets: WidgetBridge
 
     init() {
@@ -17,6 +18,9 @@ struct TrackerApp: App {
         // Here and not in a view: iOS may start the app in the background without showing one.
         DeviceKey.migrateIfNeeded()
         m.usesMiles = { [weak s] in s?.usesMiles ?? false }
+        // Before attach: continuing a recording may already report something.
+        let n = NoticeCenter(model: m, sync: s)
+        _notices = StateObject(wrappedValue: n)
         s.attach(m)
         widgets = WidgetBridge(model: m, sync: s)
         var tab = 0
@@ -27,6 +31,10 @@ struct TrackerApp: App {
             Task { _ = await s.importFile(url: URL(fileURLWithPath: file)) }
         }
         tab = UserDefaults.standard.integer(forKey: "tab")
+        // "-openLink list", "-openLink log" or a link of a notice.
+        if let link = UserDefaults.standard.string(forKey: "openLink") {
+            n.target = link == "log" ? m.logs.all().first.map { .log($0.id) } : NoticeCenter.target(of: link) ?? .list
+        }
         #endif
         _selectedTab = State(initialValue: tab)
         _model = StateObject(wrappedValue: m)
@@ -48,6 +56,7 @@ struct TrackerApp: App {
                 .tint(LHTheme.accent)
                 .preferredColorScheme(preferredScheme)
                 .environmentObject(sync)
+                .environmentObject(notices)
                 .onOpenURL { url in
                     // From a widget or the Live Activity, for example lh2gpx://karte.
                     if url.scheme == "lh2gpx" {
@@ -68,6 +77,7 @@ struct TrackerApp: App {
                 sync.recover()
                 model.updateLiveActivity(now: true)
                 widgets.refresh()
+                notices.refresh()
                 Task {
                     await model.refreshNotificationStatus()
                     await sync.sync()
@@ -88,6 +98,7 @@ struct TrackerApp: App {
 struct MainTabView: View {
     @ObservedObject var model: TrackerModel
     @EnvironmentObject private var sync: SyncModel
+    @EnvironmentObject private var notices: NoticeCenter
     @Binding var selectedTab: Int
     #if DEBUG
     // Launch arguments of the scripts: "-tab 1", "-showLocal YES", "-showWidgets YES".
@@ -127,6 +138,7 @@ struct MainTabView: View {
                 .badge(sync.waiting > 0 ? sync.waiting : 0)
                 .tag(3)
         }
+        .sheet(item: $notices.target) { NoticeTargetView(target: $0, model: model).id($0.id) }
         .overlay(alignment: .bottom) {
             GlobalActivityOverlay()
                 .padding(.bottom, 64)
