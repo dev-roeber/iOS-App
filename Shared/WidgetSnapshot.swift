@@ -148,15 +148,18 @@ extension WidgetSnapshot {
     /// Shown in the widget gallery of iOS, where no real data may appear.
     static func example(now: Date = Date(), calendar: Calendar = .current) -> WidgetSnapshot {
         let today = calendar.startOfDay(for: now)
-        let metres = [5200.0, 8400, 0, 12600, 3100, 7800, 16200, 2400, 9100, 4300]
+        let metres = [12600.0, 8400, 0, 5200, 3100, 7800, 16200, 2400, 9100, 4300]
         let days = (0..<84).compactMap { back in
             calendar.date(byAdding: .day, value: -back, to: today).map { Day(start: $0, metres: metres[back % metres.count]) }
         }
-        let loop = (0...40).map { step -> (lat: Double, lon: Double) in
-            let angle = Double(step) / 40 * 2 * .pi
-            let radius = 0.02 + 0.006 * sin(3 * angle) + 0.003 * cos(5 * angle)
-            return (47.5 + radius * sin(angle) * 0.7, 11.0 + radius * cos(angle) * 1.4)
-        }
+        // An invented round trip along streets, metres to the east and north.
+        let way: [(Double, Double)] = [
+            (0, 0), (-40, 420), (60, 760), (40, 1120), (380, 1180), (700, 1150), (780, 1420), (1150, 1530),
+            (1480, 1500), (1560, 1720), (1930, 1760), (2260, 1650), (2580, 1690), (2900, 1560), (2950, 1270), (2720, 1080),
+            (2760, 800), (3060, 690), (3010, 350), (2640, 290), (2330, 360), (2190, 120), (1850, 60), (1560, 140),
+            (1230, 90), (1120, -130), (760, -170), (420, -110), (300, 20)
+        ]
+        let loop = way.map { (lat: 47.5 + $0.1 / 111_195, lon: 11.0 + $0.0 / 75_120) }
         var example = WidgetSnapshot(updated: now, days: days.reversed())
         example.latest = Route(start: today.addingTimeInterval(8 * 3600), seconds: 5040, metres: 12600, ascent: 340, shape: RouteShape.make(loop))
         example.year = Year(year: calendar.component(.year, from: now), metres: 1_840_000,
