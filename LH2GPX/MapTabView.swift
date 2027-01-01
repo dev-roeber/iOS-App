@@ -133,10 +133,10 @@ struct MapTabView: View {
         case "radar": rain = true
         case "measure":
             tool = .measure
-            measured = [(53.143, 8.214), (53.16, 8.23), (53.17, 8.2)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
+            measured = [(47.4694, 11.0064), (47.4805, 11.0493), (47.4921, 11.0894)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
             pilot.setMeasured(measured)
         case "period": page = .period
-        case "here": page = .here(MapPlace(name: nil, lat: 53.143, lon: 8.214, reach: 25_000))
+        case "here": page = .here(MapPlace(name: nil, lat: 47.4805, lon: 11.0493, reach: 150))
         case "replay": Task { try? await Task.sleep(for: .seconds(4)); startReplay() }
         default: break
         }

@@ -621,4 +621,5 @@ extension MapTabView {
         }
         out.append(coords[last])
         return out
-    }}
+    }
+}

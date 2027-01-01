@@ -223,6 +223,10 @@ struct PeriodView: View {
             default: year = years.first ?? calendar.component(.year, from: Date())
             }
         }
+        // The ways may arrive only after the page has opened.
+        .onChange(of: years.first) { _, newest in
+            if let newest, !years.contains(year) { year = newest; month = nil }
+        }
     }
 
     @ViewBuilder
@@ -310,7 +314,7 @@ struct HereView: View {
             .overlay {
                 if days == nil { ProgressView() } else if days?.isEmpty == true {
                     ContentUnavailableView("Kein Weg gefunden", systemImage: "mappin.slash",
-                                           description: Text("Im Umkreis von \(LHFormat.distance(place.reach, miles: sync.usesMiles)) ist auf diesem iPhone kein Weg."))
+                                           description: Text("Im Umkreis von \(LHFormat.distance(place.reach, miles: sync.usesMiles)) ist auf diesem Gerät kein Weg."))
                 }
             }
             .navigationTitle(place.name.map { "Wann war ich hier? \($0)" } ?? "Wann war ich hier?")
