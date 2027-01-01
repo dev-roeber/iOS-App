@@ -385,7 +385,8 @@ final class SyncStore: @unchecked Sendable {
                     s.outbox.append(.points(client: id, start: start, fixes: part))
                 }
                 s.nextSeq[id] = track.fixes.count
-                if let name = track.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { names[id] = String(name.prefix(80)) }
+                let name = Self.cleanName(track.name ?? "")
+                if !name.isEmpty { names[id] = name }
                 total += track.fixes.count
             }
             let known = s.openNames ?? s.names ?? [:]
@@ -454,9 +455,17 @@ final class SyncStore: @unchecked Sendable {
     }
 
     /// `recording` is the client id, so the name stays after the upload.
+    /// The server takes at most 80 characters (code points) and no control characters.
+    private static func cleanName(_ name: String) -> String {
+        let plain = name.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        var short = String.UnicodeScalarView()
+        short.append(contentsOf: plain.unicodeScalars.prefix(80))
+        return String(short)
+    }
+
     /// `recording` is the recording of this or another device, for other tracks the ID of the track itself.
     func rename(_ recording: UUID, to name: String) throws {
-        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        let clean = Self.cleanName(name)
         try update { s in
             var names = s.names ?? [:]
             names[recording] = clean.isEmpty ? nil : clean

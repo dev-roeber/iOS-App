@@ -10,7 +10,7 @@ Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
 - Karte: Zeitraum (neueste 60, ein Jahr, alle Wege), „Heatmap“ und geneigte 3D-Ansicht. Auch Aufnahmen, die noch nicht im Webkonto sind, erscheinen.
 - Statistik: „Tage“ als Kalender und Ziele je Woche und Monat (`goal_week`, `goal_month` in den Kontoeinstellungen, in Metern).
 - „Bild teilen“ mit Karte und Werten (1080 × 1350). Start und Ziel fehlen ab Werk auf je 200 m, Privatzonen immer.
-- Namen von Strecken gelten im ganzen Webkonto, sobald der Server sie annimmt (`names` in `POST /sync/changes`). Bis dahin bleiben sie auf dem iPhone.
+- Namen von Strecken gelten im ganzen Webkonto und auf allen Geräten (`names` in `POST /sync/changes`).
 - KML und GeoJSON aus anderen Apps öffnen, bisher nur GPX, XML und JSON.
 
 **Behoben**

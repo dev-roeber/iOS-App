@@ -128,12 +128,12 @@ final class InsightTests: XCTestCase {
                 {"changes":[{"kind":"track","id":"\(track)","client":"\(client)","deleted":false,"points":3,"name":\(name)}],"more":false,"cursor":"a"}
                 """.utf8)))
         }
-        try store.rename(client, to: "Runde")
+        try store.rename(client, to: " Ru\nnde\t")
         try store.rename(unknown, to: "Später")
         XCTAssertTrue(store.namesToSend().isEmpty)
         try feed("\"Alt\"")
-        XCTAssertEqual(store.state.name(of: track), "Runde")
-        XCTAssertEqual(store.namesToSend(), [client: "Runde"])
+        XCTAssertEqual(store.state.name(of: track), "Ru nde")
+        XCTAssertEqual(store.namesToSend(), [client: "Ru nde"])
 
         let server = FakeServer()
         server.on("POST changes", 200, "{\"notices\":[],\"renamed\":[\"\(client.uuidString.lowercased())\"]}")

@@ -50,7 +50,7 @@ enum TrackInsights {
         var speeds: [(metres: Double, speed: Double)] = []
         if let altitude = points.first?.altitude { climb.add(altitude) }
         for step in steps(points) {
-            let moving = step.metres / step.seconds > 0.4
+            let moving = step.metres / step.seconds >= 0.5
             var left = step.metres
             // A step may cross several limits, for example on a plane.
             while current.metres + left >= unit {
