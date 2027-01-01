@@ -43,7 +43,7 @@ final class WidgetTests: XCTestCase {
         let data = WidgetSnapshot.example()
         try data.save(to: file)
         XCTAssertEqual(WidgetSnapshot.load(from: file)?.latest?.shape, data.latest?.shape)
-        XCTAssertEqual(WidgetSnapshot.load(from: file)?.days.count, 30)
+        XCTAssertEqual(WidgetSnapshot.load(from: file)?.days.count, 84)
         try Data("{".utf8).write(to: file)
         XCTAssertNil(WidgetSnapshot.load(from: file))
     }
@@ -57,7 +57,7 @@ final class WidgetTests: XCTestCase {
         func walk(from start: Date) -> [SyncFix] {
             (0..<11).map { SyncFix(lat: 50 + Double($0) * 0.001, lon: 8, time: start.addingTimeInterval(Double($0) * 60), altitude: nil) }
         }
-        _ = try store.importTracks([(nil, walk(from: date("2026-10-01T08:00:00Z")))])
+        _ = try store.importTracks([(nil, walk(from: date("2026-09-01T08:00:00Z")))])
         // Crosses midnight in Berlin after five of ten steps.
         _ = try store.importTracks([(nil, walk(from: date("2026-12-29T22:55:00Z")))])
         let running = UUID()
@@ -70,6 +70,26 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(first.latest?.start, date("2026-12-29T22:55:00Z"))
         let second = await feed.collect(from: store, excluding: nil, now: now, calendar: calendar)
         XCTAssertEqual(second.days.last?.metres ?? 0, 1112, accuracy: 2)
+    }
+
+    func testGoalsWeeksAndMemories() {
+        let now = date("2026-12-31T10:00:00Z") // Thursday
+        var data = WidgetSnapshot(updated: now, days: [
+            .init(start: date("2026-12-26T23:00:00Z"), metres: 7000), // Sunday
+            .init(start: date("2026-12-27T23:00:00Z"), metres: 3000),
+            .init(start: date("2026-12-30T23:00:00Z"), metres: 1000)
+        ])
+        XCTAssertEqual(data.sum(ofWeek: true, until: now, calendar: calendar), 4000)
+        XCTAssertEqual(data.sum(ofWeek: false, until: now, calendar: calendar), 11000)
+        let weeks = data.weeks(2, until: now, calendar: calendar)
+        XCTAssertEqual(weeks.map(\.count), [7, 7])
+        XCTAssertEqual(weeks[0][6]?.metres, 7000)
+        XCTAssertEqual(weeks[1][0]?.metres, 3000)
+        XCTAssertEqual(weeks[1][3]?.metres, 1000)
+        XCTAssertNil(weeks[1][4])
+        data.memories = [.init(on: date("2026-12-30T23:00:00Z"), day: now, years: 1, metres: 5)]
+        XCTAssertEqual(data.memory(on: now, calendar: calendar)?.title, "Heute vor einem Jahr")
+        XCTAssertNil(data.memory(on: now.addingTimeInterval(86400), calendar: calendar))
     }
 
     func testYearFromServerAnswer() {

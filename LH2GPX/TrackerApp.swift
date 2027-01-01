@@ -23,7 +23,7 @@ struct TrackerApp: App {
         let n = NoticeCenter(model: m, sync: s)
         _notices = StateObject(wrappedValue: n)
         s.attach(m)
-        widgets = WidgetBridge(model: m, sync: s)
+        widgets = WidgetBridge(model: m, sync: s, notices: n)
         var tab = 0
         #if DEBUG
         // Used by scripts/simulator-recording.sh and scripts/store-screenshots.sh.
@@ -69,6 +69,8 @@ struct TrackerApp: App {
                 .onOpenURL { url in
                     // From a widget or the Live Activity, for example lh2gpx://karte.
                     if url.scheme == "lh2gpx" {
+                        // lh2gpx://tag?2026-01-01 from the widget "Rückblick".
+                        if url.host() == "tag", let day = url.query() { selectedTab = 2; notices.target = NoticeCenter.target(of: "day=" + day); return }
                         selectedTab = ["aufnahme": 0, "karte": 1, "statistik": 2][url.host() ?? ""] ?? 0
                         return
                     }

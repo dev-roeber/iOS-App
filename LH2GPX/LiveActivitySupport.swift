@@ -11,11 +11,14 @@ enum LiveActivityBridge {
     private static var dismissed: UUID?
 
     /// Updates the activity of this recording. If there is none it is started, which iOS allows only in the foreground.
-    static func show(recording: UUID, startedAt: Date, state: State) {
+    static func show(recording: UUID, startedAt: Date, state: State, alert: String? = nil) {
         if current?.attributes.recording != recording { adopt(recording) }
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(300), relevanceScore: 100)
         if let activity = current, activity.activityState == .active || activity.activityState == .stale {
-            Task { await activity.update(content) }
+            let notice = alert.map { title in
+                AlertConfiguration(title: "\(title)", body: "\(state.lastSplit.map { LHFormat.duration($0) } ?? "")", sound: .default)
+            }
+            Task { await activity.update(content, alertConfiguration: notice) }
             return
         }
         guard dismissed != recording, UIApplication.shared.applicationState != .background,

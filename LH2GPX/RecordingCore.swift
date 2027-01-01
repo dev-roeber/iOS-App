@@ -55,6 +55,9 @@ struct SessionMeter: Codable, Equatable, Sendable {
     private(set) var climb = ClimbCounter()
     private var anchor: GPSPoint?
     private var last: GPSPoint?
+    /// Moving time of the last whole kilometre, and when the current one began. Optional for recordings of earlier versions.
+    private(set) var lastSplit: Double?
+    private var splitStart: Double?
 
     var averageSpeed: Double? { movingSeconds >= 5 ? distance / movingSeconds : nil }
 
@@ -82,11 +85,18 @@ struct SessionMeter: Codable, Equatable, Sendable {
         let step = point.distance(to: anchor)
         let noise = min(30, max(2, 0.6 * max(point.horizontalAccuracy, anchor.horizontalAccuracy)))
         let moved = step >= noise
+        let before = Int(distance / 1000)
         if moved {
             distance += step
             self.anchor = point
         }
         if point.speed.map({ $0 >= 0.5 }) ?? moved { movingSeconds += elapsed }
+        let now = Int(distance / 1000)
+        if now > before {
+            // Several at once only after a jump, which says nothing about one kilometre.
+            lastSplit = now == before + 1 ? movingSeconds - (splitStart ?? 0) : nil
+            splitStart = movingSeconds
+        }
         if let speed = point.speed, speed <= RecordingGate.maximumSpeed { maxSpeed = max(maxSpeed, speed) }
         if let altitude = point.altitude { climb.add(altitude) }
     }

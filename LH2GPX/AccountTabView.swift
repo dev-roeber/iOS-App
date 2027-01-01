@@ -328,6 +328,8 @@ private struct DataPage: View {
 
 @MainActor
 private struct DisplayPage: View {
+    @AppStorage(IslandValue.key) private var island = IslandValue.distance.rawValue
+    @AppStorage("island.kilometres") private var kilometres = false
     @EnvironmentObject private var sync: SyncModel
 
     var body: some View {
@@ -343,6 +345,10 @@ private struct DisplayPage: View {
                     Text("Meilen").tag("mi")
                 }
             } footer: { Text(sync.paired ? "Gilt auch auf der Website und deinen anderen Geräten." : "Gilt auf diesem iPhone.") }
+            Section {
+                Picker("Dynamic Island zeigt", selection: $island) { ForEach(IslandValue.allCases) { Text($0.title).tag($0.rawValue) } }
+                Toggle(isOn: $kilometres) { Explained("Jeden Kilometer melden", "Kurzer Ton und die Zeit für den letzten Kilometer.") }
+            } header: { Text("Während der Aufnahme") }
             Section {
                 Explained("Widgets", "Home-Bildschirm lange drücken, „Bearbeiten“, „Widget hinzufügen“, LH2GPX.")
                 Explained("Sperrbildschirm und Dynamic Island", "Eine laufende Aufnahme erscheint dort von selbst.")
@@ -362,7 +368,7 @@ private struct HelpPage: View {
         ("Wie nehme ich auf?", "Auf „Aufnahme starten“ tippen und losgehen. Das iPhone darf gesperrt in der Tasche stecken."),
         ("Warum fehlt ein Stück?", "Meist war der Standort aus oder die App wurde geschlossen. Das Protokoll nennt den Grund, der Hintergrund-Check hilft."),
         ("Was kostet am meisten Akku?", "Häufiges Messen. „Energiesparend“ hält am längsten, „Präzision“ am kürzesten."),
-        ("Was heißt „Live“?", "Dein Weg erscheint schon unterwegs in deinem Webkonto. Nur du siehst ihn."),
+        ("Was heißt „Live“?", "Dein Weg erscheint schon unterwegs in deinem Webkonto. Andere sehen ihn nur, wenn du ihn teilst."),
         ("Was macht „Abfliegen“?", "Eine Kamera folgt deinem Weg in 3D. Du findest es bei jeder Strecke."),
         ("Brauche ich ein Webkonto?", "Nein. Es sichert deine Wege und zeigt sie auf anderen Geräten.")
     ]
