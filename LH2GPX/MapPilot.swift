@@ -607,3 +607,18 @@ final class RadarModel: ObservableObject {
                        bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }
+
+extension MapTabView {
+    /// Uniform stride downsampling preserving start and end coordinates for smooth MapKit rendering.
+    nonisolated static func downsample(_ coords: [CLLocationCoordinate2D], maxCount: Int) -> [CLLocationCoordinate2D] {
+        guard coords.count > maxCount, maxCount >= 2 else { return coords }
+        var out: [CLLocationCoordinate2D] = []
+        out.reserveCapacity(maxCount)
+        let last = coords.count - 1
+        let step = Double(last) / Double(maxCount - 1)
+        for i in 0..<(maxCount - 1) {
+            out.append(coords[Int((Double(i) * step).rounded())])
+        }
+        out.append(coords[last])
+        return out
+    }}
