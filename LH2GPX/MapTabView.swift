@@ -43,6 +43,7 @@ struct MapTabView: View {
     @State private var chosenPieces: [(id: Int, level: Int, coordinates: [CLLocationCoordinate2D])] = []
     /// 0 is the newest tracks, -1 all of them, otherwise a year.
     @State private var period = 0
+    @State private var recording = false
     @State private var heat = UserDefaults.standard.bool(forKey: "heat")
     @State private var localYears: Set<Int> = []
     @State private var localCount = 0
@@ -98,6 +99,7 @@ struct MapTabView: View {
                 .navigationTitle("Karte")
         }
         .following(live, of: model)
+        .onReceive(model.$tracking.removeDuplicates()) { recording = $0 }
         .task(id: "\(sync.dataKey) \(period) \(heat)") { await reload() }
         .task(id: chosenID) { await loadChosen() }
         .sheet(item: $page) { sheet($0) }
@@ -109,7 +111,7 @@ struct MapTabView: View {
     @ViewBuilder
     private var content: some View {
         if heat {
-            HeatmapView(layers: heatLayers, focus: heatFocus, fits: heatFits)
+            HeatmapView(layers: heatLayers, focus: heatFocus, fits: heatFits, lift: recording ? 76 : 0)
         } else {
             MapReader { proxy in
                 map.onTapGesture { place in
@@ -152,7 +154,7 @@ struct MapTabView: View {
         .mapStyle((MapLook(rawValue: style) ?? .standard).style)
         .mapControls { MapScaleView() }
         // Keeps Apple's mark, the scale and the fitted tracks clear of the controls.
-        .safeAreaPadding(EdgeInsets(top: 110, leading: 8, bottom: full ? 24 : 92, trailing: 62))
+        .safeAreaPadding(EdgeInsets(top: 110, leading: 8, bottom: (full ? 24 : 92) + (recording ? 76 : 0), trailing: 62))
         .onMapCameraChange(frequency: .onEnd) { view.camera = $0.camera }
     }
 

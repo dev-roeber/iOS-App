@@ -574,6 +574,8 @@ struct HeatmapView: UIViewRepresentable {
     let focus: MKMapRect
     /// Counts the wishes to see everything.
     var fits = 0
+    /// Room for the bar of the running recording, so that Apple's mark stays visible.
+    var lift: CGFloat = 0
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
@@ -588,6 +590,7 @@ struct HeatmapView: UIViewRepresentable {
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
+        map.layoutMargins.bottom = 8 + lift
         if context.coordinator.fits != fits {
             context.coordinator.fits = fits
             let all = layers.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
