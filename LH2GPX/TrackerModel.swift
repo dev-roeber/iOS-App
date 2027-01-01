@@ -805,7 +805,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             live: liveSince != nil, waiting: livePoints.count, profile: profile.title,
             miles: usesMiles?() ?? false, searching: status.hasPrefix("Warte auf GPS"),
             route: RouteShape.make(sessionPoints.map { ($0.latitude, $0.longitude) }),
-            pausedAt: pausedAt, pausedSeconds: pausedSeconds, lastSplit: meter.lastSplit,
+            pausedAt: pausedAt, pausedSeconds: pausedSeconds, lastSplit: meter.lastSplit(miles: usesMiles?() ?? false),
             compact: UserDefaults.standard.string(forKey: IslandValue.key)
         )
     }
@@ -880,12 +880,13 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     func updateLiveActivity(now: Bool = false) {
         guard tracking, let session, now || Date().timeIntervalSince(lastActivityUpdate) >= 5 else { return }
         lastActivityUpdate = Date()
-        let kilometre = Int(meter.distance / 1000)
+        let miles = usesMiles?() ?? false
+        let unit = Int(meter.distance / (miles ? 1609.344 : 1000))
         // Off unless chosen: the island opens by itself for a moment.
-        let announces = kilometre == announced + 1 && !now && UserDefaults.standard.bool(forKey: "island.kilometres") && !(usesMiles?() ?? false)
-        announced = kilometre
+        let announces = unit == announced + 1 && !now && UserDefaults.standard.bool(forKey: "island.kilometres")
+        announced = unit
         LiveActivityBridge.show(recording: session.id, startedAt: session.startedAt, state: activityState(),
-                                alert: announces ? "Kilometer \(kilometre)" : nil)
+                                alert: announces ? "\(miles ? "Meile" : "Kilometer") \(unit)" : nil)
     }
 
     func start(withLive: Bool = false) {

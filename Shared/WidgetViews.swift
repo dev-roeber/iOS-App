@@ -173,8 +173,8 @@ struct ActivityMetrics: View {
         HStack(spacing: 14) {
             Metric(title: "Tempo", value: state.finished == nil ? state.speedText : "–")
             Metric(title: "Aufstieg", value: state.ascentText)
-            if let split = state.lastSplit, !state.miles {
-                Metric(title: "Letzter km", value: LHFormat.duration(split))
+            if let split = state.lastSplit {
+                Metric(title: state.miles ? "Letzte mi" : "Letzter km", value: LHFormat.duration(split))
             } else if let altitude = state.altitude { Metric(title: "Höhe", value: LHFormat.altitude(altitude, miles: state.miles)) }
         }
     }
