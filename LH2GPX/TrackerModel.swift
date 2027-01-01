@@ -1128,8 +1128,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             startsAutomatically = true
             start()
             guard tracking, let session else { startsAutomatically = false; return }
+            // The notice is synced, motion data is not: leave the means of transport out.
             onNotice?(SyncNotice(key: "autostart:\(session.id.uuidString.lowercased())", title: "Aufnahme automatisch gestartet",
-                                 body: "Erkannt: \(LHFormat.modeName(mode.rawValue)). Sie endet nach 20 Minuten an einem Ort.",
+                                 body: "Sie endet nach 20 Minuten an einem Ort.",
                                  link: "track=\(session.id.uuidString.lowercased())", due: now), true)
         }
     }

@@ -1,5 +1,9 @@
 # Änderungen
 
+## Nächste Version
+
+- Die Mitteilung zum automatischen Start nennt das erkannte Verkehrsmittel nicht mehr, weil sie ins Webkonto geht. Auswertungen der Bewegungssensoren bleiben damit ganz auf dem Gerät.
+
 ## 01.01.2027 · Neues App-Icon
 
 - Nadel mit Berglandschaft und orangem Weg, in Ebenen im Icon-Composer-Format (`LH2GPX/AppIcon.icon`): hell, dunkel bei Nacht, klar und getönt. Erzeugt mit `python3 scripts/icon/ios.py`; der Ablauf „App icon“ zeigt, wie Apple es darstellt.
