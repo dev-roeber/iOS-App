@@ -808,6 +808,28 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    /// Photos chosen from the library: smaller, without their own metadata, with time and place. Returns how many worked.
+    func takeOver(_ photos: [PhotoCandidate], progress: @escaping (Int) -> Void) async -> Int {
+        guard let store else { return 0 }
+        var saved = 0
+        for (index, photo) in photos.enumerated() {
+            if Task.isCancelled { break }
+            if let image = await PhotoLibrary.image(photo.id, size: CGSize(width: 1600, height: 1600), quick: false) {
+                let done = await Task.detached(priority: .userInitiated) { () -> Bool in
+                    guard let jpeg = Self.downscale(image, maxDimension: 1600).jpegData(compressionQuality: 0.85) else { return false }
+                    return (try? store.addPhoto(jpeg, taken: photo.taken, lat: photo.lat, lon: photo.lon)) != nil
+                }.value
+                if done { saved += 1 }
+            }
+            progress(index + 1)
+        }
+        guard self.store === store else { return saved }
+        state = store.state
+        revision += 1
+        if saved > 0, paired { Task { await sync() } }
+        return saved
+    }
+
     nonisolated private static func downscale(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
         let size = image.size
         guard size.width > 0, size.height > 0 else { return image }

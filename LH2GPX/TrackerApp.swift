@@ -185,7 +185,7 @@ private struct DebugPage: View {
             case "year": YearReliefView()
             case "flight": if let flight = data?.flight { FlightView(path: flight, title: "Runde am See", miles: false) }
             case "relief": if let relief = data?.relief { TrackReliefView(relief: relief, title: "Runde am See", miles: false) }
-            case "layers": MapLayersView(period: .constant(0), heat: .constant(false), years: [2027, 2026])
+            case "layers": MapLayersView(ways: .constant(.lines), rain: .constant(false))
             case "tracks": TracksListView { _ in }
             case "check": BackgroundCheckView(model: model)
             case "finish": FinishedView(recording: FinishedRecording(recording)) { _ in }

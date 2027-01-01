@@ -139,8 +139,8 @@ struct Way: Equatable, Sendable {
 
 extension SyncStore {
     /// Ways of a track; of a long one only the first call reads all points.
-    func ways(_ track: UUID) -> [Way] {
-        guard let file = digestFile(track, "ways") else { return Way.make(trackPoints(track), spacing: 0) }
+    func ways(_ track: UUID, spacing: Double = 0) -> [Way] {
+        guard let file = digestFile(track, "ways") else { return Way.make(trackPoints(track), spacing: spacing) }
         if let data = try? Data(contentsOf: file), let ways = Way.unpack(data) { return ways }
         let ways = Way.make(trackPoints(track))
         if !ways.isEmpty { keepDigest(Way.pack(ways), at: file, of: track, "ways") }

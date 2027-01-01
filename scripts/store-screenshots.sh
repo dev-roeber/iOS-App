@@ -47,6 +47,12 @@ shot 9-jahr 12 -showLocal YES -page year
 shot 10-ebenen 8 -showLocal YES -page layers
 shot 11-strecken 8 -showLocal YES -page tracks
 shot 12-check 6 -showLocal YES -page check
+shot 14-zeitraum 12 -tab 1 -mapTool period
+shot 15-abspielen 20 -tab 1 -mapTool replay
+shot 16-messen 12 -tab 1 -mapTool measure
+shot 17-radar 30 -tab 1 -mapTool radar
+shot 18-hier 12 -tab 1 -mapTool here
+shot 19-heatmap 12 -tab 1 -lh2gpx_map_ways heat
 shot 13-geschafft 8 -showLocal YES -page finish
 for f in shots/"$kind"-*.png; do
     got=$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/{print $2}' | paste -sd x -)
