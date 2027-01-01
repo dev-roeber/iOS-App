@@ -249,7 +249,7 @@ struct LookBackMonthView: View {
                         if report.yearBefore > 0 { LabeledContent("Ein Jahr davor", value: LHFormat.distance(report.yearBefore, miles: sync.usesMiles)) }
                     }
                     .trackerCard()
-                    Text("Berechnet aus den Strecken auf diesem iPhone.").font(.caption).foregroundStyle(.secondary)
+                    Text("Berechnet aus den Strecken auf diesem Gerät.").font(.caption).foregroundStyle(.secondary)
                 } else if loaded {
                     ContentUnavailableView("Keine Strecken in diesem Monat", systemImage: "calendar")
                 } else { ProgressView().frame(maxWidth: .infinity) }
