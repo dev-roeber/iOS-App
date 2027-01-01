@@ -15,7 +15,8 @@ xcrun simctl install "$device" "$app"
 xcrun simctl privacy "$device" grant location-always "$id"
 data="$(xcrun simctl get_app_container "$device" "$id" data)"
 cp "$here/store/demo.gpx" "$data/Documents/demo.gpx"
-de=(-AppleLanguages "(de)" -AppleLocale de_DE)
+# -noQuestions keeps the notification prompt out of the pictures.
+de=(-AppleLanguages "(de)" -AppleLocale de_DE -noQuestions)
 shot() { # name, seconds to wait, launch arguments
     name="$1"; wait="$2"; shift 2
     xcrun simctl launch --terminate-running-process "$device" "$id" "${de[@]}" "$@" >/dev/null
@@ -29,7 +30,8 @@ xcrun simctl launch --terminate-running-process "$device" "$id" "${de[@]}" -star
 shot 1-aufnahme 12 -tab 0
 shot 2-karte 20 -tab 1
 shot 3-strecke 20 -showLocal YES
-shot 4-konto 8 -tab 3
+shot 4-statistik 12 -tab 2
+shot 5-konto 8 -tab 3
 for f in shots/"$kind"-*.png; do
     got=$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/{print $2}' | paste -sd x -)
     echo "$f $got"; [ "$got" = "$size" ]
