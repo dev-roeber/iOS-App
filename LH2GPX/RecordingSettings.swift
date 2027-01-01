@@ -95,7 +95,7 @@ struct BackgroundCheckView: View {
                 HStack(spacing: 14) {
                     Image(systemName: ready ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
                         .font(.system(size: 38)).foregroundStyle(ready ? .green : .orange)
-                    Explained(BackgroundCheck.summary(items), ready ? "Du kannst das iPhone sperren und einstecken. Die Aufnahme läuft weiter."
+                    Explained(BackgroundCheck.summary(items), ready ? "Du kannst das iPhone sperren und wegstecken. Die Aufnahme läuft weiter."
                                                                     : "Behebe die offenen Punkte, damit keine Lücken entstehen.")
                 }
                 .padding(.vertical, 4)

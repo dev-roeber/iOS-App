@@ -468,7 +468,7 @@ struct MapLayersView: View {
                         ForEach(MapLook.allCases) { look in
                             Button { style = look.rawValue; heat = false } label: {
                                 VStack(spacing: 8) {
-                                    Image(systemName: look.icon).font(.title2)
+                                    Image(systemName: look.icon).font(.title2).frame(height: 26)
                                     Text(look.title).font(.caption.weight(.semibold)).multilineTextAlignment(.center)
                                         .lineLimit(2, reservesSpace: true)
                                 }

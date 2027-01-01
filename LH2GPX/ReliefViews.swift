@@ -85,7 +85,7 @@ struct ReliefScene: UIViewRepresentable {
         var turns = false
         var updates: (any Cancellable)?
         var onTap: ((String) -> Void)?
-        private var yaw: Float = -0.5, pitch: Float = 0.62, distance: Float = 20
+        private var yaw: Float = -0.5, pitch: Float = 0.72, distance: Float = 18
 
         /// The model has to fit into the narrower side, which is seen at 40 degrees.
         func fit(_ size: CGSize) {
@@ -308,7 +308,7 @@ struct YearReliefView: View {
                 if chosen.metres > 0 { Button("Tag öffnen") { opened = chosen.day }.buttonStyle(.borderedProminent).foregroundStyle(LHTheme.onAccent) }
             } else {
                 Text(LHFormat.distance(total, miles: sync.usesMiles)).font(.title3.bold()).monospacedDigit().counting(total)
-                Text("Ein Balken je Tag, der Januar steht hinten. Tippe auf einen Tag.")
+                Text("Ein Balken je Tag. Tippe auf einen Tag.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
         }
