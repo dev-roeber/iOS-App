@@ -576,14 +576,12 @@ struct HeatmapView: UIViewRepresentable {
     var fits = 0
     /// Room for the bar of the running recording, so that Apple's mark stays visible.
     var lift: CGFloat = 0
+    var look = MapLook.standard
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
         map.overrideUserInterfaceStyle = .dark
-        let quiet = MKStandardMapConfiguration(emphasisStyle: .muted)
-        quiet.pointOfInterestFilter = .excludingAll
-        map.preferredConfiguration = quiet
         map.showsUserLocation = true
         map.showsCompass = false
         return map
@@ -591,6 +589,20 @@ struct HeatmapView: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         map.layoutMargins.bottom = 8 + lift
+        if context.coordinator.look != look {
+            context.coordinator.look = look
+            switch look {
+            case .standard:
+                let quiet = MKStandardMapConfiguration(emphasisStyle: .muted)
+                quiet.pointOfInterestFilter = .excludingAll
+                map.preferredConfiguration = quiet
+            case .imagery: map.preferredConfiguration = MKImageryMapConfiguration()
+            case .hybrid:
+                let names = MKHybridMapConfiguration()
+                names.pointOfInterestFilter = .excludingAll
+                map.preferredConfiguration = names
+            }
+        }
         if context.coordinator.fits != fits {
             context.coordinator.fits = fits
             let all = layers.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
@@ -610,6 +622,7 @@ struct HeatmapView: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate {
         var shown: [MKMultiPolyline] = []
         var fits = 0
+        var look: MapLook?
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             guard let lines = overlay as? MKMultiPolyline else { return MKOverlayRenderer(overlay: overlay) }

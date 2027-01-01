@@ -14,13 +14,46 @@ final class SenseTests: XCTestCase {
         var rest = RestDetector(), meter = SessionMeter(), last: GPSPoint?
         for fix in fixes {
             rest.add(fix, speedError: speedError)
-            let point = rest.settled(fix)
-            guard RecordingGate.keeps(point, after: last, now: point.recordedAt, interval: 1,
-                                      minimumDistance: rest.still ? max(1, minimum) : minimum) else { continue }
-            meter.add(point)
-            last = point
+            for (point, step) in [(rest.leaving, 0), (rest.settled(fix), rest.step(for: fix, minimum: minimum))] {
+                guard let point, RecordingGate.keeps(point, after: last, now: point.recordedAt, interval: 1, minimumDistance: step)
+                else { continue }
+                meter.add(point)
+                last = point
+            }
         }
         return meter.distance
+    }
+
+    func testStillnessHoldsForEveryAccuracyAndInterval() {
+        for seed in 1...5 {
+            for accuracy in [8.0, 15, 30] {
+                for interval in [1, 3, 10] {
+                    // Errors stay similar for about half a minute, like those of real receivers.
+                    var wave = Double(seed), drift = 0.0
+                    let keep = exp(-Double(interval) / 30)
+                    let fixes = stride(from: 0, through: 660, by: interval).map { s -> GPSPoint in
+                        wave = (wave * 16807).truncatingRemainder(dividingBy: 2147483647)
+                        drift = keep * drift + (1 - keep * keep).squareRoot() * accuracy * (wave / 2147483647 * 2 - 1) * 1.7 * 0.7
+                        return fix(Double(s), north: drift, accuracy: accuracy, speed: wave.truncatingRemainder(dividingBy: 20) / 10)
+                    }
+                    XCTAssertLessThan(record(fixes, minimum: 0, speedError: 1.5), 1, "±\(accuracy) m, \(interval) s, seed \(seed)")
+                }
+            }
+        }
+    }
+
+    func testStandingBeforeTheWalkIsNoMovement() {
+        var rest = RestDetector()
+        for s in 0...100 { rest.add(fix(Double(s))) }
+        for s in 101...130 {
+            rest.add(fix(Double(s), north: Double(s - 100) * 1.5, speed: 1.5))
+            if let left = rest.leaving {
+                XCTAssertEqual(left.recordedAt.timeIntervalSince(t0), 103, accuracy: 1)
+                XCTAssertEqual(left.latitude, 53)
+                return
+            }
+        }
+        XCTFail("The walk was not noticed")
     }
 
     func testWanderingPositionsAddNoDistanceButSlowWalksCount() {

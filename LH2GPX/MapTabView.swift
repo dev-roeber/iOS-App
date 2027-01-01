@@ -111,7 +111,7 @@ struct MapTabView: View {
     @ViewBuilder
     private var content: some View {
         if heat {
-            HeatmapView(layers: heatLayers, focus: heatFocus, fits: heatFits, lift: recording ? 76 : 0)
+            HeatmapView(layers: heatLayers, focus: heatFocus, fits: heatFits, lift: recording ? 76 : 0, look: MapLook(rawValue: style) ?? .standard)
         } else {
             MapReader { proxy in
                 map.onTapGesture { place in
@@ -468,7 +468,7 @@ struct MapLayersView: View {
                 Section {
                     HStack(spacing: 10) {
                         ForEach(MapLook.allCases) { look in
-                            Button { style = look.rawValue; heat = false } label: {
+                            Button { style = look.rawValue } label: {
                                 VStack(spacing: 8) {
                                     Image(systemName: look.icon).font(.title2).frame(height: 26)
                                     Text(look.title).font(.caption.weight(.semibold)).multilineTextAlignment(.center)
@@ -509,7 +509,7 @@ struct MapLayersView: View {
         .sensoryFeedback(.selection, trigger: style)
     }
 
-    private func chosen(_ look: MapLook) -> Bool { !heat && style == look.rawValue }
+    private func chosen(_ look: MapLook) -> Bool { style == look.rawValue }
 }
 
 /// Time, way and tempo of the running recording on the map.

@@ -22,44 +22,65 @@ struct RestDetector: Equatable, Sendable {
     private var pace = 0.0
     private var outside = 0
     private var last: Date?
+    /// When the phone was last close to the known place.
+    private var inside: Date?
+    /// Set by the fix that ends a stop: the known place at the time the phone left it. Otherwise the time
+    /// spent standing would count as movement.
+    private(set) var leaving: GPSPoint?
     /// For the end of automatic recordings: a wider place, where the user may walk around.
     private var place: GPSPoint?
 
     /// Takes every fix, also those that are not recorded. `speedError` as reported by iOS.
     mutating func add(_ fix: GPSPoint, speedError: Double = 0) {
         guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy.isFinite else { return }
-        let sparse = last.map { fix.recordedAt.timeIntervalSince($0) > 20 } ?? false
+        leaving = nil
+        let gap = last.map { max(0, fix.recordedAt.timeIntervalSince($0)) } ?? 0, sparse = gap > 20
         last = fix.recordedAt
-        if let speed = fix.speed.map({ max(0, $0 - max(0, speedError)) }) { pace = sparse ? speed : 0.7 * pace + 0.3 * speed } else if sparse { pace = 0 }
+        if let speed = fix.speed.map({ max(0, $0 - max(0, speedError)) }) {
+            let share = 1 - exp(-gap / 10)
+            pace += share * (speed - pace)
+        } else if sparse { pace = 0 }
+        // Poor positions come with invented speeds.
+        let sure = pace >= 0.35 && fix.horizontalAccuracy <= 25
         let quick = pace >= 1 && fix.horizontalAccuracy <= 30
         if place.map({ quick || fix.distance(to: $0) > max(Self.radius, blur(fix, $0)) }) ?? true { place = fix }
-        guard let anchor, let since else { self.anchor = fix; self.since = fix.recordedAt; return }
+        guard let anchor, let since else { self.anchor = fix; self.since = fix.recordedAt; inside = fix.recordedAt; return }
 
         let step = fix.distance(to: anchor), reach = max(10, blur(fix, anchor))
         if still {
             let left = pace >= 3 && quick && step > max(5, fix.horizontalAccuracy)
-                || step > reach && !lying && (pace >= 0.35 || active) || step > max(2 * reach, 2 * Self.radius)
+                || step > reach && !lying && (sure || active) || step > max(2 * reach, 2 * Self.radius)
+            if step <= reach / 2 { inside = fix.recordedAt }
             outside = left ? outside + 1 : 0
             // One position alone may be an outlier, unless positions are rare.
             if outside >= 2 || left && sparse {
                 still = false
                 resting = false
                 outside = 0
+                leaving = GPSPoint(id: UUID(), recordedAt: min(inside ?? since, fix.recordedAt.addingTimeInterval(-1)),
+                                   latitude: anchor.latitude, longitude: anchor.longitude,
+                                   horizontalAccuracy: anchor.horizontalAccuracy, altitude: anchor.altitude, speed: 0)
                 self.anchor = fix
                 self.since = fix.recordedAt
                 return
             }
             // A poor first position is corrected, otherwise the place stays exactly the same.
             if anchor.horizontalAccuracy > 30, fix.horizontalAccuracy <= anchor.horizontalAccuracy / 2 { self.anchor = fix }
-        } else if (step > reach || pace >= 0.35) && !(lying && pace < 1) {
+        } else if (step > reach || sure) && !(lying && pace < 1) {
             self.anchor = fix
             self.since = fix.recordedAt
             return
         } else if fix.recordedAt.timeIntervalSince(since) >= Self.settling {
             still = true
             self.anchor = fix
+            inside = fix.recordedAt
         }
         if still, fix.recordedAt.timeIntervalSince(since) >= Self.delay { resting = true }
+    }
+
+    /// How far a point must be from the previous one. Without a certain speed a shorter step proves nothing.
+    func step(for fix: GPSPoint, minimum: Double) -> Double {
+        still ? max(1, minimum) : pace >= 0.35 && fix.horizontalAccuracy <= 25 ? minimum : max(minimum, fix.horizontalAccuracy)
     }
 
     private func blur(_ a: GPSPoint, _ b: GPSPoint) -> Double { a.horizontalAccuracy + b.horizontalAccuracy }

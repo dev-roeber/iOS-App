@@ -1243,40 +1243,45 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 rest.add(fix, speedError: item.speedAccuracy)
                 if rest.resting != before { restChanged() }
             }
-            let point = rest.settled(fix)
-            guard RecordingGate.keeps(point, after: lastPoint, now: Date(), interval: TimeInterval(recordingInterval),
-                                      minimumDistance: rest.still ? max(1, profile.minimumDistance) : profile.minimumDistance)
-            else { continue }
-            if let lastPoint {
-                log?.gap(from: lastPoint.recordedAt, to: point.recordedAt, cause: absence ?? blocker ?? .silent)
+            // The place left after a stop, with the time of leaving, so that standing does not count as movement.
+            if let leaving = rest.leaving, leaving.recordedAt > (lastPoint?.recordedAt ?? .distantPast) {
+                record(leaving, minimumDistance: 0, late: true)
             }
-            if log?.events.last?.kind == .signalLost { note(.signalBack) }
-            absence = nil
-            blocker = nil
-            let before = meter
-            meter.add(point)
-            if detectsModes {
-                modes.add(metres: meter.distance - before.distance, seconds: meter.movingSeconds - before.movingSeconds, at: point.recordedAt)
-            }
-            sessionPoints.append(point)
-            // Keep the whole route on the map: thin it out instead of cutting off its start.
-            if sessionPoints.count > 8000 {
-                sessionPoints = sessionPoints.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
-            }
-            lastPoint = point
-            acceptedThisSession += 1
-            status = liveSince != nil ? "Aufnahme & Live aktiv" : "Aufnahme läuft"
-            if let since = liveSince, point.recordedAt >= since { keepLive(point) } else { keep(point) }
-            updateLiveActivity()
-
-            // Optional legacy external server queue — only populated when explicitly enabled.
-            if legacyServerEnabled, let queue, (try? queue.count()) ?? 0 < TrackerPolicy.capacity {
-                try? queue.append(point)
-                pending = (try? queue.count()) ?? pending
-            }
-
+            record(rest.settled(fix), minimumDistance: rest.step(for: fix, minimum: profile.minimumDistance))
         }
         if Date().timeIntervalSince(lastSaved) >= 30 { saveSession() }
+    }
+
+    private func record(_ point: GPSPoint, minimumDistance: Double, late: Bool = false) {
+        guard RecordingGate.keeps(point, after: lastPoint, now: late ? point.recordedAt : Date(), interval: TimeInterval(recordingInterval),
+                                  minimumDistance: minimumDistance) else { return }
+        if let lastPoint {
+            log?.gap(from: lastPoint.recordedAt, to: point.recordedAt, cause: absence ?? blocker ?? .silent)
+        }
+        if log?.events.last?.kind == .signalLost { note(.signalBack) }
+        absence = nil
+        blocker = nil
+        let before = meter
+        meter.add(point)
+        if detectsModes {
+            modes.add(metres: meter.distance - before.distance, seconds: meter.movingSeconds - before.movingSeconds, at: point.recordedAt)
+        }
+        sessionPoints.append(point)
+        // Keep the whole route on the map: thin it out instead of cutting off its start.
+        if sessionPoints.count > 8000 {
+            sessionPoints = sessionPoints.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+        }
+        lastPoint = point
+        acceptedThisSession += 1
+        status = liveSince != nil ? "Aufnahme & Live aktiv" : "Aufnahme läuft"
+        if let since = liveSince, point.recordedAt >= since { keepLive(point) } else { keep(point) }
+        updateLiveActivity()
+
+        // Optional legacy external server queue — only populated when explicitly enabled.
+        if legacyServerEnabled, let queue, (try? queue.count()) ?? 0 < TrackerPolicy.capacity {
+            try? queue.append(point)
+            pending = (try? queue.count()) ?? pending
+        }
     }
 
     private func handleLocationError(_ error: Error) {
