@@ -1,8 +1,14 @@
 # Änderungen
 
-## Neues App-Icon (01.01.2027)
+## 01.01.2027 · Neues App-Icon
 
 - Nadel mit Berglandschaft und orangem Weg, in Ebenen im Icon-Composer-Format (`LH2GPX/AppIcon.icon`): hell, dunkel bei Nacht, klar und getönt. Erzeugt mit `python3 scripts/icon/ios.py`; der Ablauf „App icon“ zeigt, wie Apple es darstellt.
+
+## 01.01.2027 · Vorbereitung für den App Store
+
+- Der Hinweis zur Standortfreigabe „Immer“ nennt jetzt auch den automatischen Start.
+- Einzahl bei einer Strecke und einem Tag, „Gerät“ statt „iPhone“ in der Statistik.
+- Store-Bilder in drei Größen mit deutscher Statusleiste.
 
 ## 01.01.2027 · Pause, Abschnitte, Tempofarben, Heatmap, Kalender, Ziele, Bild teilen
 
