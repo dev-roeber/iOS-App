@@ -127,9 +127,9 @@ struct StatsTabView: View {
         if !isLocal {
             text = sync.state.lastSync.map { "Aus deinem Webkonto · Stand \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Aus deinem Webkonto"
         } else if sync.localStatsMissing > 0 {
-            text = "Auf diesem iPhone berechnet · \(sync.localStatsMissing) Strecken noch nicht geladen"
+            text = "Auf diesem Gerät berechnet · \(sync.localStatsMissing) Strecken noch nicht geladen"
         } else {
-            text = "Auf diesem iPhone berechnet"
+            text = "Auf diesem Gerät berechnet"
         }
         return Label(text, systemImage: isLocal ? "iphone" : "icloud")
             .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
@@ -212,7 +212,7 @@ struct StatsTabView: View {
                 kpiTile("Dauer", value: LHFormat.duration(seconds), icon: "clock")
                 kpiTile("Aufstieg", value: LHFormat.altitude(climb, miles: miles), icon: "arrow.up.right")
                 kpiTile("Abstieg", value: LHFormat.altitude(down, miles: miles), icon: "arrow.down.right")
-                kpiTile("Serie", value: currentStreak > 0 ? "\(currentStreak) / \(streak) T." : "\(streak) Tage", icon: "flame")
+                kpiTile("Serie", value: currentStreak > 0 ? "\(currentStreak) / \(streak) T." : streak == 1 ? "1 Tag" : "\(streak) Tage", icon: "flame")
                 kpiTile("Strecken", value: tracks.formatted(), icon: "point.topleft.down.curvedto.point.bottomright.up")
                 kpiTile("GPS-Punkte", value: points.formatted(), icon: "mappin.and.ellipse")
                 kpiTile("Fotos", value: photos.formatted(), icon: "photo")
