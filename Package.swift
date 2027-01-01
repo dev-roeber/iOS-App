@@ -10,7 +10,7 @@ let package = Package(
             exclude: ["Tests"],
             // Everything that runs without iOS. The app itself is built by LH2GPX.xcodeproj.
             sources: ["LH2GPX/TrackerCore.swift", "LH2GPX/WebPairing.swift", "LH2GPX/SyncCore.swift", "LH2GPX/TrackIO.swift",
-                      "LH2GPX/RecordingCore.swift", "LH2GPX/WidgetFeed.swift", "LH2GPX/RecordingSense.swift", "LH2GPX/DayBook.swift", "LH2GPX/NoticeCore.swift", "LH2GPX/TrackInsights.swift", "LH2GPX/Flight.swift", "LH2GPX/WayBook.swift", "LH2GPX/LegacyTracks.swift", "Shared/WidgetSnapshot.swift"]
+                      "LH2GPX/RecordingCore.swift", "LH2GPX/WidgetFeed.swift", "LH2GPX/RecordingSense.swift", "LH2GPX/DayBook.swift", "LH2GPX/NoticeCore.swift", "LH2GPX/TrackInsights.swift", "LH2GPX/Flight.swift", "LH2GPX/WayBook.swift", "LH2GPX/Finished.swift", "LH2GPX/LegacyTracks.swift", "Shared/WidgetSnapshot.swift"]
         ),
         .testTarget(name: "TrackerCoreTests", dependencies: ["TrackerCore"], path: "Tests")
     ]

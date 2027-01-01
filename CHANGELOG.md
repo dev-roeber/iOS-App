@@ -25,7 +25,18 @@ Aufbau, Kategorien, Namen und Werte sind mit der Android-App abgestimmt.
 - Das Aufnahme-Widget zeigt den bisherigen Weg und hat Pause und Stopp.
 - Sperrbildschirm und Dynamic Island: Balken bis zum nächsten Kilometer und Zeit des letzten Kilometers. Unter „Anzeige“ wählbar, welchen Wert die geschlossene Dynamic Island zeigt, und „Jeden Kilometer melden“ (ab Werk aus). Mit Meilen zählt alles je Meile.
 
+**Nach und während der Aufnahme**
+- Nach dem Stopp zeigt „Geschafft!“ Umriss, Strecke, Zeit in Bewegung und Aufstieg; Name vergeben, auf der Karte zeigen oder löschen. Unter 50 m fragt die App „Behalten oder löschen?“. Name und Löschen gelten auch für live gesendete Strecken, sobald sie abgeglichen sind.
+- Karte: „Mitdrehen“ folgt der Aufnahme geneigt in Laufrichtung, bis man die Karte berührt.
+- „Läuft die Aufnahme noch?“ nach 60 Minuten am selben Ort, mit „Beenden“ direkt in der Mitteilung (abschaltbar).
+- Rekord „Längste Serie“.
+
 **Behoben**
+- Ein liegendes iPhone zählt keine Strecke, keine Bewegung und kein Tempo mehr.
+- Importe über mehrere Jahre: Auf der Karte stehen alle Jahre zur Wahl und jedes zeigt nur seine Wege; ein Tipp öffnet den Tag. Große Importe werden nur noch einmal eingelesen.
+- Die Karte nennt Strecken, die noch nicht auf dem iPhone sind, mit „Jetzt laden“ (einmalig auch über Mobilfunk).
+- „noch zu laden“ und „noch zu senden“ statt „Downloads offen“.
+- Die unterste Zeile der Dynamic Island lag in den runden Ecken. „Kartenbild“ gilt auch für die Heatmap.
 - Statistik zeigte nach einer neuen Privatzone zeitweise leere Tage.
 - Die Oberfläche wird bei einer Aufnahme nicht mehr bei jedem Punkt vollständig neu gezeichnet.
 

@@ -1,11 +1,12 @@
 import Combine
 import Foundation
+import MapKit
 import UIKit
 import UserNotifications
 
 /// Local notifications of iOS: showing, planning and removing.
 enum NoticeSignals {
-    static let shared = "lh2gpx.shared", departure = "lh2gpx.departure", start = "start"
+    static let shared = "lh2gpx.shared", departure = "lh2gpx.departure", start = "start", forgotten = "lh2gpx.forgotten", stop = "stop"
 
     static func register() {
         UNUserNotificationCenter.current().setNotificationCategories([
@@ -13,6 +14,10 @@ enum NoticeSignals {
             UNNotificationCategory(identifier: shared, actions: [], intentIdentifiers: [], options: .customDismissAction),
             UNNotificationCategory(identifier: departure, actions: [
                 UNNotificationAction(identifier: start, title: "Aufnahme starten", options: .foreground)
+            ], intentIdentifiers: []),
+            // Without opening the app.
+            UNNotificationCategory(identifier: forgotten, actions: [
+                UNNotificationAction(identifier: stop, title: "Beenden", options: .destructive)
             ], intentIdentifiers: [])
         ])
     }
@@ -27,6 +32,19 @@ enum NoticeSignals {
         let wait = notice.due.timeIntervalSince(now)
         return UNNotificationRequest(identifier: notice.key, content: content,
                                      trigger: wait > 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil)
+    }
+
+    static func askToStop() {
+        let content = UNMutableNotificationContent()
+        content.title = "Läuft die Aufnahme noch?"
+        content.body = "Seit 60 Min. am selben Ort."
+        content.sound = .default
+        content.categoryIdentifier = forgotten
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: forgotten, content: content, trigger: nil))
+    }
+
+    static func withdrawStopQuestion() {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [forgotten])
     }
 
     static func askToRecord(_ mode: TravelMode) {
@@ -58,6 +76,8 @@ final class NoticeCenter: NSObject, ObservableObject, UNUserNotificationCenterDe
     @Published private(set) var memories: [LookBack.Memory] = []
     /// Opened from a notification.
     @Published var target: Target?
+    /// The map shows this area next.
+    @Published var place: MKMapRect?
 
     private let model: TrackerModel
     private let sync: SyncModel
@@ -254,6 +274,10 @@ final class NoticeCenter: NSObject, ObservableObject, UNUserNotificationCenterDe
         await MainActor.run {
             if category == NoticeSignals.departure {
                 if action != UNNotificationDismissActionIdentifier, !self.model.tracking { self.model.start() }
+                return
+            }
+            if category == NoticeSignals.forgotten {
+                if action == NoticeSignals.stop { self.model.stop() }
                 return
             }
             guard let key else { return }

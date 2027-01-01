@@ -161,6 +161,13 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
     @Published private(set) var modes = ModeMeter()
     @Published private(set) var resting = false
+    /// The phone stays in one place; no distance counts until it moves on.
+    @Published private(set) var standing = false
+    /// Just stopped by hand; shown once.
+    @Published var finished: FinishedRecording?
+    @Published var remindsForgotten = UserDefaults.standard.object(forKey: "tracker.remindsForgotten") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(remindsForgotten, forKey: "tracker.remindsForgotten") }
+    }
     /// Set while the user has paused the recording. The app keeps receiving rough locations, so iOS does not suspend it.
     @Published private(set) var pausedAt: Date?
     /// Finished pauses of this recording.
@@ -190,6 +197,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private let location = CLLocationManager()
     private let motion = MotionWatcher()
     private var rest = RestDetector()
+    private var forgotten = ForgottenCheck()
     private var log: RecordingLog?
     /// Why no point was kept since the last one.
     private var blocker: RecordingLog.Cause?
@@ -562,6 +570,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     private func restChanged() {
         note(rest.resting ? .resting : .moving)
+        if !rest.resting { NoticeSignals.withdrawStopQuestion() }
         applyLocationPolicy()
     }
 
@@ -803,7 +812,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private func activityState() -> RecordingAttributes.ContentState {
         RecordingAttributes.ContentState(
             distance: meter.distance, points: acceptedThisSession, ascent: meter.climb.ascent,
-            speed: pausedAt == nil ? lastPoint?.speed : nil, altitude: lastPoint?.altitude,
+            speed: pausedAt == nil ? currentSpeed : nil, altitude: lastPoint?.altitude,
             live: liveSince != nil, waiting: livePoints.count, profile: profile.title,
             miles: usesMiles?() ?? false, searching: status.hasPrefix("Warte auf GPS"),
             route: RouteShape.make(sessionPoints.map { ($0.latitude, $0.longitude) }),
@@ -811,6 +820,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             compact: UserDefaults.standard.string(forKey: IslandValue.key)
         )
     }
+
+    /// The last point was kept while still moving, so its speed says nothing about standing.
+    var currentSpeed: Double? { standing ? 0 : lastPoint?.speed }
 
     /// Time of the recording without pauses.
     func elapsed(at now: Date) -> TimeInterval {
@@ -924,6 +936,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         meter = SessionMeter()
         modes = ModeMeter()
         rest = RestDetector()
+        forgotten = ForgottenCheck()
+        standing = false
+        finished = nil
         pausedAt = nil
         pausedSeconds = 0
         breaks = []
@@ -998,6 +1013,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                     self.stop(automatic: true)
                     return
                 }
+                if self.remindsForgotten, self.session?.automatic != true, self.pausedAt == nil,
+                   self.forgotten.due(since: self.rest.placeSince, now: Date()) { NoticeSignals.askToStop() }
                 let silence = Date().timeIntervalSince(self.lastCallback)
                 if silence > 100, self.rest.resting, self.location.desiredAccuracy == kCLLocationAccuracyHundredMeters {
                     // Without GPS there may be nothing new to report. A restart always delivers the current place.
@@ -1069,6 +1086,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         heartbeat?.cancel()
         heartbeat = nil
         cancelInterruptionNotice()
+        NoticeSignals.withdrawStopQuestion()
         location.stopUpdatingLocation()
         location.stopMonitoringSignificantLocationChanges()
         motion.stop()
@@ -1082,7 +1100,12 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         closeLog(discards ? .discarded : automatic ? .autoStopped : .stopped)
         tracking = false
         resting = false
+        standing = false
         sessionEnd = Date()
+        if !automatic, !sessionPoints.isEmpty {
+            finished = FinishedRecording(id: id, start: sessionStart ?? Date(), end: Date(), metres: meter.distance, movingSeconds: meter.movingSeconds,
+                                         ascent: meter.climb.ascent, live: hadLive, points: sessionPoints)
+        }
         status = discards ? "Automatischer Start verworfen, weniger als 300 m"
             : automatic ? "Automatisch beendet nach 20 Minuten Stand" : "Aufnahme beendet"
         if !automatic { UserDefaults.standard.set(Date(), forKey: "tracker.stopped") }
@@ -1242,6 +1265,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                 let before = rest.resting
                 rest.add(fix, speedError: item.speedAccuracy)
                 if rest.resting != before { restChanged() }
+                if rest.still != standing { standing = rest.still; updateLiveActivity(now: true) }
             }
             // The place left after a stop, with the time of leaving, so that standing does not count as movement.
             if let leaving = rest.leaving, leaving.recordedAt > (lastPoint?.recordedAt ?? .distantPast) {

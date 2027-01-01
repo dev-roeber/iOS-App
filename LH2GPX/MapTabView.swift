@@ -59,6 +59,8 @@ struct MapTabView: View {
     @EnvironmentObject private var notices: NoticeCenter
     @State private var tilted = false
     @State private var full = false
+    /// The camera follows the recording and turns with the direction of travel.
+    @State private var turning = false
     @State private var view = ViewMemory()
     @StateObject private var live = LiveRoute()
 
@@ -108,7 +110,17 @@ struct MapTabView: View {
                 .navigationTitle("Karte")
         }
         .following(live, of: model)
-        .onReceive(model.$tracking.removeDuplicates()) { recording = $0 }
+        .onReceive(model.$tracking.removeDuplicates()) { now in
+            recording = now
+            if !now, turning { turning = false }
+        }
+        .onReceive(live.$lines) { turn(along: $0) }
+        .onReceive(notices.$place) { area in
+            guard let area else { return }
+            Task { show(area) }
+        }
+        // Touching the map takes over.
+        .onChange(of: camera.positionedByUser) { _, byHand in if byHand { turning = false } }
         .task(id: "\(sync.dataKey) \(period) \(heat)") { await reload() }
         .task(id: chosenID) { await loadChosen() }
         .sheet(item: $page) { sheet($0) }
@@ -225,7 +237,14 @@ struct MapTabView: View {
             tool("square.3.layers.3d", "Ebenen") { page = .layers }
             if !heat {
                 tool("view.3d", "3D-Ansicht", on: tilted, action: tilt)
+                if recording {
+                    tool("location.north.line.fill", "Mitdrehen", on: turning) {
+                        turning.toggle()
+                        if turning { turn(along: live.lines) }
+                    }
+                }
                 tool(camera.followsUserLocation ? "location.fill" : "location", "Mein Standort", on: camera.followsUserLocation) {
+                    turning = false
                     if model.authStatus == .notDetermined { model.requestAlwaysPermission() }
                     withAnimation(still ? nil : .smooth) { camera = .userLocation(fallback: .automatic) }
                 }
@@ -233,6 +252,7 @@ struct MapTabView: View {
             tool("arrow.down.right.and.arrow.up.left.rectangle", "Ganz zeigen") {
                 heatFits += 1
                 tilted = false
+                turning = false
                 withAnimation(still ? nil : .smooth) { camera = .automatic }
             }
             tool(full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", full ? "Vollbild beenden" : "Vollbild", on: full) {
@@ -266,8 +286,29 @@ struct MapTabView: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    private func turn(along lines: [[CLLocationCoordinate2D]]) {
+        guard turning, !heat, let line = lines.last, let here = line.last else { return }
+        let heading = Heading.last(line.suffix(200).map { (lat: $0.latitude, lon: $0.longitude) }) ?? view.camera?.heading ?? 0
+        tilted = true
+        // 600 metres away is about zoom level 16.5.
+        withAnimation(still ? nil : .easeInOut(duration: 1.2)) {
+            camera = .camera(MapCamera(centerCoordinate: here, distance: 600, heading: heading, pitch: 60))
+        }
+    }
+
+    private func show(_ area: MKMapRect) {
+        notices.place = nil
+        page = nil
+        heat = false
+        turning = false
+        tilted = false
+        let size = max(area.width, area.height, 2000) * 0.15
+        withAnimation(still ? nil : .smooth(duration: 0.8)) { camera = .rect(area.insetBy(dx: -size, dy: -size)) }
+    }
+
     private func tilt() {
         tilted.toggle()
+        turning = false
         guard let now = view.camera else { return }
         withAnimation(still ? nil : .easeInOut(duration: 0.8)) {
             camera = .camera(MapCamera(centerCoordinate: now.centerCoordinate, distance: now.distance, heading: now.heading, pitch: tilted ? 60 : 0))
@@ -562,7 +603,7 @@ private struct MapLiveBar: View {
             HStack(spacing: 14) {
                 TimelineView(.periodic(from: .now, by: 1)) { value("Zeit", LHFormat.clock(model.elapsed(at: $0.date))) }
                 value("Strecke", LHFormat.longDistance(model.sessionDistanceMetres, miles: sync.usesMiles))
-                value("Tempo", model.pausedAt == nil ? model.lastPoint?.speed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–" : "Pause")
+                value("Tempo", model.pausedAt == nil ? model.currentSpeed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–" : "Pause")
                 Button { if model.pausedAt == nil { model.pause() } else { model.resume() } } label: {
                     Image(systemName: model.pausedAt == nil ? "pause.fill" : "play.fill").font(.title3)
                         .contentTransition(.symbolEffect(.replace))

@@ -110,6 +110,7 @@ struct MainTabView: View {
     /// Not observed: every position would otherwise draw all tabs again.
     let model: TrackerModel
     @State private var tracking = false
+    @State private var finished: FinishedRecording?
     @EnvironmentObject private var sync: SyncModel
     @EnvironmentObject private var notices: NoticeCenter
     @Binding var selectedTab: Int
@@ -153,6 +154,16 @@ struct MainTabView: View {
         }
         .shrinkingTabBar()
         .onReceive(model.$tracking.removeDuplicates()) { tracking = $0 }
+        .onReceive(model.$finished) { finished = $0 }
+        .background {
+            // Its own view: two sheets on one view get in each other's way.
+            Color.clear.sheet(item: $finished, onDismiss: { model.finished = nil }) { done in
+                FinishedView(recording: done) { area in
+                    notices.place = area
+                    selectedTab = 1
+                }
+            }
+        }
         .sheet(item: $notices.target) { NoticeTargetView(target: $0, model: model).id($0.id) }
         .overlay(alignment: .bottom) {
             GlobalActivityOverlay()
@@ -177,6 +188,7 @@ private struct DebugPage: View {
             case "layers": MapLayersView(period: .constant(0), heat: .constant(false), years: [2027, 2026])
             case "tracks": TracksListView { _ in }
             case "check": BackgroundCheckView(model: model)
+            case "finish": FinishedView(recording: FinishedRecording(recording)) { _ in }
             case "share": if let data { SharePictureView(data: data, title: "Runde am See") }
             case "splits": if let data { ScrollView { VStack(spacing: 16) { SplitsCard(insights: data.insights, miles: false, spot: .constant(nil)) }.padding() } }
             default: LocalRecordingView(recording: recording)

@@ -157,6 +157,7 @@ private struct RecordingPage: View {
             }
             Section {
                 Toggle(isOn: $model.savesBattery) { Explained("Akku im Stand schonen", "GPS misst weniger, solange du stehst. Nicht beim Profil „Präzision“.") }
+                Toggle(isOn: $model.remindsForgotten) { Explained("An vergessene Aufnahme erinnern", "Nach 60 Minuten am selben Ort kommt eine Mitteilung.") }
                 Toggle(isOn: $model.detectsModes) { Explained("Verkehrsmittel erkennen", "Zu Fuß, Rad oder Auto. Bleibt auf diesem iPhone.") }
             }
         }

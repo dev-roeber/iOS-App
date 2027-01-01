@@ -91,6 +91,9 @@ struct RestDetector: Equatable, Sendable {
         since = time
     }
 
+    /// When the phone arrived at the place where it is.
+    var placeSince: Date? { place?.recordedAt }
+
     /// How long the phone has been at this place, also if the user walks around there.
     func restSeconds(at now: Date) -> TimeInterval { place.map { max(0, now.timeIntervalSince($0.recordedAt)) } ?? 0 }
 
