@@ -139,6 +139,8 @@ enum AutoStart {
     static let window: TimeInterval = 600
     /// Automatically started recordings end by themselves after this time at one place.
     static let endAfter: TimeInterval = 20 * 60
+    /// Shorter ones were a false alarm and are not kept.
+    static let shortest = 300.0
 
     static func departure(_ samples: [MotionSample], speed: Double?, now: Date) -> TravelMode? {
         let recent = samples.filter { $0.confident && $0.time >= now.addingTimeInterval(-window) && $0.time <= now }
@@ -175,7 +177,7 @@ struct RecordingLog: Codable, Equatable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable {
         case started, autoStarted, resumed, stopped, autoStopped, closed
         case signalLost, signalBack, requested, imprecise, precise, lowPowerOn, lowPowerOff, permission, storage
-        case resting, moving
+        case resting, moving, paused, continued, discarded
     }
     enum Cause: String, Codable, Sendable {
         case noSignal, imprecise, permission, silent, closedApp, endedBySystem, restarted
@@ -223,6 +225,7 @@ struct RecordingLog: Codable, Equatable, Identifiable, Sendable {
     /// Set when iOS announces the end of the app.
     var closing: Date?
     var restSeconds = 0.0
+    var pausedSeconds: Double?
 
     init(id: UUID, startedAt: Date, profile: String) {
         self.id = id
@@ -254,7 +257,7 @@ struct RecordingLog: Codable, Equatable, Identifiable, Sendable {
 
     /// Share of the time without gaps, 0...1.
     func coverage(until now: Date) -> Double {
-        let total = (endedAt ?? now).timeIntervalSince(startedAt)
+        let total = (endedAt ?? now).timeIntervalSince(startedAt) - (pausedSeconds ?? 0)
         guard total > 0 else { return 1 }
         return min(1, max(0, 1 - gaps.reduce(0) { $0 + $1.seconds } / total))
     }

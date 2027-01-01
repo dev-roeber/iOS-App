@@ -19,6 +19,9 @@ struct RecordingAttributes: ActivityAttributes {
         /// See RouteShape. Kept small: iOS allows 4 KB for the whole activity.
         var route: [Double] = []
         var finished: Date?
+        /// Optional, so that an activity started by an older version can still be read.
+        var pausedAt: Date?
+        var pausedSeconds: Double?
     }
 
     let recording: UUID

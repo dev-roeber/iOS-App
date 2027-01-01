@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -27,6 +28,14 @@ struct TrackerApp: App {
         #if DEBUG
         // Used by scripts/simulator-recording.sh and scripts/store-screenshots.sh.
         if ProcessInfo.processInfo.arguments.contains("-startRecording") { m.start() }
+        if ProcessInfo.processInfo.arguments.contains("-pause") {
+            Task {
+                try? await Task.sleep(for: .seconds(15))
+                m.pause()
+                try? await Task.sleep(for: .seconds(15))
+                m.resume()
+            }
+        }
         if let file = UserDefaults.standard.string(forKey: "importFile") {
             Task { _ = await s.importFile(url: URL(fileURLWithPath: file)) }
         }
@@ -101,7 +110,7 @@ struct MainTabView: View {
     @EnvironmentObject private var notices: NoticeCenter
     @Binding var selectedTab: Int
     #if DEBUG
-    // Launch arguments of the scripts: "-tab 1", "-showLocal YES", "-showWidgets YES".
+    // Launch arguments of the scripts: "-tab 1", "-showLocal YES" with "-page share|splits|days", "-showWidgets YES".
     @State private var shown: LocalRecording?
     #endif
 
@@ -112,7 +121,7 @@ struct MainTabView: View {
                 guard UserDefaults.standard.bool(forKey: "showLocal"), let store = sync.store else { return }
                 shown = store.localRecordings().last
             }
-            .fullScreenCover(item: $shown) { recording in NavigationStack { LocalRecordingView(recording: recording) } }
+            .fullScreenCover(item: $shown) { DebugPage(recording: $0) }
         }
         #else
         tabs
@@ -146,6 +155,25 @@ struct MainTabView: View {
     }
 }
 
+#if DEBUG
+private struct DebugPage: View {
+    let recording: LocalRecording
+    @State private var data: TrackInsightData?
+
+    var body: some View {
+        NavigationStack {
+            switch UserDefaults.standard.string(forKey: "page") {
+            case "days": DaysView()
+            case "share": if let data { SharePictureView(data: data, title: "Runde am See") }
+            case "splits": if let data { ScrollView { VStack(spacing: 16) { SplitsCard(insights: data.insights, miles: false) }.padding() } }
+            default: LocalRecordingView(recording: recording)
+            }
+        }
+        .task { data = await TrackInsightData.make(recording.points, miles: false) }
+    }
+}
+#endif
+
 // MARK: - Async Thumbnail
 
 final class ThumbnailCache: @unchecked Sendable {
@@ -161,18 +189,19 @@ final class ThumbnailCache: @unchecked Sendable {
         let key = "\(url.path)#\(targetSize.map { Int($0) } ?? 0)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let loaded: UIImage? = await Task.detached(priority: .utility) {
-            guard let data = try? Data(contentsOf: url), let raw = UIImage(data: data) else { return nil }
-            guard let maxDim = targetSize else { return raw }
-            let scale = min(1.0, (maxDim * 2) / max(raw.size.width, raw.size.height))
-            if scale >= 1.0 { return raw }
-            let sz = CGSize(width: max(1, raw.size.width * scale), height: max(1, raw.size.height * scale))
-            let fmt = UIGraphicsImageRendererFormat()
-            fmt.scale = 1
-            return UIGraphicsImageRenderer(size: sz, format: fmt).image { _ in
-                raw.draw(in: CGRect(origin: .zero, size: sz))
-            }
+            guard let maxDim = targetSize else { return UIImage(contentsOfFile: url.path) }
+            // Decodes only the small version instead of the whole photo.
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: Int(maxDim * 4)
+                  ] as CFDictionary) else { return nil }
+            return UIImage(cgImage: small)
         }.value
-        if let loaded { cache.setObject(loaded, forKey: key) }
+        if let loaded {
+            let pixels = Int(loaded.size.width * loaded.scale * loaded.size.height * loaded.scale)
+            cache.setObject(loaded, forKey: key, cost: pixels * 4)
+        }
         return loaded
     }
 }

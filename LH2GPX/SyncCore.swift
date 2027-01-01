@@ -120,6 +120,10 @@ struct SyncTrack: Codable, Equatable, Sendable {
     var loaded: Bool   // points file matches the server version
 }
 
+extension SyncState {
+    func name(of track: UUID) -> String? { names?[tracks[track]?.client ?? track] }
+}
+
 struct SyncPhoto: Codable, Equatable, Sendable {
     var client: UUID?
     var taken: Date?
@@ -194,6 +198,10 @@ struct SyncState: Codable, Equatable, Sendable {
     var lastError: String?
     /// Names given on this phone; the server has none.
     var names: [UUID: String]?
+    /// Names the server does not have yet; empty removes one. nil: all of `names`, from before the server kept them.
+    var openNames: [UUID: String]?
+    /// State of the account (cursor) for which the statistics of a year were loaded.
+    var statsCursor: [Int: String]?
 }
 
 enum SyncError: LocalizedError, Equatable {
@@ -359,23 +367,48 @@ final class SyncStore: @unchecked Sendable {
         }
     }
 
-    /// Queues an imported list of fixes in chunks of up to 2000 points under a fresh client UUID.
-    @discardableResult
-    func importFixes(_ fixes: [SyncFix], recording: UUID = UUID()) throws -> Int {
-        guard !fixes.isEmpty else { return 0 }
+    /// The next point does not follow the last one: after a pause neither app nor server draws a line.
+    func breakSequence(of recording: UUID) throws {
+        guard let next = state.nextSeq[recording], next > 0 else { return }
+        try update { $0.nextSeq[recording] = next + 1 }
+    }
+
+    /// Everything of one file in a single write; the state file covers the whole account.
+    func importTracks(_ tracks: [(name: String?, fixes: [SyncFix])]) throws -> Int {
+        var total = 0
         try update { s in
-            var seq = s.nextSeq[recording, default: 0]
-            var i = 0
-            while i < fixes.count {
-                let end = min(i + 2000, fixes.count)
-                let slice = Array(fixes[i..<end])
-                s.outbox.append(.points(client: recording, start: seq, fixes: slice))
-                seq += slice.count
-                i = end
+            var names = s.names ?? [:]
+            for track in tracks where !track.fixes.isEmpty {
+                let id = UUID()
+                for start in stride(from: 0, to: track.fixes.count, by: 2000) {
+                    let part = Array(track.fixes[start..<min(start + 2000, track.fixes.count)])
+                    s.outbox.append(.points(client: id, start: start, fixes: part))
+                }
+                s.nextSeq[id] = track.fixes.count
+                let name = Self.cleanName(track.name ?? "")
+                if !name.isEmpty { names[id] = name }
+                total += track.fixes.count
             }
-            s.nextSeq[recording] = seq
+            let known = s.openNames ?? s.names ?? [:]
+            s.openNames = known.merging(names.filter { s.names?[$0.key] == nil }) { old, _ in old }
+            s.names = names.isEmpty ? nil : names
         }
-        return fixes.count
+        return total
+    }
+
+    /// Takes back a recording of which nothing was uploaded. false: the server already has a part.
+    func withdraw(_ recording: UUID) throws -> Bool {
+        let parts = state.outbox.compactMap { item -> Int? in
+            if case .points(let client, let start, _) = item, client == recording { return start }
+            return nil
+        }
+        guard !state.tracks.values.contains(where: { $0.client == recording }) else { return false }
+        if (state.nextSeq[recording] ?? 0) > 0, !parts.contains(0) { return false }
+        try update { s in
+            s.outbox.removeAll { if case .points(let client, _, _) = $0 { return client == recording }; return false }
+            s.nextSeq[recording] = nil
+        }
+        return true
     }
 
     func addPhoto(_ jpeg: Data, taken: Date, lat: Double?, lon: Double?, name: String? = nil) throws -> UUID {
@@ -422,12 +455,39 @@ final class SyncStore: @unchecked Sendable {
     }
 
     /// `recording` is the client id, so the name stays after the upload.
+    /// The server takes at most 80 characters (code points) and no control characters.
+    private static func cleanName(_ name: String) -> String {
+        let plain = name.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        var short = String.UnicodeScalarView()
+        short.append(contentsOf: plain.unicodeScalars.prefix(80))
+        return String(short)
+    }
+
+    /// `recording` is the recording of this or another device, for other tracks the ID of the track itself.
     func rename(_ recording: UUID, to name: String) throws {
-        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        let clean = Self.cleanName(name)
         try update { s in
             var names = s.names ?? [:]
             names[recording] = clean.isEmpty ? nil : clean
+            s.openNames = (s.openNames ?? s.names ?? [:]).merging([recording: clean]) { $1 }
             s.names = names.isEmpty ? nil : names
+        }
+    }
+
+    /// Names of tracks that the server already knows.
+    func namesToSend() -> [UUID: String] {
+        let s = state
+        let known = Set(s.tracks.map { $0.value.client ?? $0.key })
+        return Dictionary(uniqueKeysWithValues: (s.openNames ?? s.names ?? [:]).filter { known.contains($0.key) }.prefix(50).map { ($0.key, $0.value) })
+    }
+
+    func namesSent(_ sent: [UUID: String], confirmed: [UUID]) throws {
+        guard !confirmed.isEmpty else { return }
+        try update { s in
+            var open = s.openNames ?? s.names ?? [:]
+            // Renamed again in the meantime: that name still has to be sent.
+            for id in confirmed where open[id] == sent[id] { open[id] = nil }
+            s.openNames = open
         }
     }
 
@@ -504,9 +564,18 @@ final class SyncStore: @unchecked Sendable {
             for c in page.changes {
                 switch (c.kind, c.deleted) {
                 case (.track, true):
+                    let key = s.tracks[c.id]?.client ?? c.id
+                    s.names?[key] = nil
+                    s.openNames?[key] = nil
                     s.tracks[c.id] = nil
                     removed.append(pointsFile(c.id))
                 case (.track, false):
+                    let key = c.client ?? c.id
+                    if (s.openNames ?? s.names ?? [:])[key] == nil {
+                        var names = s.names ?? [:]
+                        names[key] = c.name
+                        s.names = names.isEmpty ? nil : names
+                    }
                     s.tracks[c.id] = SyncTrack(client: c.client, first: c.first.map { Date(timeIntervalSince1970: $0 / 1000) },
                                                last: c.last.map { Date(timeIntervalSince1970: $0 / 1000) },
                                                points: c.points ?? 0, loaded: false)
@@ -993,11 +1062,26 @@ struct SyncEngine: Sendable {
     }
 
     /// Sends new and changed notices and returns the whole list. nil: this server does not have them yet.
+    /// Names of tracks travel in the same call.
     func exchangeNotices(_ notices: [SyncNotice], timeZone: String) async throws -> [SyncNotice]? {
-        struct Body: Encodable { let notices: [SyncNotice] }
+        struct Name: Encodable { let track: String, name: String }
+        struct Body: Encodable { let notices: [SyncNotice]; var names: [Name]? }
+        struct Answer: Decodable { let renamed: [String]? }
+        func send(_ body: Body) async throws -> Data {
+            try await call(try api.request("POST", "changes", query: [URLQueryItem(name: "tz", value: timeZone)], json: body))
+        }
+        let names = store.namesToSend()
         do {
-            return try SyncNotice.list(try await call(try api.request("POST", "changes",
-                query: [URLQueryItem(name: "tz", value: timeZone)], json: Body(notices: notices))))
+            guard !names.isEmpty else { return try SyncNotice.list(try await send(Body(notices: notices))) }
+            let data: Data
+            do {
+                data = try await send(Body(notices: notices, names: names.map { Name(track: $0.key.uuidString.lowercased(), name: $0.value) }))
+            } catch SyncError.server(let code) where code == 400 || code == 422 {
+                // A refused name must not hold up the notices.
+                return try SyncNotice.list(try await send(Body(notices: notices)))
+            }
+            try store.namesSent(names, confirmed: (try JSONDecoder().decode(Answer.self, from: data).renamed ?? []).compactMap(UUID.init))
+            return try SyncNotice.list(data)
         } catch SyncError.server(let code) where code == 404 || code == 405 { return nil }
     }
 
@@ -1005,6 +1089,7 @@ struct SyncEngine: Sendable {
         let path = "stats/" + String(format: "%04d", year)
         let data = try await call(try api.request("GET", path, query: [URLQueryItem(name: "tz", value: timeZone)]))
         try data.write(to: store.statsFile(year), options: .atomic)
+        try? store.update { $0.statsCursor = ($0.statsCursor ?? [:]).merging([year: $0.cursor]) { $1 } }
         return data
     }
 

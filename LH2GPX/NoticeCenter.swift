@@ -75,6 +75,7 @@ final class NoticeCenter: NSObject, ObservableObject, UNUserNotificationCenterDe
         UNUserNotificationCenter.current().delegate = self
         load()
         model.onNotice = { [weak self] notice, signal in self?.add(notice, signal: signal) }
+        model.onDiscard = { [weak self] id in self?.mark(["autostart:\(id.uuidString.lowercased())"], dismissed: true) }
         sync.noticePackage = { [weak self] in self?.book.package(at: Date()) ?? [] }
         sync.noticesReceived = { [weak self] list, sent in
             guard let self else { return }
@@ -170,8 +171,10 @@ final class NoticeCenter: NSObject, ObservableObject, UNUserNotificationCenterDe
 
     // MARK: Look-backs
 
-    private var first: Date? {
-        (sync.state.tracks.values.compactMap(\.first) + (sync.store?.localRecordings().compactMap(\.first) ?? [])).min()
+    private func first(in store: SyncStore) async -> Date? {
+        await Task.detached(priority: .utility) {
+            (store.state.tracks.values.compactMap(\.first) + store.localRecordings().compactMap(\.first)).min()
+        }.value
     }
 
     /// After every sync, at launch and when the app comes to the front.
@@ -180,7 +183,8 @@ final class NoticeCenter: NSObject, ObservableObject, UNUserNotificationCenterDe
         work?.cancel()
         work = Task {
             guard let store = sync.store else { return }
-            let calendar = Calendar.current, now = Date(), first = self.first
+            let calendar = Calendar.current, now = Date()
+            let first = await first(in: store)
             let result = await days.days(from: store, in: LookBack.ranges(now: now, first: first, calendar: calendar),
                                          excluding: model.recordingID, calendar: calendar)
             guard !Task.isCancelled, sync.store === store else { return }
@@ -196,6 +200,7 @@ final class NoticeCenter: NSObject, ObservableObject, UNUserNotificationCenterDe
     func memories(on day: Date) async -> [LookBack.Memory] {
         guard let store = sync.store else { return [] }
         let calendar = Calendar.current
+        let first = await first(in: store)
         let ranges = LookBack.anniversaries(of: day, first: first, calendar: calendar).compactMap { calendar.dateInterval(of: .day, for: $0.0) }
         let result = await days.days(from: store, in: ranges, calendar: calendar)
         return LookBack.memories(on: day, first: first, in: result.days, calendar: calendar)
@@ -209,6 +214,22 @@ final class NoticeCenter: NSObject, ObservableObject, UNUserNotificationCenterDe
         }
         let result = await days.days(from: store, in: ranges, excluding: model.recordingID, calendar: calendar)
         return (LookBack.month(containing: day, in: result.days, calendar: calendar), result.days)
+    }
+
+    /// Days with their distance; `missing` tracks of the account are not on the phone yet.
+    func days(in range: DateInterval) async -> DayBook.Result {
+        guard let store = sync.store else { return DayBook.Result() }
+        return await days.days(from: store, in: [range], excluding: model.recordingID)
+    }
+
+    /// This week and this month, with the running recording.
+    func goalSums(now: Date = Date()) async -> (week: Double, month: Double) {
+        let calendar = Calendar.current
+        guard let store = sync.store, let week = Goals.weekInterval(now, calendar: calendar),
+              let month = calendar.dateInterval(of: .month, for: now) else { return (0, 0) }
+        let result = await days.days(from: store, in: [week, month], excluding: model.recordingID)
+        let running = model.tracking ? model.sessionDistanceMetres : 0
+        return (Goals.sum(result.days, in: week) + running, Goals.sum(result.days, in: month) + running)
     }
 
     func day(_ day: Date) async -> (sum: DayBook.Sum?, lines: [[TrackPoint]]) {

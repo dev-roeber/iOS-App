@@ -58,6 +58,17 @@ struct StatsTabView: View {
                             } else {
                                 sourceNote
                                 overviewCard
+                                GoalsCard()
+                                NavigationLink { DaysView() } label: {
+                                    HStack {
+                                        Label("Tage im Kalender", systemImage: "calendar").font(.headline)
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(Rectangle())
+                                    .trackerCard()
+                                }
+                                .buttonStyle(.plain)
                                 LookBackCard()
                                 if selectedYear == 0 {
                                     yearsChartCard
@@ -103,7 +114,7 @@ struct StatsTabView: View {
                     }
                 }
             }
-            .task(id: "\(selectedYear)-\(sync.paired)-\(isLocal ? sync.revision : 0)") {
+            .task(id: "\(selectedYear)-\(sync.paired)-\(sync.revision)") {
                 if isLocal { await sync.loadLocalStats(for: selectedYear) }
                 guard sync.paired else { return }
                 await sync.loadStats(for: selectedYear)

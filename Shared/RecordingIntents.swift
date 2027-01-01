@@ -6,6 +6,7 @@ import AppIntents
 enum RecordingCommand {
     static var start: (() -> String)?
     static var stop: (() -> String)?
+    static var pause: (() -> String)?
 }
 
 /// Start and stop by widget, Control Center, Siri, Shortcuts, the Action button or an automation.
@@ -28,5 +29,16 @@ struct StopRecordingIntent: LiveActivityIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         .result(dialog: "\(RecordingCommand.stop?() ?? "LH2GPX ist noch nicht bereit.")")
+    }
+}
+
+/// Pauses a running recording and continues a paused one.
+struct PauseRecordingIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Aufnahme pausieren oder fortsetzen"
+    static let description = IntentDescription("Pausiert die laufende GPS-Aufnahme in LH2GPX oder setzt sie fort.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(RecordingCommand.pause?() ?? "LH2GPX ist noch nicht bereit.")")
     }
 }

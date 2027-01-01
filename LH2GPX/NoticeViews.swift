@@ -314,7 +314,8 @@ struct RecordingLogView: View {
         List {
             Section {
                 LabeledContent("Aufgezeichnet", value: log.coverage(until: Date()).formatted(.percent.precision(.fractionLength(0...1))))
-                LabeledContent("Dauer", value: LHFormat.duration((log.endedAt ?? Date()).timeIntervalSince(log.startedAt)))
+                LabeledContent("Dauer", value: LHFormat.duration((log.endedAt ?? Date()).timeIntervalSince(log.startedAt) - (log.pausedSeconds ?? 0)))
+                if let paused = log.pausedSeconds { LabeledContent("Pausen", value: LHFormat.duration(paused)) }
                 LabeledContent("Strecke", value: LHFormat.distance(log.metres, miles: sync.usesMiles))
                 LabeledContent("Punkte", value: log.points.formatted())
                 LabeledContent("Profil", value: log.profile)
@@ -377,6 +378,9 @@ struct RecordingLogView: View {
         case .permission: return "Standortfreigabe entzogen"
         case .storage: return "iPhone-Speicher voll"
         case .resting: return "Stillstand erkannt, GPS gedrosselt"
+        case .paused: return "Pausiert"
+        case .continued: return "Fortgesetzt"
+        case .discarded: return "Automatischer Start verworfen (weniger als 300 m)"
         case .moving: return "Bewegung erkannt, GPS wieder genau"
         }
     }

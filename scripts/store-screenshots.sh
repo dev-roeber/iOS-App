@@ -1,12 +1,16 @@
 #!/bin/bash
-# Takes the App Store screenshots with simulated data. Usage: store-screenshots.sh <LH2GPX.app> <iphone|ipad>
+# Takes the App Store screenshots with simulated data. Usage: store-screenshots.sh <LH2GPX.app> <iphone|iphone-mid|ipad>
 set -euo pipefail
 app="$1"; kind="$2"; id=de.roeber.LH2GPXWrapper
 here="$(cd "$(dirname "$0")" && pwd)"; mkdir -p shots
-if [ "$kind" = iphone ]; then pattern='Pro Max'; size=1320x2868; else pattern='iPad Pro 13'; size=2064x2752; fi
+case "$kind" in
+    iphone) pattern='^iPhone .*Pro Max$'; size=1320x2868 ;;
+    iphone-mid) pattern='^iPhone [0-9]+ Pro$'; size=1206x2622 ;;
+    *) pattern='^iPad Pro 13'; size=2064x2752 ;;
+esac
 device=$(xcrun simctl list devices available -j | python3 -c '
-import json,sys
-d=[x["udid"] for v in json.load(sys.stdin)["devices"].values() for x in v if sys.argv[1] in x["name"]]
+import json,re,sys
+d=[x["udid"] for v in json.load(sys.stdin)["devices"].values() for x in v if re.search(sys.argv[1],x["name"])]
 print(d[-1])' "$pattern")
 trap 'xcrun simctl shutdown "$device" || true' EXIT
 xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" -b >/dev/null
@@ -32,6 +36,7 @@ shot 2-karte 20 -tab 1
 shot 3-strecke 20 -showLocal YES
 shot 4-statistik 12 -tab 2
 shot 5-konto 8 -tab 3
+shot 6-bild-teilen 20 -showLocal YES -page share
 for f in shots/"$kind"-*.png; do
     got=$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/{print $2}' | paste -sd x -)
     echo "$f $got"; [ "$got" = "$size" ]
