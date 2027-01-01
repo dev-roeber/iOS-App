@@ -159,9 +159,9 @@ struct MapTabView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Button { showTracksSheet = true } label: {
-                            pill("list.bullet", "\(trackCount) Strecken")
+                            pill("list.bullet", trackCount == 1 ? "1 Strecke" : "\(trackCount) Strecken")
                         }
-                        .accessibilityLabel("Liste mit \(trackCount) Strecken")
+                        .accessibilityLabel(trackCount == 1 ? "Liste mit 1 Strecke" : "Liste mit \(trackCount) Strecken")
                         Menu {
                             Picker("Zeitraum", selection: $period) {
                                 Text("Neueste").tag(0)
