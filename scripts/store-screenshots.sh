@@ -14,6 +14,10 @@ d=[x["udid"] for v in json.load(sys.stdin)["devices"].values() for x in v if re.
 print(d[-1])' "$pattern")
 trap 'xcrun simctl shutdown "$device" || true' EXIT
 xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" -b >/dev/null
+# The status bar of the iPad shows the date in the language of the system.
+xcrun simctl spawn "$device" defaults write -g AppleLanguages -array de
+xcrun simctl spawn "$device" defaults write -g AppleLocale de_DE
+xcrun simctl shutdown "$device"; xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
 xcrun simctl install "$device" "$app"
 xcrun simctl privacy "$device" grant location-always "$id"

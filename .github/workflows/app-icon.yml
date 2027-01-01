@@ -1,0 +1,27 @@
+name: App icon
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["LH2GPX/AppIcon.icon/**", ".github/workflows/app-icon.yml"]
+jobs:
+  render:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apple rendert alle Darstellungen
+        run: |
+          xcodebuild -version
+          tool="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executables/ictool"
+          ls "$(dirname "$tool")"; mkdir icons
+          for r in Default Dark ClearLight ClearDark TintedLight TintedDark; do
+            "$tool" LH2GPX/AppIcon.icon --export-image --output-file "icons/$r.png" --platform iOS --rendition "$r" --width 1024 --height 1024 --scale 1 || "$tool" --help
+          done
+      - name: Asset-Katalog für iOS 17 bauen
+        run: |
+          mkdir out
+          xcrun actool LH2GPX/AppIcon.icon --compile out --app-icon AppIcon --output-partial-info-plist out/info.plist --platform iphoneos --minimum-deployment-target 17.0 --target-device iphone --target-device ipad --errors --warnings --notices
+          ls -la out; cat out/info.plist; cp out/*.png icons/; xcrun assetutil --info out/Assets.car > icons/car.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: app-icon, path: icons, retention-days: 7 }

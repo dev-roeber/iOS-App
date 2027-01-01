@@ -1,7 +1,15 @@
 # Änderungen
 
-<<<<<<< HEAD
-=======
+## 01.01.2027 · Neues App-Icon
+
+- Nadel mit Berglandschaft und orangem Weg, in Ebenen im Icon-Composer-Format (`LH2GPX/AppIcon.icon`): hell, dunkel bei Nacht, klar und getönt. Erzeugt mit `python3 scripts/icon/ios.py`; der Ablauf „App icon“ zeigt, wie Apple es darstellt.
+
+## 01.01.2027 · Vorbereitung für den App Store
+
+- Der Hinweis zur Standortfreigabe „Immer“ nennt jetzt auch den automatischen Start.
+- Einzahl bei einer Strecke und einem Tag, „Gerät“ statt „iPhone“ in der Statistik.
+- Store-Bilder in drei Größen mit deutscher Statusleiste.
+
 ## 01.01.2027 · Pause, Abschnitte, Tempofarben, Heatmap, Kalender, Ziele, Bild teilen
 
 Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
@@ -30,7 +38,6 @@ Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
 - Fotolisten werden nur nach Änderungen neu gebildet, Vorschaubilder direkt in klein gelesen.
 - Die laufende Linie auf der Karte hat höchstens rund 1.500 Punkte; der Rückblick liest Dateien im Hintergrund.
 
->>>>>>> origin/main
 ## 01.01.2027 · App-Icon wie Android
 
 - Gleiches Icon wie die Android-App (Kartenpin mit Bergen auf Grün), aus deren Vektordatei in 1024 × 1024 gerendert.
