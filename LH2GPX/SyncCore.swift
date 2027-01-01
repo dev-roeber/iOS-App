@@ -188,10 +188,10 @@ struct SyncState: Codable, Equatable, Sendable {
     }
     var statusLabel: String {
         if lastError != nil { return "Abgleich prüfen" }
-        if !outbox.isEmpty { return "\(outbox.count) warten" }
-        if tracks.values.contains(where: { !$0.loaded }) || photos.values.contains(where: { !$0.loaded }) {
-            return "Downloads offen"
-        }
+        if !outbox.isEmpty { return "\(outbox.count) noch zu senden" }
+        // Usually waiting for Wi-Fi; the recording does not need it.
+        let missing = tracks.values.filter { !$0.loaded }.count + photos.values.filter { !$0.loaded }.count
+        if missing > 0 { return "\(missing) noch zu laden" }
         return lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen"
     }
     var lastSync: Date?

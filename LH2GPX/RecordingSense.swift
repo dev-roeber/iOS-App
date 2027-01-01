@@ -3,29 +3,66 @@ import Foundation
 // Platform-independent decisions of the recorder (tested on Linux): when the phone is at rest,
 // how the user travels, when a recording starts by itself, and the log of every recording.
 
-/// Notices when the phone stays in one place, so that GPS can be switched to a lower accuracy.
+/// Notices when the phone stays in one place. Still: positions only wander, so the known place is
+/// recorded and no distance adds up. Resting, after three minutes: GPS may use a lower accuracy.
+/// A recording begins still; the way counts from the first place as soon as movement is certain.
 struct RestDetector: Equatable, Sendable {
-    static let delay: TimeInterval = 180
+    static let delay: TimeInterval = 180, settling: TimeInterval = 60
     static let radius = 25.0
+    private(set) var still = true
     private(set) var resting = false
-    /// Best position of the current place.
+    /// The motion sensors currently report walking, riding or driving.
+    var active = false
+    /// They report with confidence that the phone lies still. A smooth train can look the same, so speed still counts.
+    var lying = false
+    /// The place while still, otherwise where the last stop may have begun.
     private(set) var anchor: GPSPoint?
-    private(set) var since: Date?
-    private var arrived: Date?
+    private var since: Date?
+    /// Smoothed speed that is certain. Indoors iOS reports up to 7 km/h for a phone on the table, with a large error.
+    private var pace = 0.0
+    private var outside = 0
+    private var last: Date?
+    /// For the end of automatic recordings: a wider place, where the user may walk around.
+    private var place: GPSPoint?
 
-    /// Takes every fix, also those that are not recorded.
-    mutating func add(_ fix: GPSPoint) {
+    /// Takes every fix, also those that are not recorded. `speedError` as reported by iOS.
+    mutating func add(_ fix: GPSPoint, speedError: Double = 0) {
         guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy.isFinite else { return }
-        guard let anchor, let since else { restart(at: fix); return }
-        let step = fix.distance(to: anchor)
-        let fast = (fix.speed ?? 0) >= 1 && fix.horizontalAccuracy <= 30
-        if fast || step > max(Self.radius, fix.horizontalAccuracy + anchor.horizontalAccuracy) {
-            restart(at: fix)
+        let sparse = last.map { fix.recordedAt.timeIntervalSince($0) > 20 } ?? false
+        last = fix.recordedAt
+        if let speed = fix.speed.map({ max(0, $0 - max(0, speedError)) }) { pace = sparse ? speed : 0.7 * pace + 0.3 * speed } else if sparse { pace = 0 }
+        let quick = pace >= 1 && fix.horizontalAccuracy <= 30
+        if place.map({ quick || fix.distance(to: $0) > max(Self.radius, blur(fix, $0)) }) ?? true { place = fix }
+        guard let anchor, let since else { self.anchor = fix; self.since = fix.recordedAt; return }
+
+        let step = fix.distance(to: anchor), reach = max(10, blur(fix, anchor))
+        if still {
+            let left = pace >= 3 && quick && step > max(5, fix.horizontalAccuracy)
+                || step > reach && !lying && (pace >= 0.35 || active) || step > max(2 * reach, 2 * Self.radius)
+            outside = left ? outside + 1 : 0
+            // One position alone may be an outlier, unless positions are rare.
+            if outside >= 2 || left && sparse {
+                still = false
+                resting = false
+                outside = 0
+                self.anchor = fix
+                self.since = fix.recordedAt
+                return
+            }
+            // A poor first position is corrected, otherwise the place stays exactly the same.
+            if anchor.horizontalAccuracy > 30, fix.horizontalAccuracy <= anchor.horizontalAccuracy / 2 { self.anchor = fix }
+        } else if (step > reach || pace >= 0.35) && !(lying && pace < 1) {
+            self.anchor = fix
+            self.since = fix.recordedAt
             return
+        } else if fix.recordedAt.timeIntervalSince(since) >= Self.settling {
+            still = true
+            self.anchor = fix
         }
-        if fix.horizontalAccuracy < anchor.horizontalAccuracy { self.anchor = fix }
-        if fix.recordedAt.timeIntervalSince(since) >= Self.delay { resting = true }
+        if still, fix.recordedAt.timeIntervalSince(since) >= Self.delay { resting = true }
     }
+
+    private func blur(_ a: GPSPoint, _ b: GPSPoint) -> Double { a.horizontalAccuracy + b.horizontalAccuracy }
 
     /// The motion sensors report walking, riding or driving before the position shows it.
     mutating func wake(at time: Date) {
@@ -34,19 +71,11 @@ struct RestDetector: Equatable, Sendable {
     }
 
     /// How long the phone has been at this place, also if the user walks around there.
-    func restSeconds(at now: Date) -> TimeInterval { arrived.map { max(0, now.timeIntervalSince($0)) } ?? 0 }
+    func restSeconds(at now: Date) -> TimeInterval { place.map { max(0, now.timeIntervalSince($0.recordedAt)) } ?? 0 }
 
-    private mutating func restart(at fix: GPSPoint) {
-        anchor = fix
-        since = fix.recordedAt
-        arrived = fix.recordedAt
-        resting = false
-    }
-
-    /// Wi-Fi positions wander by dozens of metres. While at rest the known place is recorded instead,
-    /// otherwise every break would add distance.
+    /// The known place instead of a wandering position, otherwise every break would add distance.
     func settled(_ fix: GPSPoint) -> GPSPoint {
-        guard resting, let anchor else { return fix }
+        guard still, let anchor else { return fix }
         return GPSPoint(id: fix.id, recordedAt: fix.recordedAt, latitude: anchor.latitude, longitude: anchor.longitude,
                         horizontalAccuracy: anchor.horizontalAccuracy, altitude: anchor.altitude, speed: 0)
     }

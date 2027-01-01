@@ -551,7 +551,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         motion.start { [weak self] sample in
             guard let self, self.tracking, self.pausedAt == nil else { return }
             if self.detectsModes { self.modes.note(sample) }
-            if sample.confident, sample.mode != nil, self.rest.resting {
+            self.rest.active = sample.confident && sample.mode != nil
+            self.rest.lying = sample.confident && sample.still && sample.mode == nil
+            if self.rest.active, self.rest.resting {
                 self.rest.wake(at: Date())
                 self.restChanged()
             }
@@ -1238,12 +1240,12 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             // At launch iOS first repeats an old position.
             if abs(item.timestamp.timeIntervalSinceNow) < 60 {
                 let before = rest.resting
-                rest.add(fix)
+                rest.add(fix, speedError: item.speedAccuracy)
                 if rest.resting != before { restChanged() }
             }
             let point = rest.settled(fix)
             guard RecordingGate.keeps(point, after: lastPoint, now: Date(), interval: TimeInterval(recordingInterval),
-                                      minimumDistance: rest.resting ? max(1, profile.minimumDistance) : profile.minimumDistance)
+                                      minimumDistance: rest.still ? max(1, profile.minimumDistance) : profile.minimumDistance)
             else { continue }
             if let lastPoint {
                 log?.gap(from: lastPoint.recordedAt, to: point.recordedAt, cause: absence ?? blocker ?? .silent)

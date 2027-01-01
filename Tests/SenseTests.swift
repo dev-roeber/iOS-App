@@ -9,6 +9,55 @@ final class SenseTests: XCTestCase {
                  horizontalAccuracy: accuracy, altitude: 10, speed: speed)
     }
 
+    /// Runs fixes through the same steps as the recorder and returns the distance.
+    private func record(_ fixes: [GPSPoint], minimum: Double, speedError: Double = 0.2) -> Double {
+        var rest = RestDetector(), meter = SessionMeter(), last: GPSPoint?
+        for fix in fixes {
+            rest.add(fix, speedError: speedError)
+            let point = rest.settled(fix)
+            guard RecordingGate.keeps(point, after: last, now: point.recordedAt, interval: 1,
+                                      minimumDistance: rest.still ? max(1, minimum) : minimum) else { continue }
+            meter.add(point)
+            last = point
+        }
+        return meter.distance
+    }
+
+    func testWanderingPositionsAddNoDistanceButSlowWalksCount() {
+        struct Noise: RandomNumberGenerator {
+            var state: UInt64
+            mutating func next() -> UInt64 {
+                state &+= 0x9E37_79B9_7F4A_7C15
+                var z = state
+                z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+                z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+                return z ^ (z >> 31)
+            }
+        }
+        for seed in 1...20 {
+            var noise = Noise(state: UInt64(seed))
+            // Positions drift slowly by about 7 metres around the truth, as they do indoors.
+            func track(seconds: Int, speed: Double) -> [GPSPoint] {
+                var drift = 0.0
+                return (0...seconds).map { s in
+                    drift = 0.97 * drift + Double.random(in: -3...3, using: &noise)
+                    return fix(Double(s), north: Double(s) * speed + drift, accuracy: 10,
+                               speed: max(0, speed + Double.random(in: -0.2...0.2, using: &noise)))
+                }
+            }
+            XCTAssertLessThan(record(track(seconds: 900, speed: 0), minimum: 0), 1, "lying, seed \(seed)")
+            // Indoors: invented speeds of up to 7 km/h, but with a large error.
+            let indoors = track(seconds: 900, speed: 0).map {
+                GPSPoint(id: $0.id, recordedAt: $0.recordedAt, latitude: $0.latitude, longitude: $0.longitude,
+                         horizontalAccuracy: 10, altitude: nil, speed: Double.random(in: 0...2, using: &noise))
+            }
+            XCTAssertLessThan(record(indoors, minimum: 0, speedError: 1.9), 1, "indoors, seed \(seed)")
+            // 2 km/h for ten minutes.
+            XCTAssertGreaterThan(record(track(seconds: 600, speed: 0.55), minimum: 10), 300, "slow, seed \(seed)")
+            XCTAssertEqual(record(track(seconds: 120, speed: 15), minimum: 5), 1800, accuracy: 60)
+        }
+    }
+
     func testRestStartsAfterThreeMinutesAndEndsWithMovement() {
         var rest = RestDetector()
         for s in stride(from: 0.0, through: 170, by: 10) { rest.add(fix(s, north: s.truncatingRemainder(dividingBy: 20))) }
