@@ -1,5 +1,9 @@
 # Änderungen
 
+## Neues App-Icon (01.01.2027)
+
+- Nadel mit Berglandschaft und orangem Weg, in Ebenen im Icon-Composer-Format (`LH2GPX/AppIcon.icon`): hell, dunkel bei Nacht, klar und getönt. Erzeugt mit `python3 scripts/icon/ios.py`; der Ablauf „App icon“ zeigt, wie Apple es darstellt.
+
 ## 01.01.2027 · Pause, Abschnitte, Tempofarben, Heatmap, Kalender, Ziele, Bild teilen
 
 Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
