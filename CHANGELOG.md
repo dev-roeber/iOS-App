@@ -11,6 +11,7 @@ Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
 - Statistik: „Tage“ als Kalender und Ziele je Woche und Monat (`goal_week`, `goal_month` in den Kontoeinstellungen, in Metern).
 - „Bild teilen“ mit Karte und Werten (1080 × 1350). Start und Ziel fehlen ab Werk auf je 200 m, Privatzonen immer.
 - Namen von Strecken gelten im ganzen Webkonto und auf allen Geräten (`names` in `POST /sync/changes`).
+- Datenschutz-Datei um „Andere Benutzerinhalte“ ergänzt, weil selbst vergebene Streckennamen jetzt ins Webkonto gehen.
 - KML und GeoJSON aus anderen Apps öffnen, bisher nur GPX, XML und JSON.
 
 **Behoben**
@@ -22,6 +23,11 @@ Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
 - Importe schreiben den Abgleichstand einmal je Datei statt einmal je Strecke.
 - Fotolisten werden nur nach Änderungen neu gebildet, Vorschaubilder direkt in klein gelesen.
 - Die laufende Linie auf der Karte hat höchstens rund 1.500 Punkte; der Rückblick liest Dateien im Hintergrund.
+
+## 01.01.2027 · App-Icon wie Android
+
+- Gleiches Icon wie die Android-App (Kartenpin mit Bergen auf Grün), aus deren Vektordatei in 1024 × 1024 gerendert.
+- Store-Bilder ohne Mitteilungsdialog, dazu ein Bild der Statistik.
 
 ## 31.12.2026 · Akku-Automatik, Protokoll, automatischer Start, Rückblick, gemeinsame Mitteilungen
 
