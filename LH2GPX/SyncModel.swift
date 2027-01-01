@@ -188,7 +188,29 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     var paired: Bool { DeviceKey.present }
     var bulkAllowed: Bool { onWiFi || allowCellular }
     var waiting: Int { state.outbox.count }
-    var usesMiles: Bool { state.settings["units"] == .string("mi") }
+    var usesMiles: Bool { preference("units") == "mi" }
+
+    private var key: (revision: Int, text: String)?
+
+    /// Changes only when points may have changed; `revision` also counts names, notices and empty syncs.
+    var dataKey: String {
+        if let key, key.revision == revision { return key.text }
+        let loaded = state.tracks.values.lazy.filter(\.loaded).count
+        let text = "\(workspaceID) \(state.cursor) \(state.outbox.count) \(loaded) \(state.pendingPrivacyChange)"
+        key = (revision, text)
+        return text
+    }
+
+    /// Units and appearance: with an account for all devices, without one only on this iPhone.
+    func preference(_ key: String) -> String? {
+        if paired { if case .string(let value)? = state.settings[key] { return value }; return nil }
+        return UserDefaults.standard.string(forKey: "local." + key)
+    }
+
+    func setPreference(_ key: String, _ value: String) {
+        UserDefaults.standard.set(value, forKey: "local." + key)
+        if paired { setSetting(key, .string(value)) } else { revision += 1 }
+    }
 
     /// Connects TrackerModel to SyncStore without duplicating points already sent via live ingest.
     func attach(_ tracker: TrackerModel) {

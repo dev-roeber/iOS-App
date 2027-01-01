@@ -1,6 +1,33 @@
 # Änderungen
 
-## Nächste Version
+## Version 2.1
+
+Aufbau, Kategorien, Namen und Werte sind mit der Android-App abgestimmt.
+
+**Karte**
+- Neu aufgebaut und bildschirmfüllend: oben „Strecken“ und Zeitraum, rechts „Ebenen“, 3D, Mein Standort, Ganz zeigen und Vollbild. Ein Tipp auf einen Weg öffnet ihn.
+- „Ebenen“ ordnet alles in Kartenbild, Meine Wege und Auf der Karte zeigen.
+- Während einer Aufnahme zeigt eine Leiste Zeit, Strecke und Tempo.
+- „Strecken“ nach Monaten sortiert, mit Umriss, Länge und Suche.
+
+**3D**
+- „Abfliegen“: Kameraflug entlang der Strecke, mit Uhrzeit, Strecke, Tempo und Höhe.
+- „Höhenrelief“ einer Strecke und „Jahresgebirge“ mit einem Balken je Tag, beides drehbar (RealityKit).
+
+**Aufnahme und Einstellungen**
+- Aufnahmeseite mit großer Uhr, kleiner Live-Karte und allen Werten.
+- Konto in neun Bereiche geteilt, jeder Schalter mit einem Satz erklärt.
+- „Hintergrund-Check“ prüft, ob die Aufnahme bei gesperrtem iPhone weiterläuft, und führt zur passenden Einstellung.
+- Einheiten und Darstellung gelten auch ohne Webkonto.
+
+**Widgets und Dynamic Island**
+- Neue Widgets „Ziele“, „Aktive Tage“ und „Rückblick“, neues Bedienelement „Pause und Weiter“ im Kontrollzentrum.
+- Das Aufnahme-Widget zeigt den bisherigen Weg und hat Pause und Stopp.
+- Sperrbildschirm und Dynamic Island: Balken bis zum nächsten Kilometer und Zeit des letzten Kilometers. Unter „Anzeige“ wählbar, welchen Wert die geschlossene Dynamic Island zeigt, und „Jeden Kilometer melden“ (ab Werk aus). Mit Meilen zählt alles je Meile.
+
+**Behoben**
+- Statistik zeigte nach einer neuen Privatzone zeitweise leere Tage.
+- Die Oberfläche wird bei einer Aufnahme nicht mehr bei jedem Punkt vollständig neu gezeichnet.
 
 - Die Mitteilung zum automatischen Start nennt das erkannte Verkehrsmittel nicht mehr, weil sie ins Webkonto geht. Auswertungen der Bewegungssensoren bleiben damit ganz auf dem Gerät.
 

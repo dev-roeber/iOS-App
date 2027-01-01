@@ -23,7 +23,7 @@ struct TrackerApp: App {
         let n = NoticeCenter(model: m, sync: s)
         _notices = StateObject(wrappedValue: n)
         s.attach(m)
-        widgets = WidgetBridge(model: m, sync: s)
+        widgets = WidgetBridge(model: m, sync: s, notices: n)
         var tab = 0
         #if DEBUG
         // Used by scripts/simulator-recording.sh and scripts/store-screenshots.sh.
@@ -51,9 +51,9 @@ struct TrackerApp: App {
     }
 
     private var preferredScheme: ColorScheme? {
-        switch sync.state.settings["theme"] {
-        case .string("dark"): return .dark
-        case .string("light"): return .light
+        switch sync.preference("theme") {
+        case "dark": return .dark
+        case "light": return .light
         default: return nil
         }
     }
@@ -69,6 +69,8 @@ struct TrackerApp: App {
                 .onOpenURL { url in
                     // From a widget or the Live Activity, for example lh2gpx://karte.
                     if url.scheme == "lh2gpx" {
+                        // lh2gpx://tag?2026-01-01 from the widget "Rückblick".
+                        if url.host() == "tag", let day = url.query() { selectedTab = 2; notices.target = NoticeCenter.target(of: "day=" + day); return }
                         selectedTab = ["aufnahme": 0, "karte": 1, "statistik": 2][url.host() ?? ""] ?? 0
                         return
                     }
@@ -105,7 +107,9 @@ struct TrackerApp: App {
 
 @MainActor
 struct MainTabView: View {
-    @ObservedObject var model: TrackerModel
+    /// Not observed: every position would otherwise draw all tabs again.
+    let model: TrackerModel
+    @State private var tracking = false
     @EnvironmentObject private var sync: SyncModel
     @EnvironmentObject private var notices: NoticeCenter
     @Binding var selectedTab: Int
@@ -121,7 +125,7 @@ struct MainTabView: View {
                 guard UserDefaults.standard.bool(forKey: "showLocal"), let store = sync.store else { return }
                 shown = store.localRecordings().last
             }
-            .fullScreenCover(item: $shown) { DebugPage(recording: $0) }
+            .fullScreenCover(item: $shown) { DebugPage(recording: $0, model: model) }
         }
         #else
         tabs
@@ -130,8 +134,8 @@ struct MainTabView: View {
 
     private var tabs: some View {
         TabView(selection: $selectedTab) {
-            RecordingTabView(model: model)
-                .tabItem { Label("Aufnahme", systemImage: model.tracking ? "record.circle.fill" : "location.fill") }
+            RecordingTabView(model: model) { selectedTab = 1 }
+                .tabItem { Label("Aufnahme", systemImage: tracking ? "record.circle.fill" : "location.fill") }
                 .tag(0)
 
             MapTabView(model: model)
@@ -147,6 +151,8 @@ struct MainTabView: View {
                 .badge(sync.waiting > 0 ? sync.waiting : 0)
                 .tag(3)
         }
+        .shrinkingTabBar()
+        .onReceive(model.$tracking.removeDuplicates()) { tracking = $0 }
         .sheet(item: $notices.target) { NoticeTargetView(target: $0, model: model).id($0.id) }
         .overlay(alignment: .bottom) {
             GlobalActivityOverlay()
@@ -158,14 +164,21 @@ struct MainTabView: View {
 #if DEBUG
 private struct DebugPage: View {
     let recording: LocalRecording
+    let model: TrackerModel
     @State private var data: TrackInsightData?
 
     var body: some View {
         NavigationStack {
             switch UserDefaults.standard.string(forKey: "page") {
             case "days": DaysView()
+            case "year": YearReliefView()
+            case "flight": if let flight = data?.flight { FlightView(path: flight, title: "Runde am See", miles: false) }
+            case "relief": if let relief = data?.relief { TrackReliefView(relief: relief, title: "Runde am See", miles: false) }
+            case "layers": MapLayersView(period: .constant(0), heat: .constant(false), years: [2027, 2026])
+            case "tracks": TracksListView { _ in }
+            case "check": BackgroundCheckView(model: model)
             case "share": if let data { SharePictureView(data: data, title: "Runde am See") }
-            case "splits": if let data { ScrollView { VStack(spacing: 16) { SplitsCard(insights: data.insights, miles: false) }.padding() } }
+            case "splits": if let data { ScrollView { VStack(spacing: 16) { SplitsCard(insights: data.insights, miles: false, spot: .constant(nil)) }.padding() } }
             default: LocalRecordingView(recording: recording)
             }
         }
@@ -275,7 +288,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 extension View {
     func trackerCard() -> some View {
         padding(16)
-            .background(LHTheme.surface, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(LHTheme.line, lineWidth: 1))
+            .background(LHTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(LHTheme.line.opacity(0.7), lineWidth: 0.75))
     }
 }

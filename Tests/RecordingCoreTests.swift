@@ -41,6 +41,15 @@ final class RecordingCoreTests: XCTestCase {
         XCTAssertEqual(walk.distance, 150, accuracy: 3)
     }
 
+    func testTimeOfTheLastKilometreAndMile() {
+        var run = SessionMeter()
+        for i in 0...170 { run.add(fix(Double(i) * 4, north: Double(i) * 10, speed: 2.5)) }
+        XCTAssertEqual(run.lastSplit(miles: false) ?? 0, 400, accuracy: 8)
+        XCTAssertEqual(run.lastSplit(miles: true) ?? 0, 644, accuracy: 8)
+        for i in 171...210 { run.add(fix(680 + Double(i - 170) * 2, north: Double(i) * 10, speed: 5)) }
+        XCTAssertEqual(run.lastSplit(miles: false) ?? 0, 340, accuracy: 8)
+    }
+
     func testJournalSurvivesCutOffLineAndReplacement() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let points = (0..<5).map { fix(Double($0) + 0.123) }

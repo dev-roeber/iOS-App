@@ -41,6 +41,12 @@ shot 3-strecke 20 -showLocal YES
 shot 4-statistik 12 -tab 2
 shot 5-konto 8 -tab 3
 shot 6-bild-teilen 20 -showLocal YES -page share
+shot 7-abfliegen 24 -showLocal YES -page flight
+shot 8-relief 10 -showLocal YES -page relief
+shot 9-jahr 12 -showLocal YES -page year
+shot 10-ebenen 8 -showLocal YES -page layers
+shot 11-strecken 8 -showLocal YES -page tracks
+shot 12-check 6 -showLocal YES -page check
 for f in shots/"$kind"-*.png; do
     got=$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/{print $2}' | paste -sd x -)
     echo "$f $got"; [ "$got" = "$size" ]

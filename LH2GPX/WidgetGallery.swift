@@ -7,7 +7,7 @@ struct WidgetGallery: View {
     private let idle = WidgetMoment(date: Date(), data: .example())
     private let running: WidgetMoment = {
         var data = WidgetSnapshot.example()
-        data.recording = .init(startedAt: Date().addingTimeInterval(-4210), distance: 6840, points: 842, live: true, profile: "Sport")
+        data.recording = .init(startedAt: Date().addingTimeInterval(-4210), distance: 6840, points: 842, live: true, profile: "Sport", shape: data.latest?.shape)
         return WidgetMoment(date: Date(), data: data)
     }()
     private let empty = WidgetMoment(date: Date(), data: nil)
@@ -16,7 +16,7 @@ struct WidgetGallery: View {
     private func state(live: Bool, finished: Bool = false, paused: Bool = false) -> RecordingAttributes.ContentState {
         .init(distance: 12_840, points: 842, ascent: 214, speed: 5.4, altitude: 712, live: live, waiting: 0, profile: "Sport",
               route: WidgetSnapshot.example().latest!.shape, finished: finished ? Date() : nil,
-              pausedAt: paused ? Date().addingTimeInterval(-300) : nil)
+              pausedAt: paused ? Date().addingTimeInterval(-300) : nil, lastSplit: 312)
     }
 
     private func box(_ width: CGFloat, _ height: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
@@ -44,6 +44,15 @@ struct WidgetGallery: View {
                         box(158, 158) { DistanceWidgetView(moment: empty, family: .systemSmall, period: .year) } }
                     box(338, 158) { DistanceWidgetView(moment: idle, family: .systemMedium, period: .month) }
                     box(338, 354) { DistanceWidgetView(moment: idle, family: .systemLarge, period: .year) }
+                case 3:
+                    HStack { box(158, 158) { GoalsWidgetView(moment: idle, family: .systemSmall) }
+                        box(158, 158) { MemoryWidgetView(moment: idle, family: .systemSmall) } }
+                    box(338, 158) { GoalsWidgetView(moment: idle, family: .systemMedium) }
+                    box(338, 158) { CalendarWidgetView(moment: idle, family: .systemMedium) }
+                    HStack { box(158, 158) { CalendarWidgetView(moment: idle, family: .systemSmall) }
+                        box(158, 158) { GoalsWidgetView(moment: empty, family: .systemSmall) } }
+                    HStack { lock(160, 66) { GoalsWidgetView(moment: idle, family: .accessoryRectangular) }
+                        lock(66, 66) { GoalsWidgetView(moment: idle, family: .accessoryCircular) } }
                 default:
                     ForEach([0, 1, 2], id: \.self) { index in
                         ActivityCard(startedAt: Date().addingTimeInterval(-4210), state: state(live: index == 1, finished: index == 2, paused: index == 0))

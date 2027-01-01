@@ -10,13 +10,15 @@ struct TrackInsightData: Sendable {
     let sections: [[TrackPoint]]
     let pieces: [TrackInsights.Piece]
     let insights: TrackInsights.Result
+    let flight: FlightPath?
+    let relief: TrackRelief?
 
     static func make(_ points: [TrackPoint], miles: Bool) async -> TrackInsightData {
         await Task.detached(priority: .userInitiated) {
-            TrackInsightData(metrics: TrackAnalytics.summarize(points),
-                             sections: TrackPoint.sections(points).filter { $0.count >= 2 },
-                             pieces: TrackInsights.pieces(points),
-                             insights: TrackInsights.make(points, unit: miles ? 1609.344 : 1000))
+            let sections = TrackPoint.sections(points).filter { $0.count >= 2 }
+            let pieces = TrackInsights.pieces(points), insights = TrackInsights.make(points, unit: miles ? 1609.344 : 1000)
+            return TrackInsightData(metrics: TrackAnalytics.summarize(points), sections: sections, pieces: pieces, insights: insights,
+                                    flight: FlightPath(sections, speeds: insights.speeds), relief: TrackRelief(pieces))
         }.value
     }
 }
@@ -38,6 +40,9 @@ private extension Array where Element == TrackPoint {
 struct TrackMap: View {
     let data: TrackInsightData
     var photos: [SyncModel.GalleryPhoto] = []
+    /// Place touched in one of the profiles, in metres from the start.
+    var spot: Double?
+    @Environment(\.horizontalSizeClass) private var width
     @AppStorage("lh2gpx_tempo_colors") private var tempo = true
 
     var body: some View {
@@ -59,27 +64,99 @@ struct TrackMap: View {
                         }
                     }
                 }
+                if let spot, let place = data.flight?.spot(metres: spot) {
+                    Annotation("", coordinate: CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon)) {
+                        Circle().fill(.orange).stroke(.white, lineWidth: 3).frame(width: 18, height: 18)
+                    }
+                }
             }
-            .frame(height: 260)
+            .mapStyle(.standard(elevation: .realistic))
+            .frame(height: width == .regular ? 400 : 280)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             HStack(spacing: 8) {
                 Toggle("Tempofarben", isOn: $tempo).toggleStyle(.button).controlSize(.small)
                 Spacer()
-                if tempo {
-                    Text("langsam").font(.caption2).foregroundStyle(.secondary)
-                    HStack(spacing: 2) { ForEach(0..<5, id: \.self) { TempoColor.all[$0].frame(width: 16, height: 6) } }
-                        .clipShape(Capsule()).accessibilityHidden(true)
-                    Text("schnell").font(.caption2).foregroundStyle(.secondary)
-                }
+                if tempo { TempoLegend() }
             }
         }
     }
 }
 
+struct TempoLegend: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("langsam").font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 2) { ForEach(0..<5, id: \.self) { TempoColor.all[$0].frame(width: 16, height: 6) } }
+                .clipShape(Capsule()).accessibilityHidden(true)
+            Text("schnell").font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Altitude along the way. Dragging shows the value there and the place on the map.
+struct ElevationCard: View {
+    let metrics: TrackMetrics
+    let miles: Bool
+    @Binding var spot: Double?
+
+    private var unit: Double { miles ? 1609.344 : 1000 }
+    private var altitudes: (low: Double, high: Double) {
+        let all = metrics.elevationProfile.map(\.altitudeMetres)
+        return (all.min() ?? 0, all.max() ?? 0)
+    }
+    private func shown(_ metres: Double) -> Double { miles ? metres * 3.28084 : metres }
+    private var touched: ElevationSample? {
+        spot.flatMap { at in metrics.elevationProfile.min { abs($0.distanceMetres - at) < abs($1.distanceMetres - at) } }
+    }
+
+    var body: some View {
+        if metrics.elevationProfile.count >= 2 {
+            let range = altitudes, room = max(5, (range.high - range.low) * 0.12)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Höhenprofil").font(.headline)
+                    Spacer()
+                    Text(touched.map { "\(LHFormat.altitude($0.altitudeMetres, miles: miles)) bei \(LHFormat.distance($0.distanceMetres, miles: miles))" }
+                         ?? "\(LHFormat.altitude(range.low, miles: miles)) bis \(LHFormat.altitude(range.high, miles: miles))")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Chart {
+                    ForEach(metrics.elevationProfile) { sample in
+                        AreaMark(x: .value("Strecke", sample.distanceMetres / unit),
+                                 yStart: .value("Grund", shown(range.low - room)), yEnd: .value("Höhe", shown(sample.altitudeMetres)))
+                            .foregroundStyle(.linearGradient(colors: [LHTheme.accent.opacity(0.45), LHTheme.accent.opacity(0.04)], startPoint: .top, endPoint: .bottom))
+                        LineMark(x: .value("Strecke", sample.distanceMetres / unit), y: .value("Höhe", shown(sample.altitudeMetres)))
+                            .foregroundStyle(LHTheme.accent)
+                    }
+                    if let touched {
+                        RuleMark(x: .value("Stelle", touched.distanceMetres / unit)).foregroundStyle(.orange)
+                        PointMark(x: .value("Stelle", touched.distanceMetres / unit), y: .value("Höhe", shown(touched.altitudeMetres))).foregroundStyle(.orange)
+                    }
+                }
+                .chartYScale(domain: shown(range.low - room)...shown(range.high + room))
+                .chartXSelection(value: spotBinding(unit, $spot))
+                .frame(height: 170)
+            }
+            .trackerCard()
+        }
+    }
+}
+
+/// Charts count in kilometres or miles.
+@MainActor
+private func spotBinding(_ unit: Double, _ spot: Binding<Double?>) -> Binding<Double?> {
+    Binding(get: { spot.wrappedValue.map { $0 / unit } }, set: { spot.wrappedValue = $0.map { $0 * unit } })
+}
+
 struct SplitsCard: View {
     let insights: TrackInsights.Result
     let miles: Bool
+    @Binding var spot: Double?
     @State private var all = false
+
+    private var touched: TrackInsights.SpeedSample? {
+        spot.flatMap { at in insights.speeds.min { abs($0.metres - at) < abs($1.metres - at) } }
+    }
 
     private var unit: Double { miles ? 1609.344 : 1000 }
     private var fastest: Int? {
@@ -90,12 +167,23 @@ struct SplitsCard: View {
     var body: some View {
         if insights.speeds.count >= 2 {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Tempoprofil").font(.headline)
-                Chart(insights.speeds) { sample in
-                    LineMark(x: .value(miles ? "mi" : "km", sample.metres / unit),
-                             y: .value(miles ? "mph" : "km/h", sample.speed * 3600 / unit))
-                        .interpolationMethod(.monotone).foregroundStyle(LHTheme.accent)
+                HStack {
+                    Text("Tempoprofil").font(.headline)
+                    Spacer()
+                    if let touched {
+                        Text("\(LHFormat.speed(touched.speed * 3.6, miles: miles)) bei \(LHFormat.distance(touched.metres, miles: miles))")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                 }
+                Chart {
+                    ForEach(insights.speeds) { sample in
+                        LineMark(x: .value(miles ? "mi" : "km", sample.metres / unit),
+                                 y: .value(miles ? "mph" : "km/h", sample.speed * 3600 / unit))
+                            .interpolationMethod(.monotone).foregroundStyle(LHTheme.accent)
+                    }
+                    if let touched { RuleMark(x: .value("Stelle", touched.metres / unit)).foregroundStyle(.orange) }
+                }
+                .chartXSelection(value: spotBinding(unit, $spot))
                 .chartYAxisLabel(miles ? "mph" : "km/h")
                 .chartXAxisLabel(miles ? "mi" : "km")
                 .frame(height: 150)
@@ -330,10 +418,21 @@ struct DaysView: View {
                     }
                 }
                 .foregroundStyle(.secondary)
+                NavigationLink { YearReliefView() } label: {
+                    HStack {
+                        Label("Jahresgebirge in 3D", systemImage: "mountain.2.fill").font(.headline)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle()).trackerCard()
+                }
+                .buttonStyle(PressableStyle())
                 if result.missing > 0 {
                     Text("\(result.missing) Strecken sind noch nicht auf diesem iPhone. Gleiche im WLAN ab.").font(.caption).foregroundStyle(.orange)
                 }
             }
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
             .padding()
             .padding(.bottom, 72)
         }
@@ -473,6 +572,10 @@ private struct GoalsEditor: View {
 struct HeatmapView: UIViewRepresentable {
     let layers: [MKMultiPolyline]
     let focus: MKMapRect
+    /// Counts the wishes to see everything.
+    var fits = 0
+    /// Room for the bar of the running recording, so that Apple's mark stays visible.
+    var lift: CGFloat = 0
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
@@ -482,10 +585,17 @@ struct HeatmapView: UIViewRepresentable {
         quiet.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = quiet
         map.showsUserLocation = true
+        map.showsCompass = false
         return map
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
+        map.layoutMargins.bottom = 8 + lift
+        if context.coordinator.fits != fits {
+            context.coordinator.fits = fits
+            let all = layers.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
+            if !all.isNull { map.setVisibleMapRect(all, edgePadding: UIEdgeInsets(top: 120, left: 30, bottom: 110, right: 70), animated: true) }
+        }
         guard context.coordinator.shown.map(ObjectIdentifier.init) != layers.map(ObjectIdentifier.init) else { return }
         map.removeOverlays(map.overlays)
         map.addOverlays(layers, level: .aboveRoads)
@@ -499,6 +609,7 @@ struct HeatmapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var shown: [MKMultiPolyline] = []
+        var fits = 0
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             guard let lines = overlay as? MKMultiPolyline else { return MKOverlayRenderer(overlay: overlay) }
