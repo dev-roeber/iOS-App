@@ -93,14 +93,18 @@ def ribbon(w0, w1, grow=0.0):
 way = ribbon(84, 5).intersection(window.buffer(-13))
 casing = ribbon(84, 5, 13).intersection(window.buffer(2))
 
-# Höhenlinien im Hintergrund
-_g = np.linspace(-20, S + 20, 180)
-_x, _y = np.meshgrid(_g, _g)
-_z = (1.25 * np.exp(-(((_x - 120) / 300)**2 + ((_y - 190) / 260)**2)) + 1.1 * np.exp(-(((_x - 930) / 260)**2 + ((_y - 800) / 330)**2))
-      + .8 * np.exp(-(((_x - 90) / 230)**2 + ((_y - 900) / 240)**2)) + .75 * np.exp(-(((_x - 900) / 260)**2 + ((_y - 120) / 200)**2))
-      + .07 * np.sin(_x / 77 + _y / 131) + .06 * np.cos(_y / 69 - _x / 149))
-_c = contour_generator(_x, _y, _z)
-contours = unary_union([LineString(l).buffer(3.2) for v in np.arange(.2, 1.35, .135) for l in _c.lines(v) if len(l) > 12]).intersection(box(0, 0, S, S))
+def contour_lines(lo=0, hi=S, width=3.2):
+    """Höhenlinien für den Hintergrund, auch über die Fläche hinaus (Android verschiebt die Ebenen)."""
+    g = np.linspace(lo - 20, hi + 20, int((hi - lo + 40) / 6))
+    x, y = np.meshgrid(g, g)
+    z = (1.25 * np.exp(-(((x - 120) / 300)**2 + ((y - 190) / 260)**2)) + 1.1 * np.exp(-(((x - 930) / 260)**2 + ((y - 800) / 330)**2))
+         + .8 * np.exp(-(((x - 90) / 230)**2 + ((y - 900) / 240)**2)) + .75 * np.exp(-(((x - 900) / 260)**2 + ((y - 120) / 200)**2))
+         + .07 * np.sin(x / 77 + y / 131) + .06 * np.cos(y / 69 - x / 149))
+    c = contour_generator(x, y, z)
+    return unary_union([LineString(l).buffer(width) for v in np.arange(.2, 1.35, .135) for l in c.lines(v) if len(l) > 12]).intersection(box(lo, lo, hi, hi))
+
+
+contours = contour_lines()
 
 
 def path(geom, m=(1, 0, 0), digits=1, tol=.12):
@@ -108,7 +112,7 @@ def path(geom, m=(1, 0, 0), digits=1, tol=.12):
     geom = geom.simplify(tol)
     polys = geom.geoms if isinstance(geom, MultiPolygon) or hasattr(geom, 'geoms') else [geom]
     k, dx, dy = m
-    f = lambda v: f'{v:.{digits}f}'.rstrip('0').rstrip('.') or '0'
+    f = lambda v: f'{round(v, digits):g}' if digits else f'{v:.0f}'
     out = []
     for p in polys:
         if p.geom_type != 'Polygon' or p.area < 1:
@@ -144,7 +148,7 @@ NIGHT = dict(bg=('#173A2E', '#050F0C', 0, 1024), contours='#7BE0AE',
 LAND = ['scene', 'stars', 'sun', 'moon', 'mountain2', 'shade2', 'snow2', 'snow2_shade', 'mountain', 'shade', 'snow', 'snow_shade', 'hill1', 'hill2', 'trees', 'hill3']
 
 
-def svg(names, colors, size=S, bg=False, contour_opacity=.16, extra=''):
+def svg(names, colors, size=S, bg=False, contour_opacity=.16, digits=1, tol=.12):
     defs, body = [], []
 
     def paint(name):
@@ -158,5 +162,5 @@ def svg(names, colors, size=S, bg=False, contour_opacity=.16, extra=''):
     for n in names:
         if n in colors:
             o = f' fill-opacity="{contour_opacity}"' if n == 'contours' and contour_opacity < 1 else ''
-            body.append(f'<path fill="{paint(n)}"{o} fill-rule="evenodd" d="{path(SHAPES[n])}"/>')
-    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {S} {S}"><defs>{"".join(defs)}</defs>{extra}{"".join(body)}</svg>\n'
+            body.append(f'<path fill="{paint(n)}"{o} fill-rule="evenodd" d="{path(SHAPES[n], digits=digits, tol=tol)}"/>')
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {S} {S}"><defs>{"".join(defs)}</defs>{"".join(body)}</svg>\n'
