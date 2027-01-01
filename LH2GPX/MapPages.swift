@@ -280,6 +280,7 @@ struct PeriodView: View {
 struct HereView: View {
     let place: MapPlace
     let book: MapBook
+    let loading: Bool
     let open: (Date) -> Void
     @EnvironmentObject private var sync: SyncModel
     @Environment(\.dismiss) private var dismiss
@@ -312,7 +313,7 @@ struct HereView: View {
             .scrollContentBackground(.hidden)
             .background(LHTheme.bg)
             .overlay {
-                if days == nil { ProgressView() } else if days?.isEmpty == true {
+                if days == nil || loading && days?.isEmpty == true { ProgressView() } else if days?.isEmpty == true {
                     ContentUnavailableView("Kein Weg gefunden", systemImage: "mappin.slash",
                                            description: Text("Im Umkreis von \(LHFormat.distance(place.reach, miles: sync.usesMiles)) ist auf diesem Gerät kein Weg."))
                 }
@@ -321,7 +322,8 @@ struct HereView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
         }
-        .task {
+        // Again when the ways arrive only after the page has opened.
+        .task(id: book.ways.count) {
             let book = book, place = place
             days = await Task.detached(priority: .userInitiated) { book.visits(lat: place.lat, lon: place.lon, within: place.reach) }.value
         }

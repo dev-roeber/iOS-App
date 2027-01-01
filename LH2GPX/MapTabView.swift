@@ -335,7 +335,7 @@ struct MapTabView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { self.page = nil } } }
             }
         case .here(let place):
-            HereView(place: place, book: book) { day in
+            HereView(place: place, book: book, loading: loading) { day in
                 span = MapSpan(day: day, calendar: .current)
                 self.page = nil
             }
