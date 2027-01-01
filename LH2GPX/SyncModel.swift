@@ -132,9 +132,22 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 !old.photos.isEmpty || !old.zones.isEmpty || !old.settings.isEmpty
             store = try (DeviceKey.absent && hasAccountData) ? current.separateWorkspace() : current
         } catch { message = "Lokaler Speicher noch nicht verfügbar."; return }
+        adoptLegacyTracks(in: support)
         state = store?.state ?? SyncState()
         message = state.lastError ?? (state.lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen")
         loadCachedStats()
+    }
+
+    /// Once after the update from version 1.x.
+    private func adoptLegacyTracks(in support: URL) {
+        let done = "legacy.tracks.adopted", file = LegacyTracks.file(in: support)
+        guard let store, !UserDefaults.standard.bool(forKey: done) else { return }
+        if FileManager.default.fileExists(atPath: file.path) {
+            // Unreadable now, for example before the first unlock: try again at the next launch.
+            guard let data = try? Data(contentsOf: file), let tracks = try? LegacyTracks.read(data),
+                  (try? store.adopt(tracks)) != nil else { return }
+        }
+        UserDefaults.standard.set(true, forKey: done)
     }
 
     /// At launch, when the app becomes active and after the first unlock of the phone.

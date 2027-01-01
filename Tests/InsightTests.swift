@@ -149,4 +149,27 @@ final class InsightTests: XCTestCase {
         XCTAssertNil(store.state.name(of: track))
         XCTAssertEqual(store.state.names, [unknown: "Später"])
     }
+
+    func testRecordingsOfVersionOneAreTakenOverOnce() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try SyncStore(root: root)
+        let id = UUID()
+        func point(_ time: String, _ lat: Double, _ more: String = "") -> String {
+            "{\"latitude\":\(lat),\"longitude\":8.2,\"timestamp\":\"2026-05-01T10:00:\(time)Z\",\"horizontalAccuracyM\":8\(more)}"
+        }
+        let head = "\"dayKey\":\"2026-05-01\",\"distanceM\":9,\"captureMode\":\"backgroundAlways\",\"startedAt\":\"2026-05-01T10:00:00Z\",\"endedAt\":\"2026-05-01T10:01:00Z\""
+        let points = [point("10", 53.11), point("00", 53.1, ",\"altitudeM\":12.5,\"verticalAccuracyM\":3"), point("10", 53.12), point("20", 99)]
+        let data = Data("""
+            {"schemaVersion":1,"tracks":[{"id":"\(id)",\(head),"points":[\(points.joined(separator: ","))]},{"id":"\(UUID())",\(head),"points":[]}]}
+            """.utf8)
+        let tracks = try LegacyTracks.read(data)
+        XCTAssertEqual(tracks.map(\.id), [id])
+        XCTAssertEqual(tracks[0].fixes.map(\.lat), [53.1, 53.11])
+        XCTAssertEqual(tracks[0].fixes[0].altitude, 12.5)
+        XCTAssertEqual(try store.adopt(tracks), 1)
+        XCTAssertEqual(try store.adopt(tracks), 0)
+        XCTAssertEqual(store.localRecordings().map(\.id), [id])
+        XCTAssertThrowsError(try LegacyTracks.read(Data("{}".utf8)))
+    }
 }

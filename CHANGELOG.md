@@ -14,6 +14,9 @@ Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
 - Datenschutz-Datei um „Andere Benutzerinhalte“ ergänzt, weil selbst vergebene Streckennamen jetzt ins Webkonto gehen.
 - KML und GeoJSON aus anderen Apps öffnen, bisher nur GPX, XML und JSON.
 
+**Update von Version 1.x**
+- Aufgezeichnete Strecken der alten App erscheinen beim ersten Start als Aufnahmen auf dem iPhone und gehen wie andere Aufnahmen ins verbundene Webkonto. Importierte Dateien werden nicht übernommen.
+
 **Behoben**
 - Statistiken früherer Jahre blieben nach Importen auf dem alten Stand.
 - Namen aus importierten Dateien gingen verloren; der Name einer Strecke fehlte im Titel und im Export.
