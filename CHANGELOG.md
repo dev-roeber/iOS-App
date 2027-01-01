@@ -1,5 +1,10 @@
 # Änderungen
 
+## 01.01.2027 · App-Icon wie Android
+
+- Gleiches Icon wie die Android-App (Kartenpin mit Bergen auf Grün), aus deren Vektordatei in 1024 × 1024 gerendert.
+- Store-Bilder ohne Mitteilungsdialog, dazu ein Bild der Statistik.
+
 ## 31.12.2026 · Akku-Automatik, Protokoll, automatischer Start, Rückblick, gemeinsame Mitteilungen
 
 **Aufnahme**
