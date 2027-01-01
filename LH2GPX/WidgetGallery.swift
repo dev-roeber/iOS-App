@@ -13,9 +13,10 @@ struct WidgetGallery: View {
     private let empty = WidgetMoment(date: Date(), data: nil)
     private var page: Int { UserDefaults.standard.integer(forKey: "page") }
 
-    private func state(live: Bool, finished: Bool = false) -> RecordingAttributes.ContentState {
+    private func state(live: Bool, finished: Bool = false, paused: Bool = false) -> RecordingAttributes.ContentState {
         .init(distance: 12_840, points: 842, ascent: 214, speed: 5.4, altitude: 712, live: live, waiting: 0, profile: "Sport",
-              route: WidgetSnapshot.example().latest!.shape, finished: finished ? Date() : nil)
+              route: WidgetSnapshot.example().latest!.shape, finished: finished ? Date() : nil,
+              pausedAt: paused ? Date().addingTimeInterval(-300) : nil)
     }
 
     private func box(_ width: CGFloat, _ height: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
@@ -45,7 +46,7 @@ struct WidgetGallery: View {
                     box(338, 354) { DistanceWidgetView(moment: idle, family: .systemLarge, period: .year) }
                 default:
                     ForEach([0, 1, 2], id: \.self) { index in
-                        ActivityCard(startedAt: Date().addingTimeInterval(-4210), state: state(live: index == 1, finished: index == 2))
+                        ActivityCard(startedAt: Date().addingTimeInterval(-4210), state: state(live: index == 1, finished: index == 2, paused: index == 0))
                             .background(Color(red: 0.06, green: 0.22, blue: 0.17), in: RoundedRectangle(cornerRadius: 22))
                     }
                     IslandBottom(state: state(live: true)).padding().foregroundStyle(.white)

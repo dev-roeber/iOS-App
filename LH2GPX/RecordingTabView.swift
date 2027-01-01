@@ -104,7 +104,7 @@ struct RecordingTabView: View {
     private var statusHero: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label(model.tracking ? "AUFNAHME AKTIV" : "BEREIT", systemImage: model.tracking ? "record.circle.fill" : "mountain.2.fill")
+                Label(model.pausedAt != nil ? "PAUSIERT" : model.tracking ? "AUFNAHME AKTIV" : "BEREIT", systemImage: model.tracking ? "record.circle.fill" : "mountain.2.fill")
                     .font(.caption.bold()).tracking(1.1)
                     .foregroundStyle(model.tracking ? Color.orange : Color.mint)
                 Spacer()
@@ -219,6 +219,21 @@ struct RecordingTabView: View {
             .disabled(!model.storageReady || model.requestingPermission || model.measuring || model.singleSending)
             .accessibilityIdentifier("tracking.toggle")
 
+            if model.tracking {
+                Button {
+                    if model.pausedAt == nil { model.pause() } else { model.resume() }
+                } label: {
+                    Label(model.pausedAt == nil ? "Pause" : "Weiter", systemImage: model.pausedAt == nil ? "pause.fill" : "play.fill")
+                        .frame(maxWidth: .infinity).padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("tracking.pause")
+                if model.pausedAt != nil {
+                    Text("Während der Pause werden keine Punkte gespeichert. Nach 12 Stunden endet die Aufnahme von selbst.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
             if sync.paired {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -241,8 +256,7 @@ struct RecordingTabView: View {
 
     private var liveMetricsGrid: some View {
         TimelineView(.periodic(from: .now, by: 1.0)) { context in
-            let end = model.tracking ? context.date : (model.sessionEnd ?? context.date)
-            let elapsed = model.sessionStart.map { max(0, end.timeIntervalSince($0)) } ?? 0
+            let elapsed = model.elapsed(at: context.date)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 metricTile("Dauer", value: LHFormat.duration(elapsed), icon: "clock")
                 metricTile("In Bewegung", value: LHFormat.duration(model.meter.movingSeconds), icon: "figure.walk")

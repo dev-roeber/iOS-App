@@ -18,8 +18,10 @@ for page in 0 1 2; do
     xcrun simctl io "$device" screenshot "widgets/page-$page.png"
 done
 xcrun simctl location "$device" start --speed=20 --interval=1 53.14,8.21 53.16,8.23 53.18,8.21
-xcrun simctl launch --terminate-running-process "$device" "$id" "${de[@]}" -startRecording -noQuestions >/dev/null
-sleep 40
+xcrun simctl launch --terminate-running-process "$device" "$id" "${de[@]}" -startRecording -noQuestions -pause >/dev/null
+sleep 24
+xcrun simctl io "$device" screenshot widgets/paused.png
+sleep 16
 xcrun simctl io "$device" screenshot widgets/app.png
 xcrun simctl launch "$device" com.apple.Preferences >/dev/null
 sleep 6
@@ -52,11 +54,25 @@ shot import -tab 1 -importFile "$PWD/widgets/year.gpx"
 state="$(xcrun simctl get_app_container "$device" "$id" data)/Library/Application Support/WebkontoSyncV1/state.json"
 for _ in $(seq 20); do grep -q '"outbox":\[{' "$state" && break; sleep 3; done
 shot stats -tab 2
+shot heat -tab 1 -heat YES
+shot track -showLocal YES
+shot splits -showLocal YES -page splits
+shot days -showLocal YES -page days
+shot share -showLocal YES -page share
 shot day -openLink "day=$last"
 shot month -openLink "month=${last%-*}"
 shot log -openLink log
 shot notices -openLink list
 shot account -tab 3
+logs="$(xcrun simctl get_app_container "$device" "$id" data)/Library/Application Support/RecordingLogs"
+python3 - "$logs" <<'PY'
+import glob,json,sys
+found=[json.load(open(f)) for f in glob.glob(sys.argv[1]+"/*.json")]
+log=max(found,key=lambda l:l["startedAt"])
+kinds=[e["kind"] for e in log["events"]]
+assert "paused" in kinds and "continued" in kinds and 10<log["pausedSeconds"]<25, log
+print("OK: pause", round(log["pausedSeconds"],1), "s", kinds)
+PY
 data="$(xcrun simctl get_app_container "$device" "$id" data)/Library/Application Support"
 python3 -c '
 import json,sys

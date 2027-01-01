@@ -1,5 +1,28 @@
 # Änderungen
 
+## 01.01.2027 · Pause, Abschnitte, Tempofarben, Heatmap, Kalender, Ziele, Bild teilen
+
+Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
+
+**Neu**
+- „Pause“ und „Weiter“ in der App, auf dem Sperrbildschirm, in der Dynamic Island und per Siri. In der Pause speichert die App keine Punkte; Zeit und Weg zählen nicht, die Karte zeichnet keine Linie darüber. Nach 12 Stunden endet die Aufnahme.
+- Strecke: Tempofarben in fünf Stufen, Tempoprofil und „Abschnitte“ je Kilometer oder Meile mit Zeit, Tempo und Aufstieg.
+- Karte: Zeitraum (neueste 60, ein Jahr, alle Wege), „Heatmap“ und geneigte 3D-Ansicht. Auch Aufnahmen, die noch nicht im Webkonto sind, erscheinen.
+- Statistik: „Tage“ als Kalender und Ziele je Woche und Monat (`goal_week`, `goal_month` in den Kontoeinstellungen, in Metern).
+- „Bild teilen“ mit Karte und Werten (1080 × 1350). Start und Ziel fehlen ab Werk auf je 200 m, Privatzonen immer.
+- Namen von Strecken gelten im ganzen Webkonto, sobald der Server sie annimmt (`names` in `POST /sync/changes`). Bis dahin bleiben sie auf dem iPhone.
+- KML und GeoJSON aus anderen Apps öffnen, bisher nur GPX, XML und JSON.
+
+**Behoben**
+- Statistiken früherer Jahre blieben nach Importen auf dem alten Stand.
+- Namen aus importierten Dateien gingen verloren; der Name einer Strecke fehlte im Titel und im Export.
+- Automatisch gestartete Aufnahmen unter 300 m werden verworfen, wenn sie von selbst enden.
+
+**Schneller**
+- Importe schreiben den Abgleichstand einmal je Datei statt einmal je Strecke.
+- Fotolisten werden nur nach Änderungen neu gebildet, Vorschaubilder direkt in klein gelesen.
+- Die laufende Linie auf der Karte hat höchstens rund 1.500 Punkte; der Rückblick liest Dateien im Hintergrund.
+
 ## 31.12.2026 · Akku-Automatik, Protokoll, automatischer Start, Rückblick, gemeinsame Mitteilungen
 
 **Aufnahme**

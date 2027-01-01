@@ -77,24 +77,43 @@ struct StopButton: View {
     }
 }
 
+struct PauseButton: View {
+    let paused: Bool
+
+    var body: some View {
+        Button(intent: PauseRecordingIntent()) {
+            Image(systemName: paused ? "play.fill" : "pause.fill").font(.subheadline.weight(.semibold))
+        }
+        .tint(paused ? WidgetStyle.mint : .gray)
+        .buttonStyle(.borderedProminent)
+        .accessibilityLabel(paused ? "Aufnahme fortsetzen" : "Aufnahme pausieren")
+    }
+}
+
 // MARK: - Live Activity
 
 extension RecordingAttributes.ContentState {
     func headline(stale: Bool) -> String {
         if finished != nil { return "Aufnahme beendet" }
+        if pausedAt != nil { return "Pausiert" }
         if stale || searching { return "Warte auf GPS" }
         if live { return waiting > 20 ? "Live · \(waiting) warten" : "Live" }
         return profile
     }
     func symbol(stale: Bool) -> String {
         if finished != nil { return "checkmark.circle.fill" }
+        if pausedAt != nil { return "pause.circle.fill" }
         if stale || searching { return "location.slash.fill" }
         return live ? "antenna.radiowaves.left.and.right" : "record.circle.fill"
     }
     func color(stale: Bool) -> Color {
         if finished != nil { return WidgetStyle.mint }
+        if pausedAt != nil { return .yellow }
         return stale || searching ? .yellow : (live ? .orange : .red)
     }
+    /// The running clock leaves out the pauses: it begins later by their length.
+    func clockStart(_ start: Date) -> Date { start.addingTimeInterval(pausedSeconds ?? 0) }
+    var clockEnd: Date? { finished ?? pausedAt }
     var distanceText: String { LHFormat.distance(distance, miles: miles) }
     var speedText: String { speed.map { LHFormat.speed($0 * 3.6, miles: miles) } ?? "–" }
     var ascentText: String { LHFormat.altitude(ascent, miles: miles) }
@@ -135,7 +154,7 @@ struct ActivityCard: View {
                 ActivityHeadline(state: state, stale: stale)
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(state.distanceText).font(.title.bold()).monospacedDigit().contentTransition(.numericText())
-                    RunningTime(since: startedAt, end: state.finished).font(.title3.weight(.medium)).opacity(0.85)
+                    RunningTime(since: state.clockStart(startedAt), end: state.clockEnd).font(.title3.weight(.medium)).opacity(0.85)
                 }
                 .lineLimit(1).minimumScaleFactor(0.7)
                 ActivityMetrics(state: state)
@@ -143,7 +162,9 @@ struct ActivityCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 8) {
                 if !state.route.isEmpty { RouteSketch(values: state.route).frame(width: 70, height: 56) }
-                if state.finished == nil { StopButton() }
+                if state.finished == nil {
+                    HStack(spacing: 6) { PauseButton(paused: state.pausedAt != nil); StopButton() }
+                }
             }
         }
         .padding(14)
@@ -161,7 +182,7 @@ struct ActivitySmall: View {
         VStack(alignment: .leading, spacing: 4) {
             ActivityHeadline(state: state, stale: stale)
             Text(state.distanceText).font(.title2.bold()).monospacedDigit()
-            RunningTime(since: startedAt, end: state.finished).font(.subheadline)
+            RunningTime(since: state.clockStart(startedAt), end: state.clockEnd).font(.subheadline)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(10)
@@ -178,7 +199,10 @@ struct IslandBottom: View {
             if !state.route.isEmpty { RouteSketch(values: state.route, width: 2.5).frame(width: 46, height: 42) }
             ActivityMetrics(state: state)
             Spacer(minLength: 0)
-            if state.finished == nil { StopButton() }
+            if state.finished == nil {
+                PauseButton(paused: state.pausedAt != nil)
+                StopButton().labelStyle(.iconOnly)
+            }
         }
         .padding(.top, 4)
     }
@@ -203,7 +227,7 @@ struct RecordingWidgetView: View {
         switch family {
         case .accessoryInline:
             if let running {
-                Label { RunningTime(since: running.startedAt) } icon: { Image(systemName: "record.circle.fill") }
+                Label { RunningTime(since: running.startedAt.addingTimeInterval(running.pausedSeconds ?? 0), end: running.pausedAt) } icon: { Image(systemName: "record.circle.fill") }
             } else {
                 Label("Heute \(LHFormat.distance(today, miles: miles))", systemImage: "location.fill")
             }
@@ -213,7 +237,7 @@ struct RecordingWidgetView: View {
                 VStack(spacing: 1) {
                     Image(systemName: running == nil ? "record.circle" : "record.circle.fill").font(.title3).widgetAccentable()
                     if let running {
-                        RunningTime(since: running.startedAt).font(.caption2).multilineTextAlignment(.center).minimumScaleFactor(0.6)
+                        RunningTime(since: running.startedAt.addingTimeInterval(running.pausedSeconds ?? 0), end: running.pausedAt).font(.caption2).multilineTextAlignment(.center).minimumScaleFactor(0.6)
                     } else {
                         Text("Start").font(.caption2)
                     }
@@ -226,7 +250,7 @@ struct RecordingWidgetView: View {
                       systemImage: running == nil ? "location.fill" : "record.circle.fill")
                     .font(.caption.weight(.semibold)).widgetAccentable()
                 if let running {
-                    RunningTime(since: running.startedAt).font(.headline)
+                    RunningTime(since: running.startedAt.addingTimeInterval(running.pausedSeconds ?? 0), end: running.pausedAt).font(.headline)
                     Text("\(LHFormat.distance(running.distance, miles: miles)) · \(running.profile)").font(.caption)
                 } else {
                     Text("Heute \(LHFormat.distance(today, miles: miles))").font(.headline)
@@ -251,7 +275,7 @@ struct RecordingWidgetView: View {
                 .font(.caption.weight(.bold))
                 .foregroundStyle(running == nil ? WidgetStyle.mint : .orange).widgetAccentable()
             if let running {
-                RunningTime(since: running.startedAt).font(.title2.bold())
+                RunningTime(since: running.startedAt.addingTimeInterval(running.pausedSeconds ?? 0), end: running.pausedAt).font(.title2.bold())
                 // The timer counts on, the distance is as old as the last update of the widget.
                 Text("\(LHFormat.distance(running.distance, miles: miles)) um \(moment.data!.updated.formatted(date: .omitted, time: .shortened))")
                     .font(.caption).opacity(0.85)
