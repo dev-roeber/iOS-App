@@ -504,7 +504,7 @@ struct HeatmapView: UIViewRepresentable {
             guard let lines = overlay as? MKMultiPolyline else { return MKOverlayRenderer(overlay: overlay) }
             let renderer = MKMultiPolylineRenderer(multiPolyline: lines)
             // One layer alone is dark orange, several on top of each other turn bright yellow.
-            renderer.strokeColor = UIColor(red: 1, green: 0.42, blue: 0.10, alpha: 0.42)
+            renderer.strokeColor = UIColor(red: 1, green: 0.42, blue: 0.10, alpha: 0.6)
             renderer.lineWidth = 3
             renderer.lineJoin = .round
             renderer.blendMode = .plusLighter

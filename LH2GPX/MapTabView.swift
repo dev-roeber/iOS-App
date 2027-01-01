@@ -14,6 +14,7 @@ struct MapTabView: View {
         let coordinates: [CLLocationCoordinate2D]
     }
 
+    @Environment(\.colorScheme) private var scheme
     @State private var camera: MapCameraPosition = .automatic
     @State private var lines: [MapTrackLine] = []
     @State private var showTracksSheet = false
@@ -50,6 +51,7 @@ struct MapTabView: View {
     @State private var period = 0
     @State private var heat = UserDefaults.standard.bool(forKey: "heat")
     @State private var localYears: Set<Int> = []
+    @State private var localCount = 0
     @State private var heatLayers: [MKMultiPolyline] = []
     @State private var heatFocus = MKMapRect.null
     @State private var loadingLines = false
@@ -75,6 +77,8 @@ struct MapTabView: View {
         let calendar = Calendar.current
         return localYears.union(sync.state.tracks.values.compactMap { $0.last.map { calendar.component(.year, from: $0) } }).sorted(by: >)
     }
+
+    private var trackCount: Int { sync.state.tracks.count + localCount }
 
     private var periodLabel: String { period == 0 ? "Neueste" : period == -1 ? "Alle Wege" : String(period) }
 
@@ -147,6 +151,7 @@ struct MapTabView: View {
                     MapCompass()
                     MapScaleView()
                 }
+                .safeAreaPadding(.top, 52)
                 .onMapCameraChange(frequency: .onEnd) { view.camera = $0.camera }
                 }
 
@@ -154,9 +159,9 @@ struct MapTabView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Button { showTracksSheet = true } label: {
-                            pill("list.bullet", "\(sync.state.tracks.count) Strecken")
+                            pill("list.bullet", "\(trackCount) Strecken")
                         }
-                        .accessibilityLabel("Liste mit \(sync.state.tracks.count) Strecken")
+                        .accessibilityLabel("Liste mit \(trackCount) Strecken")
                         Menu {
                             Picker("Zeitraum", selection: $period) {
                                 Text("Neueste").tag(0)
@@ -168,7 +173,7 @@ struct MapTabView: View {
                         Button { heat.toggle() } label: { pill("flame.fill", "Heatmap", on: heat) }
                             .accessibilityAddTraits(heat ? .isSelected : [])
                         if !heat {
-                            Button(action: tilt) { pill("view.3d", "3D", on: tilted) }
+                            Button(action: tilt) { pill("mountain.2.fill", "3D", on: tilted) }
                                 .accessibilityAddTraits(tilted ? .isSelected : [])
                             Button(action: cycleMapStyle) {
                                 pill(mapStyleChoice == "standard" ? "map" : "globe.europe.africa.fill", mapStyleLabel)
@@ -179,6 +184,7 @@ struct MapTabView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 12)
+                    .environment(\.colorScheme, heat ? .dark : scheme)
                 }
                 .padding(.top, 10)
             }
@@ -293,16 +299,17 @@ struct MapTabView: View {
         loadingLines = true
         defer { loadingLines = false }
         let ids = chosen, wanted = period, running = model.recordingID
-        let uploaded = Set(ids.compactMap { sync.state.tracks[$0]?.client })
+        let uploaded = Set(sync.state.tracks.values.filter(\.loaded).compactMap(\.client))
         // What is not in the Webkonto yet belongs on the map, too.
-        let found = await Task.detached(priority: .userInitiated) { () -> ([[TrackPoint]], Set<Int>) in
+        let found = await Task.detached(priority: .userInitiated) { () -> ([[TrackPoint]], Set<Int>, Int) in
             let calendar = Calendar.current
             let own = store.localRecordings().filter { $0.id != running && !uploaded.contains($0.id) }
             let year = { (r: LocalRecording) in r.last.map { calendar.component(.year, from: $0) } }
-            return (own.filter { wanted <= 0 || year($0) == wanted }.map(\.points), Set(own.compactMap(year)))
+            return (own.filter { wanted <= 0 || year($0) == wanted }.map(\.points), Set(own.compactMap(year)), own.count)
         }.value
         guard !Task.isCancelled else { return }
         localYears = found.1
+        localCount = found.2
         let local = wanted == 0 ? Array(found.0.prefix(60)) : found.0
         if heat {
             let tracks = await Self.read(ids, local: local, from: store, total: 120_000, most: 300)
@@ -481,7 +488,8 @@ struct LocalRecordingView: View {
     var body: some View {
         List {
             if let data, !data.sections.isEmpty {
-                TrackMap(data: data).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                TrackMap(data: data).listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 8, trailing: 4))
             }
             if let m = data?.metrics {
                 Section("Messwerte") {
