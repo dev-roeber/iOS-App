@@ -102,7 +102,7 @@ struct TracksListView: View {
                     ForEach(own) { recording in
                         NavigationLink { LocalRecordingView(recording: recording) } label: {
                             TrackRow(id: recording.id, title: sync.state.names?[recording.id] ?? date(recording.first),
-                                     detail: recording.rejected ? "Vom Server abgelehnt" : "Nur auf diesem iPhone",
+                                     detail: recording.rejected ? "Vom Server abgelehnt" : "Nur auf diesem Gerät",
                                      count: recording.points.count, tint: recording.rejected ? .red : .orange) { recording.points }
                         }
                     }

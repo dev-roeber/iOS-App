@@ -85,7 +85,7 @@ struct ReliefScene: UIViewRepresentable {
         var turns = false
         var updates: (any Cancellable)?
         var onTap: ((String) -> Void)?
-        private var yaw: Float = -0.5, pitch: Float = 0.72, distance: Float = 18
+        private var yaw: Float = -0.5, pitch: Float = 0.72, distance: Float = 20
 
         /// The model has to fit into the narrower side, which is seen at 40 degrees.
         func fit(_ size: CGSize) {
