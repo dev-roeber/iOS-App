@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 /// Tab 3: Complete server-backed statistics across all synced data ("Alle Daten") and individual years.
@@ -6,6 +5,7 @@ import SwiftUI
 struct StatsTabView: View {
     @EnvironmentObject private var sync: SyncModel
     @State private var selectedYear: Int = 0
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private static let monthLabels = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
     private static let fullMonthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni",
@@ -57,31 +57,45 @@ struct StatsTabView: View {
                                 }
                             } else {
                                 sourceNote
-                                overviewCard
-                                GoalsCard()
-                                NavigationLink { DaysView() } label: {
-                                    HStack {
-                                        Label("Tage im Kalender", systemImage: "calendar").font(.headline)
-                                        Spacer()
-                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                                CardColumns {
+                                    overviewCard
+                                    GoalsCard()
+                                    NavigationLink { DaysView() } label: {
+                                        HStack {
+                                            Label("Tage im Kalender", systemImage: "calendar").font(.headline)
+                                            Spacer()
+                                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                                        }
+                                        .contentShape(Rectangle())
+                                        .trackerCard()
                                     }
-                                    .contentShape(Rectangle())
-                                    .trackerCard()
+                                    .buttonStyle(PressableStyle())
+                                    NavigationLink { YearReliefView() } label: {
+                                        HStack(spacing: 12) {
+                                            Explained("Jahresgebirge in 3D", "Jeder Tag ein Berg. Drehen und antippen.")
+                                            Spacer()
+                                            Image(systemName: "mountain.2.fill").font(.title2).foregroundStyle(LHTheme.accent)
+                                        }
+                                        .contentShape(Rectangle())
+                                        .trackerCard()
+                                    }
+                                    .buttonStyle(PressableStyle())
+                                    LookBackCard()
+                                    if selectedYear == 0 {
+                                        yearsChartCard
+                                    } else {
+                                        monthsChartCard
+                                    }
+                                    weekdaysChartCard
+                                    recordsCard
+                                    modesCard
+                                    sourcesCard
+                                    placesCard
                                 }
-                                .buttonStyle(.plain)
-                                LookBackCard()
-                                if selectedYear == 0 {
-                                    yearsChartCard
-                                } else {
-                                    monthsChartCard
-                                }
-                                weekdaysChartCard
-                                recordsCard
-                                modesCard
-                                sourcesCard
-                                placesCard
                             }
                         }
+                        .animation(still ? nil : .smooth, value: selectedYear)
+                        .pageWidth()
                         .padding()
                         .padding(.bottom, 72)
                     }
@@ -191,7 +205,7 @@ struct StatsTabView: View {
                         .foregroundStyle(.secondary)
                     Text(LHFormat.distance(metres, miles: miles))
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                        .monospacedDigit()
+                        .monospacedDigit().counting(metres)
                 }
                 Spacer()
                 if selectedYear != 0 && delta != 0 {
@@ -243,67 +257,19 @@ struct StatsTabView: View {
     @ViewBuilder
     private var yearsChartCard: some View {
         let items = yearsSeries()
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Jahresvergleich (\(unitLabel))")
-                    .font(.headline)
-                Chart(items, id: \.label) { item in
-                    BarMark(
-                        x: .value("Jahr", item.label),
-                        y: .value(unitLabel, item.distance)
-                    )
-                    .foregroundStyle(LHTheme.accent.gradient)
-                    .cornerRadius(6)
-                }
-                .frame(height: 190)
-                .chartYAxisLabel(unitLabel)
-            }
-            .trackerCard()
-        }
+        if !items.isEmpty { BarsCard(title: "Jahresvergleich", items: items, unit: unitLabel) }
     }
 
     @ViewBuilder
     private var monthsChartCard: some View {
         let items = monthsSeries()
-        if items.contains(where: { $0.distance > 0 }) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Monatsverlauf \(selectedYear) (\(unitLabel))")
-                    .font(.headline)
-                Chart(items, id: \.index) { item in
-                    BarMark(
-                        x: .value("Monat", item.label),
-                        y: .value(unitLabel, item.distance)
-                    )
-                    .foregroundStyle(LHTheme.accent.gradient)
-                    .cornerRadius(5)
-                }
-                .frame(height: 190)
-                .chartYAxisLabel(unitLabel)
-            }
-            .trackerCard()
-        }
+        if items.contains(where: { $0.value > 0 }) { BarsCard(title: "Monate \(String(selectedYear))", items: items, unit: unitLabel) }
     }
 
     @ViewBuilder
     private var weekdaysChartCard: some View {
         let items = weekdaysSeries()
-        if items.contains(where: { $0.distance > 0 }) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Wochentage (\(unitLabel))")
-                    .font(.headline)
-                Chart(items, id: \.index) { item in
-                    BarMark(
-                        x: .value("Tag", item.label),
-                        y: .value(unitLabel, item.distance)
-                    )
-                    .foregroundStyle(Color.teal.gradient)
-                    .cornerRadius(5)
-                }
-                .frame(height: 160)
-                .chartYAxisLabel(unitLabel)
-            }
-            .trackerCard()
-        }
+        if items.contains(where: { $0.value > 0 }) { BarsCard(title: "Wochentage", items: items, unit: unitLabel, height: 160) }
     }
 
     // MARK: - Records, Modes, Sources, Places
@@ -453,7 +419,6 @@ struct StatsTabView: View {
 
     // MARK: - JSON extraction helpers
 
-    private struct ChartEntry { let index: Int; let label: String; let distance: Double }
     private struct NamedValue { let key: String; let value: Double }
     private struct PlaceRow: Identifiable {
         let id: String
@@ -477,7 +442,7 @@ struct StatsTabView: View {
         return nil
     }
 
-    private func yearsSeries() -> [ChartEntry] {
+    private func yearsSeries() -> [BarItem] {
         guard case .object(let map)? = data["years"] else { return [] }
         return map.compactMap { k, v -> (Int, Double)? in
             guard let y = Int(k), let m = dbl(v) else { return nil }
@@ -485,13 +450,13 @@ struct StatsTabView: View {
         }
         .sorted { $0.0 < $1.0 }
         .enumerated()
-        .map { ChartEntry(index: $0.offset, label: String($0.element.0), distance: $0.element.1) }
+        .map { BarItem(id: $0.offset, label: String($0.element.0), value: $0.element.1) }
     }
 
-    private func monthsSeries() -> [ChartEntry] {
+    private func monthsSeries() -> [BarItem] {
         guard case .array(let arr)? = data["months"] else { return [] }
         return arr.prefix(12).enumerated().map { idx, val in
-            ChartEntry(index: idx, label: Self.monthLabels[idx], distance: (dbl(val) ?? 0) / unitFactor)
+            BarItem(id: idx, label: Self.monthLabels[idx], value: (dbl(val) ?? 0) / unitFactor)
         }
     }
 
@@ -501,10 +466,10 @@ struct StatsTabView: View {
         return LHFormat.distance(m, miles: miles)
     }
 
-    private func weekdaysSeries() -> [ChartEntry] {
+    private func weekdaysSeries() -> [BarItem] {
         guard case .array(let arr)? = data["weekdays"] else { return [] }
         return arr.prefix(7).enumerated().map { idx, val in
-            ChartEntry(index: idx, label: Self.weekdayLabels[idx], distance: (dbl(val) ?? 0) / unitFactor)
+            BarItem(id: idx, label: Self.weekdayLabels[idx], value: (dbl(val) ?? 0) / unitFactor)
         }
     }
 

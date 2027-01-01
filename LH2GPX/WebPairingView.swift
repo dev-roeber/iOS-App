@@ -17,8 +17,22 @@ enum DeviceKey {
         return result as? Data
     }
     static var absent: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecItemNotFound }
-    static var present: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var known: Bool?
+    /// Views ask for this on every drawing, and each question to the keychain goes to another process.
+    static var present: Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let known { return known }
+        switch SecItemCopyMatching(query as CFDictionary, nil) {
+        case errSecSuccess: known = true
+        case errSecItemNotFound: known = false
+        default: return false // Locked before the first unlock: ask again.
+        }
+        return known ?? false
+    }
+    private static func forget() { lock.lock(); known = nil; lock.unlock() }
     static func store(_ token: Data) -> Bool {
+        defer { forget() }
         guard absent else { return false }
         var item = query
         item[kSecValueData as String] = token
@@ -36,6 +50,7 @@ enum DeviceKey {
         }
     }
     static func remove() -> Bool {
+        defer { forget() }
         UserDefaults.standard.removeObject(forKey: "deviceKey.afterFirstUnlock.v1")
         return SecItemDelete(query as CFDictionary) == errSecSuccess
     }

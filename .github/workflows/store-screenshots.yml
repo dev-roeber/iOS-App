@@ -1,13 +1,15 @@
 name: Store screenshots
 on:
   workflow_dispatch:
+    inputs:
+      kind: { type: choice, options: [all, iphone, iphone-mid, ipad], default: all }
 jobs:
   shots:
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { kind: [iphone, iphone-mid, ipad] }
+      matrix: { kind: "${{ fromJSON(inputs.kind == 'all' && '[\"iphone\",\"iphone-mid\",\"ipad\"]' || format('[\"{0}\"]', inputs.kind)) }}" }
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -project LH2GPX.xcodeproj -scheme LH2GPXWrapper -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error:|\*\* BUILD" || true

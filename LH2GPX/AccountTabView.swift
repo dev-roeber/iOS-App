@@ -4,13 +4,218 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Tab 4: Categorized account, sync, photo library, import/export, privacy zones, settings, and legacy server.
+/// Tab 4: one line per subject with its state, the details on a page of their own.
+/// Order and names are the same as in the Android app.
 @MainActor
 struct AccountTabView: View {
     @ObservedObject var model: TrackerModel
     @EnvironmentObject private var sync: SyncModel
+    @EnvironmentObject private var notices: NoticeCenter
 
+    var body: some View {
+        let check = BackgroundCheck.items(model)
+        NavigationStack {
+            List {
+                Section {
+                    row("Webkonto", sync.paired ? sync.message : "Verbinden und überall ansehen", "person.crop.circle.badge.checkmark",
+                        sync.paired ? .green : .orange) { AccountPage(model: model) }
+                }
+                Section {
+                    row("Aufnahme", "\(model.profile.title), automatischer Start \(autoStart)", "record.circle", .red) { RecordingPage(model: model) }
+                    row("Hintergrund-Check", BackgroundCheck.summary(check), "checkmark.shield", check.allSatisfy(\.ready) ? .green : .orange) {
+                        BackgroundCheckView(model: model)
+                    }
+                    row("Übertragung", sync.allowCellular ? "WLAN und Mobilfunk" : "Große Pakete nur im WLAN", "arrow.up.arrow.down", .blue) { TransferPage(model: model) }
+                }
+                Section {
+                    row("Privatsphäre", sync.state.zones.count == 1 ? "1 Privatzone" : "\(sync.state.zones.count) Privatzonen", "hand.raised.fill", .indigo) { PrivacyPage() }
+                    row("Mitteilungen", notices.unread > 0 ? "\(notices.unread) ungelesen" : "Alles gelesen", "bell.fill", .orange) { NoticesView() }
+                    row("Daten", "Importieren, exportieren, \(sync.allPhotos.count) Fotos", "folder.fill", .teal) { DataPage(model: model) }
+                }
+                Section {
+                    row("Anzeige", "\(theme), \(sync.usesMiles ? "Meilen" : "Kilometer")", "circle.lefthalf.filled", .purple) { DisplayPage() }
+                    row("Hilfe", "Kurz erklärt, Protokoll, Version", "questionmark.circle.fill", .gray) { HelpPage(model: model) }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+            .background(LHTheme.bg)
+            .navigationTitle("Konto")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var autoStart: String { model.autoStart == .off ? "aus" : model.autoStart == .ask ? "mit Nachfrage" : "an" }
+    private var theme: String {
+        switch sync.preference("theme") { case "dark": return "Dunkel"; case "light": return "Hell"; default: return "Wie iOS" }
+    }
+
+    private func row<Page: View>(_ title: String, _ state: String, _ icon: String, _ color: Color, @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink(destination: page) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.medium))
+                    Text(state).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+private extension View {
+    func settingsPage(_ title: String) -> some View {
+        scrollContentBackground(.hidden).frame(maxWidth: 720).frame(maxWidth: .infinity).background(LHTheme.bg)
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 1 Webkonto
+
+@MainActor
+private struct AccountPage: View {
+    @ObservedObject var model: TrackerModel
+    @EnvironmentObject private var sync: SyncModel
     @State private var confirmFullSync = false
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink { WebPairingView(model: model) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: sync.paired ? "checkmark.seal.fill" : "qrcode").font(.title3).foregroundStyle(sync.paired ? .green : .orange)
+                        Explained(sync.paired ? "Mit dem Webkonto verbunden" : "Mit Webkonto verbinden",
+                                  sync.paired ? "lh2gpx.devroeber.de" : "QR-Code scannen oder Einmalcode eingeben.")
+                    }
+                }
+                if let url = URL(string: "https://lh2gpx.devroeber.de/account.html") {
+                    Link(destination: url) { Label("Konto im Browser öffnen", systemImage: "safari") }
+                }
+            } footer: {
+                Text("Im Webkonto siehst du deine Wege auf jedem Gerät. Ohne Webkonto bleibt alles auf diesem iPhone.")
+            }
+            if sync.paired {
+                Section {
+                    LabeledContent("Zuletzt", value: sync.state.lastSync.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Noch nie")
+                    Text(sync.message).font(.caption).foregroundStyle(.secondary)
+                    Button { Task { await sync.sync(manual: true) } } label: { Label("Jetzt abgleichen", systemImage: "arrow.triangle.2.circlepath") }
+                        .disabled(sync.running)
+                    NavigationLink { OutboxView() } label: {
+                        LabeledContent { Text("\(sync.waiting)") } label: { Label("Wartet auf Versand", systemImage: "tray.and.arrow.up") }
+                    }
+                } header: { Text("Abgleich") } footer: {
+                    Text("Läuft von selbst. Änderungen hier erscheinen auch auf der Website und umgekehrt.")
+                }
+                Section {
+                    Button(role: .destructive) { confirmFullSync = true } label: { Label("Alles neu laden", systemImage: "arrow.clockwise.icloud") }
+                        .disabled(sync.running)
+                } footer: { Text("Hilft, wenn etwas fehlt. Was noch nicht gesendet ist, bleibt erhalten.") }
+            }
+        }
+        .settingsPage("Webkonto")
+        .alert("Alles neu laden?", isPresented: $confirmFullSync) {
+            Button("Abbrechen", role: .cancel) {}
+            Button("Neu laden", role: .destructive) { Task { await sync.forceFullSync() } }
+        } message: {
+            Text("Die Kopie auf diesem iPhone wird gelöscht und neu vom Webkonto geladen. Noch nicht Gesendetes bleibt erhalten.")
+        }
+    }
+}
+
+// MARK: - 2 Aufnahme
+
+@MainActor
+private struct RecordingPage: View {
+    @ObservedObject var model: TrackerModel
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink { ProfileListView(model: model) } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: model.profile.icon).foregroundStyle(LHTheme.accent).frame(width: 28)
+                        Explained("Profil: \(model.profile.title)", model.profile.explanation)
+                    }
+                }
+            }
+            Section {
+                Picker("Automatischer Start", selection: $model.autoStart) {
+                    Text("Aus").tag(AutoStart.Setting.off)
+                    Text("Nachfragen").tag(AutoStart.Setting.ask)
+                    Text("Starten").tag(AutoStart.Setting.start)
+                }
+                if model.autoStart != .off && !model.hasAlwaysPermission {
+                    Label("Braucht den Standort „Immer“.", systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                }
+            } footer: {
+                Text("Erkennt, wenn du losgehst oder losfährst. Die ersten 100 bis 500 m fehlen. Endet nach 20 Minuten an einem Ort und sendet nicht live.")
+            }
+            Section {
+                Toggle(isOn: $model.savesBattery) { Explained("Akku im Stand schonen", "GPS misst weniger, solange du stehst. Nicht beim Profil „Präzision“.") }
+                Toggle(isOn: $model.detectsModes) { Explained("Verkehrsmittel erkennen", "Zu Fuß, Rad oder Auto. Bleibt auf diesem iPhone.") }
+            }
+        }
+        .settingsPage("Aufnahme")
+    }
+}
+
+// MARK: - 4 Übertragung
+
+@MainActor
+private struct TransferPage: View {
+    @ObservedObject var model: TrackerModel
+    @EnvironmentObject private var sync: SyncModel
+
+    var body: some View {
+        List {
+            Section {
+                Toggle(isOn: $sync.allowCellular) { Explained("Mobilfunk für große Pakete", "Aus: Lange Strecken und Fotos warten auf WLAN.") }
+                LabeledContent("Netz", value: sync.onWiFi ? "WLAN" : "Mobilfunk oder getrennt")
+            } footer: {
+                Text("Aufnahmen werden von selbst gesichert, sobald eine Verbindung da ist. Live senden schaltest du bei der Aufnahme ein.")
+            }
+            Section {
+                NavigationLink { LegacyServerView(model: model) } label: {
+                    LabeledContent("Eigener Server", value: model.legacyServerEnabled ? "An" : "Aus")
+                }
+            } header: { Text("Erweitert") } footer: { Text("Sendet Punkte zusätzlich an eine eigene HTTPS-Adresse.") }
+        }
+        .settingsPage("Übertragung")
+    }
+}
+
+// MARK: - 5 Privatsphäre
+
+@MainActor
+private struct PrivacyPage: View {
+    @EnvironmentObject private var sync: SyncModel
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink { PrivacyZonesView() } label: { LabeledContent("Privatzonen", value: "\(sync.state.zones.count)") }
+            } footer: { Text("Zum Beispiel dein Zuhause. Punkte in diesen Bereichen werden ausgeblendet.") }
+            Section {
+                if let url = URL(string: "https://lh2gpx.devroeber.de/datenschutz.html") {
+                    Link(destination: url) { Label("Datenschutzerklärung", systemImage: "hand.raised.fill") }
+                }
+            }
+        }
+        .settingsPage("Privatsphäre")
+    }
+}
+
+// MARK: - 7 Daten
+
+@MainActor
+private struct DataPage: View {
+    @ObservedObject var model: TrackerModel
+    @EnvironmentObject private var sync: SyncModel
     @State private var importing = false
     @State private var importResultTitle = ""
     @State private var importResultMessage = ""
@@ -20,354 +225,67 @@ struct AccountTabView: View {
     @State private var exporting = false
     @State private var exportNote = ""
 
-    private var themeValue: String {
-        if case .string(let s)? = sync.state.settings["theme"] { return s }
-        return "system"
-    }
-
-    private var unitsValue: String {
-        if case .string(let s)? = sync.state.settings["units"] { return s }
-        return "km"
-    }
-
-    private var loadedTrackCount: Int {
-        sync.state.tracks.values.filter(\.loaded).count
-    }
+    private var loadedTrackCount: Int { sync.state.tracks.values.filter(\.loaded).count }
 
     var body: some View {
-        NavigationStack {
-            List {
-                webAccountSection
-                photosSection
-                importExportSection
-                privacySection
-                settingsSection
-                automaticSection
-                legacyServerSection
-            }
-            .scrollContentBackground(.hidden)
-            .background(LHTheme.bg)
-            .navigationTitle("Konto")
-            .navigationBarTitleDisplayMode(.inline)
-            .alert("Webdaten neu laden?", isPresented: $confirmFullSync) {
-                Button("Abbrechen", role: .cancel) {}
-                Button("Neu laden", role: .destructive) {
-                    Task { await sync.forceFullSync() }
-                }
-            } message: {
-                Text("Der lokale Cache wird geleert und komplett neu vom Server geladen. Offene Einträge im Ausgangskorb bleiben erhalten.")
-            }
-            .alert(importResultTitle, isPresented: $showImportAlert) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(importResultMessage)
-            }
-            .fileImporter(
-                isPresented: $importing,
-                allowedContentTypes: [.data, .json, .xml, .commaSeparatedText],
-                allowsMultipleSelection: true
-            ) { result in
-                handleImport(result)
-            }
-        }
-    }
-
-    // MARK: - Section 1: Webkonto & App-Abgleich
-
-    private var webAccountSection: some View {
-        Section {
-            NavigationLink {
-                WebPairingView(model: model)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: sync.paired ? "checkmark.seal.fill" : "qrcode")
-                        .font(.title3)
-                        .foregroundStyle(sync.paired ? .green : .orange)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(sync.paired ? "Geräteschlüssel gespeichert" : "Mit Webkonto verbinden")
-                            .font(.body.weight(.semibold))
-                        Text(sync.paired ? "lh2gpx.devroeber.de" : "QR-Code scannen oder Einmalcode eingeben")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        List {
+            Section {
+                Button { importing = true } label: { Label("Strecken importieren", systemImage: "square.and.arrow.down") }.disabled(sync.running)
+                if sync.paired { NavigationLink { RemoteImportsView() } label: { Label("Importe auf der Website", systemImage: "globe") } }
+            } footer: { Text("Öffnet GPX, GeoJSON, KML und die Google-Zeitachse (Takeout).") }
+            Section {
+                Picker("Format", selection: $exportFormat) {
+                    ForEach(ExportFormat.allCases) { fmt in
+                        Text(fmt.displayName).tag(fmt)
                     }
                 }
-            }
+                .onChange(of: sync.revision) { _, _ in exportFile = nil }
+                .onChange(of: exportFormat) { _, _ in
+                    exportFile = nil
+                    exportNote = ""
+                }
 
-            if sync.paired {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Status")
-                        Spacer()
-                        if sync.running {
-                            ProgressView().controlSize(.small)
+                if let exportFile, !sync.running, !sync.state.pendingPrivacyChange {
+                    ShareLink(item: exportFile) {
+                        Label("Export teilen (\(exportFormat.displayName))", systemImage: "square.and.arrow.up")
+                    }
+                } else {
+                    Button {
+                        exporting = true
+                        exportNote = "Export wird im Hintergrund vorbereitet …"
+                        Task {
+                            let url = await sync.exportTracksAsync(nil, format: exportFormat)
+                            exportFile = url
+                            exportNote = url == nil
+                                ? "Keine geladenen Strecken zum Export vorhanden."
+                                : "\(loadedTrackCount) Strecken als \(exportFormat.displayName) bereit."
+                            exporting = false
+                        }
+                    } label: {
+                        if exporting {
+                            ProgressView("Erstelle \(exportFormat.displayName) …")
                         } else {
-                            Text(sync.state.lastSync.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Ausstehend")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Label("\(loadedTrackCount == 1 ? "1 Strecke" : "\(loadedTrackCount) Strecken") exportieren", systemImage: "doc.badge.arrow.up")
                         }
                     }
-                    Text(sync.message)
+                    .disabled(loadedTrackCount == 0 || exporting || sync.running || sync.state.pendingPrivacyChange)
+                }
+
+                if !exportNote.isEmpty {
+                    Text(exportNote)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-
-                NavigationLink {
-                    OutboxView()
-                } label: {
-                    HStack {
-                        Label("Ausgangskorb", systemImage: "tray.and.arrow.up")
-                        Spacer()
-                        Text("\(sync.waiting)")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(sync.waiting > 0 ? .orange : .secondary)
-                    }
-                }
-
-                NavigationLink {
-                    RemoteImportsView()
-                } label: {
-                    Label("Web-Importaufträge", systemImage: "square.and.arrow.down")
-                }
-
-                Button {
-                    Task { await sync.sync(manual: true) }
-                } label: {
-                    Label("Jetzt abgleichen", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .disabled(sync.running)
-
-                Button(role: .destructive) {
-                    confirmFullSync = true
-                } label: {
-                    Label("Webdaten neu laden", systemImage: "arrow.clockwise.icloud")
-                }
-                .disabled(sync.running)
-            }
-        } header: {
-            Text("Webkonto & App-Abgleich")
-        } footer: {
-            Text("Der Server ist immer die führende Datenquelle. Änderungen auf der Website und in der App werden automatisch abgeglichen.")
-        }
-    }
-
-    // MARK: - Section 2: Fotos & Mediathek
-
-    private var photosSection: some View {
-        Section("Fotos & Mediathek") {
-            NavigationLink {
-                PhotoGalleryView(model: model)
-            } label: {
-                HStack {
-                    Label("Foto-Galerie", systemImage: "photo.on.rectangle.angled")
-                    Spacer()
-                    Text("\(sync.allPhotos.count)")
-                        .foregroundStyle(.secondary)
+            } footer: { Text("GPX passt fast überall. CSV öffnet sich in Tabellen.") }
+            Section {
+                NavigationLink { PhotoGalleryView(model: model) } label: {
+                    LabeledContent { Text("\(sync.allPhotos.count)") } label: { Label("Fotos", systemImage: "photo.on.rectangle.angled") }
                 }
             }
         }
-    }
-
-    // MARK: - Section 3: Import & Export
-
-    private var importExportSection: some View {
-        Section {
-            Button {
-                importing = true
-            } label: {
-                Label("Strecken importieren (GPX, GeoJSON, KML, Takeout)", systemImage: "square.and.arrow.down")
-            }
-            .disabled(!sync.paired || sync.running)
-
-            Picker("Export-Format", selection: $exportFormat) {
-                ForEach(ExportFormat.allCases) { fmt in
-                    Text(fmt.displayName).tag(fmt)
-                }
-            }
-            .onChange(of: sync.revision) { _, _ in exportFile = nil }
-            .onChange(of: exportFormat) { _, _ in
-                exportFile = nil
-                exportNote = ""
-            }
-
-            if let exportFile, !sync.running, !sync.state.pendingPrivacyChange {
-                ShareLink(item: exportFile) {
-                    Label("Export teilen (\(exportFormat.displayName))", systemImage: "square.and.arrow.up")
-                }
-            } else {
-                Button {
-                    exporting = true
-                    exportNote = "Export wird im Hintergrund vorbereitet …"
-                    Task {
-                        let url = await sync.exportTracksAsync(nil, format: exportFormat)
-                        exportFile = url
-                        exportNote = url == nil
-                            ? "Keine geladenen Strecken zum Export vorhanden."
-                            : "\(loadedTrackCount) Strecken als \(exportFormat.displayName) bereit."
-                        exporting = false
-                    }
-                } label: {
-                    if exporting {
-                        ProgressView("Erstelle \(exportFormat.displayName) …")
-                    } else {
-                        Label("Alle geladenen Strecken exportieren (\(loadedTrackCount))", systemImage: "doc.badge.arrow.up")
-                    }
-                }
-                .disabled(loadedTrackCount == 0 || exporting || sync.running || sync.state.pendingPrivacyChange)
-            }
-
-            if !exportNote.isEmpty {
-                Text(exportNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Import & Export")
-        } footer: {
-            Text("Importierte Dateien werden über den Sync an deinen Server gesendet und dort als führende Daten gespeichert.")
-        }
-    }
-
-    // MARK: - Section 4: Privatzonen
-
-    private var privacySection: some View {
-        Section {
-            NavigationLink {
-                PrivacyZonesView()
-            } label: {
-                HStack {
-                    Label("Privatzonen", systemImage: "shield.lefthalf.filled")
-                    Spacer()
-                    Text("\(sync.state.zones.count)")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if let accURL = URL(string: "https://lh2gpx.devroeber.de/account.html") {
-                Link(destination: accURL) {
-                    Label("Webkonto, Passkeys & Sitzungen", systemImage: "person.badge.key.fill")
-                }
-            }
-            if let privURL = URL(string: "https://lh2gpx.devroeber.de/datenschutz.html") {
-                Link(destination: privURL) {
-                    Label("Datenschutzerklärung", systemImage: "hand.raised.fill")
-                }
-            }
-        } header: {
-            Text("Konto & Datenschutz")
-        } footer: {
-            // Required notice: the web account fills in missing altitudes from this elevation model.
-            Text("Karten: Apple Maps. Fehlende Höhen ergänzt das Webkonto: Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.")
-        }
-    }
-
-    // MARK: - Section 5: Einstellungen
-
-    private var settingsSection: some View {
-        Section("Einstellungen") {
-            Picker("Tracking-Profil", selection: $model.profile) {
-                ForEach(TrackingProfile.allCases) { p in
-                    Text(p.title).tag(p)
-                }
-            }
-
-            Toggle("Große Pakete über Mobilfunk senden", isOn: $sync.allowCellular)
-
-            Picker("Einheiten", selection: Binding(
-                get: { unitsValue },
-                set: { sync.setSetting("units", .string($0)) }
-            )) {
-                Text("Kilometer (km / m)").tag("km")
-                Text("Meilen (mi / ft)").tag("mi")
-            }
-            .disabled(!sync.paired)
-
-            Picker("Darstellung", selection: Binding(
-                get: { themeValue },
-                set: { sync.setSetting("theme", .string($0)) }
-            )) {
-                Text("System").tag("system")
-                Text("Hell").tag("light")
-                Text("Dunkel").tag("dark")
-            }
-            .disabled(!sync.paired)
-
-            HStack {
-                Label("Standortfreigabe", systemImage: "location.circle")
-                Spacer()
-                Text(authLabel(model.authStatus))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(model.hasAlwaysPermission ? .green : .orange)
-            }
-
-            if !model.hasAlwaysPermission {
-                Button {
-                    if model.authStatus == .authorizedWhenInUse || model.authStatus == .notDetermined {
-                        model.requestAlwaysPermission()
-                    } else if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                } label: {
-                    Label("„Immer“ für Hintergrund-Live erlauben", systemImage: "gear")
-                }
-            }
-        }
-    }
-
-    // MARK: - Aufnahme-Automatik
-
-    private var automaticSection: some View {
-        Section {
-            Toggle("Akku-Automatik im Stand", isOn: $model.savesBattery)
-            Toggle("Verkehrsmittel erkennen", isOn: $model.detectsModes)
-            Picker("Automatischer Start", selection: $model.autoStart) {
-                Text("Aus").tag(AutoStart.Setting.off)
-                Text("Nachfragen").tag(AutoStart.Setting.ask)
-                Text("Starten").tag(AutoStart.Setting.start)
-            }
-            if model.autoStart != .off && !model.hasAlwaysPermission {
-                Label("Braucht die Standortfreigabe „Immer“.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.orange)
-            }
-            NavigationLink { RecordingLogsView(model: model) } label: {
-                Label("Aufnahme-Protokoll", systemImage: "doc.text.magnifyingglass")
-            }
-            NavigationLink { NoticesView() } label: { Label("Mitteilungen", systemImage: "bell") }
-        } header: {
-            Text("Automatik und Protokoll")
-        } footer: {
-            Text("iOS weckt die App erst nach etwa 100 bis 500 m Bewegung. Der Anfang eines Wegs fehlt deshalb beim automatischen Start. Automatische Aufnahmen werden nicht live gesendet und enden nach 20 Minuten an einem Ort. Mit dem Profil „Präzision“ wird im Stand nicht gedrosselt.")
-        }
-    }
-
-    // MARK: - Section 6: Erweiterte Empfänger
-
-    private var legacyServerSection: some View {
-        Section {
-            NavigationLink {
-                LegacyServerView(model: model)
-            } label: {
-                HStack {
-                    Label("Eigener Fremdserver", systemImage: "server.rack")
-                    Spacer()
-                    Text(model.legacyServerEnabled ? "Aktiv" : "Aus")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            Text("Erweiterte Empfänger")
-        } footer: {
-            Text("Optionaler HTTPS-Endpunkt zusätzlich zum LH2GPX-Webkonto. Standardmäßig deaktiviert.")
-        }
-    }
-
-    private func authLabel(_ status: CLAuthorizationStatus) -> String {
-        switch status {
-        case .authorizedAlways: return "Immer (Hintergrund aktiv)"
-        case .authorizedWhenInUse: return "Nur beim Verwenden"
-        case .denied, .restricted: return "Blockiert"
-        case .notDetermined: return "Nicht gefragt"
-        @unknown default: return "Unbekannt"
-        }
+        .settingsPage("Daten")
+        .alert(importResultTitle, isPresented: $showImportAlert) { Button("OK", role: .cancel) {} } message: { Text(importResultMessage) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .json, .xml, .commaSeparatedText], allowsMultipleSelection: true) { handleImport($0) }
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {
@@ -393,7 +311,7 @@ struct AccountTabView: View {
                 }
                 if totalPoints > 0 {
                     importResultTitle = "Import erfolgreich"
-                    var text = "\(totalTracks) Strecke(n) mit \(totalPoints.formatted()) Punkten wurden an den Server übertragen."
+                    var text = "\(totalTracks == 1 ? "1 Strecke" : "\(totalTracks) Strecken") mit \(totalPoints.formatted()) Punkten \(sync.paired ? "gehen in dein Webkonto." : "liegen jetzt auf diesem iPhone.")"
                     if !errors.isEmpty { text += "\n\nHinweise:\n" + errors.joined(separator: "\n") }
                     importResultMessage = text
                 } else {
@@ -404,6 +322,72 @@ struct AccountTabView: View {
             }
         }
     }
+}
+
+// MARK: - 8 Anzeige
+
+@MainActor
+private struct DisplayPage: View {
+    @EnvironmentObject private var sync: SyncModel
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Aussehen", selection: Binding(get: { sync.preference("theme") ?? "system" }, set: { sync.setPreference("theme", $0) })) {
+                    Text("Wie iOS").tag("system")
+                    Text("Hell").tag("light")
+                    Text("Dunkel").tag("dark")
+                }
+                Picker("Einheiten", selection: Binding(get: { sync.preference("units") ?? "km" }, set: { sync.setPreference("units", $0) })) {
+                    Text("Kilometer").tag("km")
+                    Text("Meilen").tag("mi")
+                }
+            } footer: { Text(sync.paired ? "Gilt auch auf der Website und deinen anderen Geräten." : "Gilt auf diesem iPhone.") }
+            Section {
+                Explained("Widgets", "Home-Bildschirm lange drücken, „Bearbeiten“, „Widget hinzufügen“, LH2GPX.")
+                Explained("Sperrbildschirm und Dynamic Island", "Eine laufende Aufnahme erscheint dort von selbst.")
+                Explained("Kontrollzentrum", "Kontrollzentrum öffnen, „+“ oben links, nach LH2GPX suchen.")
+            } header: { Text("Außerhalb der App") }
+        }
+        .settingsPage("Anzeige")
+    }
+}
+
+// MARK: - 9 Hilfe
+
+@MainActor
+private struct HelpPage: View {
+    @ObservedObject var model: TrackerModel
+    private let answers: [(String, String)] = [
+        ("Wie nehme ich auf?", "Auf „Aufnahme starten“ tippen und losgehen. Das iPhone darf gesperrt in der Tasche stecken."),
+        ("Warum fehlt ein Stück?", "Meist war der Standort aus oder die App wurde geschlossen. Das Protokoll nennt den Grund, der Hintergrund-Check hilft."),
+        ("Was kostet am meisten Akku?", "Häufiges Messen. „Energiesparend“ hält am längsten, „Präzision“ am kürzesten."),
+        ("Was heißt „Live“?", "Dein Weg erscheint schon unterwegs in deinem Webkonto. Nur du siehst ihn."),
+        ("Was macht „Abfliegen“?", "Eine Kamera folgt deinem Weg in 3D. Du findest es bei jeder Strecke."),
+        ("Brauche ich ein Webkonto?", "Nein. Es sichert deine Wege und zeigt sie auf anderen Geräten.")
+    ]
+
+    var body: some View {
+        List {
+            Section("Kurz erklärt") {
+                ForEach(answers, id: \.0) { question, answer in
+                    DisclosureGroup(question) { Text(answer).font(.subheadline).foregroundStyle(.secondary) }
+                }
+            }
+            Section {
+                NavigationLink { RecordingLogsView(model: model) } label: { Label("Aufnahme-Protokoll", systemImage: "doc.text.magnifyingglass") }
+            } footer: { Text("Zeigt jede Aufnahme mit Pausen, Lücken und deren Ursache.") }
+            Section {
+                LabeledContent("Version", value: "\(info("CFBundleShortVersionString")) (\(info("CFBundleVersion")))")
+            } footer: {
+                // Required notice: the web account fills in missing altitudes from this elevation model.
+                Text("Karten: Apple Maps. Fehlende Höhen ergänzt das Webkonto: Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.")
+            }
+        }
+        .settingsPage("Hilfe")
+    }
+
+    private func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "–" }
 }
 
 // MARK: - Outbox View

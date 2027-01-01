@@ -28,6 +28,29 @@ enum TrackingProfile: String, CaseIterable, Identifiable, Codable {
         case .individual: return "Individuell"
         }
     }
+    /// One short sentence, the same as in the Android app.
+    var explanation: String {
+        switch self {
+        case .eco: return "Alle 30 s. Für ganze Tage."
+        case .balanced: return "Alle 10 s. Passt fast immer."
+        case .live: return "Alle 5 s, sehr genau. Für Laufen und Rad."
+        case .walking: return "Alle 3 s. Zeigt auch kleine Wege."
+        case .vehicle: return "Alle 2 s. Für Auto und Bahn."
+        case .precision: return "Jede Sekunde. Braucht am meisten Akku."
+        case .individual: return "Abstand selbst wählen."
+        }
+    }
+    var icon: String {
+        switch self {
+        case .eco: return "leaf.fill"
+        case .balanced: return "sun.max.fill"
+        case .live: return "figure.run"
+        case .walking: return "figure.walk"
+        case .vehicle: return "car.fill"
+        case .precision: return "scope"
+        case .individual: return "slider.horizontal.3"
+        }
+    }
     var intervalSeconds: Int {
         switch self {
         case .eco: return 30
