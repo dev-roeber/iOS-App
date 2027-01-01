@@ -132,9 +132,22 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 !old.photos.isEmpty || !old.zones.isEmpty || !old.settings.isEmpty
             store = try (DeviceKey.absent && hasAccountData) ? current.separateWorkspace() : current
         } catch { message = "Lokaler Speicher noch nicht verfügbar."; return }
+        adoptLegacyTracks(in: support)
         state = store?.state ?? SyncState()
         message = state.lastError ?? (state.lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen")
         loadCachedStats()
+    }
+
+    /// Once after the update from version 1.x.
+    private func adoptLegacyTracks(in support: URL) {
+        let done = "legacy.tracks.adopted", file = LegacyTracks.file(in: support)
+        guard let store, !UserDefaults.standard.bool(forKey: done) else { return }
+        if FileManager.default.fileExists(atPath: file.path) {
+            // Unreadable now, for example before the first unlock: try again at the next launch.
+            guard let data = try? Data(contentsOf: file), let tracks = try? LegacyTracks.read(data),
+                  (try? store.adopt(tracks)) != nil else { return }
+        }
+        UserDefaults.standard.set(true, forKey: done)
     }
 
     /// At launch, when the app becomes active and after the first unlock of the phone.
@@ -195,6 +208,17 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             try store.recordBatch(points, recording: recording, handoff: true)
             self.state = store.state
             self.revision += 1
+        }
+        tracker.breakSequence = { [weak self] recording in
+            guard let store = self?.store else { throw CocoaError(.fileWriteUnknown) }
+            try store.breakSequence(of: recording)
+        }
+        tracker.withdraw = { [weak self] recording in
+            guard let self, let store = self.store, !self.running else { return false }
+            guard try store.withdraw(recording) else { return false }
+            self.state = store.state
+            self.revision += 1
+            return true
         }
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -467,7 +491,8 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func loadStats(for year: Int, force: Bool = false) async {
-        if !force, statsByYear[year] != nil { return }
+        // Shown at once from the last answer, fetched again when the account has changed since.
+        if !force, statsByYear[year] != nil, state.statsCursor?[year] == state.cursor || running { return }
         guard let store, let key = DeviceKey.read(), let api = SyncAPI(key: key) else { return }
         loadingStatsYear = year
         defer { loadingStatsYear = nil }
@@ -476,6 +501,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         if let data = try? await engine.fetchStats(year: year, timeZone: TimeZone.current.identifier),
            let decoded = try? JSONDecoder().decode([String: JSONValue].self, from: data) {
             guard self.store === store else { return }
+            state.statsCursor = store.state.statsCursor
             statsByYear[year] = decoded
         }
     }
@@ -495,6 +521,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         do { try store.rename(recording, to: name) } catch { message = "Name konnte nicht gespeichert werden."; return }
         state = store.state
         revision += 1
+        Task { await exchangeNotices() }
     }
 
     /// Read and dismissed notices to the server, the whole list back. Errors are left to the next sync.
@@ -504,6 +531,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let engine = SyncEngine(api: api, store: store, transport: syncSession)
         guard let list = try? await engine.exchangeNotices(sent, timeZone: TimeZone.current.identifier),
               self.store === store else { return }
+        if store.state.openNames != state.openNames { state = store.state }
         received(list, sent)
     }
 
@@ -572,6 +600,19 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// Sends only the modified key as a patch so concurrent website settings are preserved.
     func setSetting(_ key: String, _ value: JSONValue) {
         enqueue(.settings([key: value]))
+    }
+
+    /// Metres per week or month. Without an account only on this iPhone.
+    func goal(_ key: String) -> Double? {
+        if paired { return Goals.value(key, in: state.settings) }
+        let saved = UserDefaults.standard.double(forKey: key)
+        return saved > 0 ? saved : nil
+    }
+
+    func setGoal(_ key: String, _ metres: Double?) {
+        guard goal(key) != metres else { return }
+        UserDefaults.standard.set(metres ?? 0, forKey: key)
+        if paired { setSetting(key, metres.map(JSONValue.number) ?? .null) } else { revision += 1 }
     }
 
     func discard(_ recording: LocalRecording) {
@@ -782,17 +823,13 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             let tracks = try await Task.detached(priority: .userInitiated) {
                 try TrackImporter.parse(data: data, filename: fileName)
             }.value
-            var totalPoints = 0
-            for (idx, trk) in tracks.enumerated() {
-                totalPoints += try store.importFixes(trk.fixes, recording: UUID())
-                let frac = 0.45 + 0.3 * (Double(idx + 1) / Double(max(1, tracks.count)))
-                updateActivity(actID, step: 2, fraction: frac, phaseTitle: "In Sync-Pakete aufteilen",
-                               detail: "Bereite Strecke \(idx + 1) von \(tracks.count) vor (\(totalPoints.formatted()) Punkte) …",
-                               metrics: [
-                                ActivityProgress.Metric("Strecken", "\(idx + 1) / \(tracks.count)"),
-                                ActivityProgress.Metric("Punkte", totalPoints.formatted())
-                               ])
-            }
+            updateActivity(actID, step: 2, fraction: 0.6, phaseTitle: "In Sync-Pakete aufteilen",
+                           detail: "Bereite \(tracks.count) Strecken vor …")
+            // Names that only repeat the file or the format say nothing.
+            let plain = (fileName as NSString).deletingPathExtension
+            let totalPoints = try await Task.detached(priority: .userInitiated) {
+                try store.importTracks(tracks.map { ($0.name == plain || $0.name.hasPrefix("LH2GPX ") ? nil : $0.name, $0.fixes) })
+            }.value
             state = store.state
             revision += 1
             if paired {
@@ -845,6 +882,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             metrics: [ActivityProgress.Metric("Strecken", "\(ids.count)"), ActivityProgress.Metric("Format", format.displayName)]
         )
         let labels: [UUID: String] = Dictionary(uniqueKeysWithValues: ids.map { id in
+            if let name = state.name(of: id) { return (id, name) }
             let label = state.tracks[id]?.first?.formatted(date: .abbreviated, time: .shortened) ?? id.uuidString.lowercased()
             return (id, "LH2GPX \(label)")
         })
@@ -914,7 +952,17 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let pendingUpload: Bool
     }
 
+    private var photoList: (revision: Int, photos: [GalleryPhoto])?
+
+    /// Checks files for each photo, so once per change is enough; views ask for it on every drawing.
     var allPhotos: [GalleryPhoto] {
+        if let photoList, photoList.revision == revision { return photoList.photos }
+        let photos = collectPhotos()
+        photoList = (revision, photos)
+        return photos
+    }
+
+    private func collectPhotos() -> [GalleryPhoto] {
         guard let store else { return [] }
         var out: [GalleryPhoto] = state.photos.map { id, p in
             let file = p.loaded ? store.existingPhotoFile(id)

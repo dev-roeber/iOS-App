@@ -36,6 +36,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var points: Int
         var live: Bool
         var profile: String
+        var pausedAt: Date?
+        var pausedSeconds: Double?
     }
     struct Day: Codable, Equatable, Sendable {
         var start: Date

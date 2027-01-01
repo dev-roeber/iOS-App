@@ -58,6 +58,13 @@ struct SessionMeter: Codable, Equatable, Sendable {
 
     var averageSpeed: Double? { movingSeconds >= 5 ? distance / movingSeconds : nil }
 
+    /// After a pause the way in between does not count.
+    mutating func interrupt() {
+        anchor = nil
+        last = nil
+        climb.interrupt()
+    }
+
     mutating func add(_ point: GPSPoint) {
         defer { last = point }
         guard let anchor, let last else {
@@ -100,6 +107,12 @@ struct RecordingSession: Codable, Equatable, Sendable {
     /// Started by the app itself; such a recording also ends by itself.
     var automatic: Bool?
     var modes: ModeMeter?
+    /// Set while the user has paused the recording.
+    var pausedAt: Date?
+    /// Finished pauses.
+    var pausedSeconds: Double?
+    /// The map draws no line across these times.
+    var breaks: [Date]?
 
     func canResume(at now: Date) -> Bool {
         let gap = now.timeIntervalSince(lastActive)

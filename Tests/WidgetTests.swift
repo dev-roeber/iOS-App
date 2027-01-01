@@ -57,11 +57,11 @@ final class WidgetTests: XCTestCase {
         func walk(from start: Date) -> [SyncFix] {
             (0..<11).map { SyncFix(lat: 50 + Double($0) * 0.001, lon: 8, time: start.addingTimeInterval(Double($0) * 60), altitude: nil) }
         }
-        try store.importFixes(walk(from: date("2026-10-01T08:00:00Z")))
+        _ = try store.importTracks([(nil, walk(from: date("2026-10-01T08:00:00Z")))])
         // Crosses midnight in Berlin after five of ten steps.
-        try store.importFixes(walk(from: date("2026-12-29T22:55:00Z")))
+        _ = try store.importTracks([(nil, walk(from: date("2026-12-29T22:55:00Z")))])
         let running = UUID()
-        try store.importFixes(walk(from: date("2026-12-31T09:00:00Z")), recording: running)
+        try store.enqueue(.points(client: running, start: 0, fixes: walk(from: date("2026-12-31T09:00:00Z"))))
 
         let feed = WidgetFeed()
         let first = await feed.collect(from: store, excluding: running, now: now, calendar: calendar)

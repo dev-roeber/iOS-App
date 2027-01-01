@@ -20,6 +20,15 @@ grows() { # waits until more than $1 points are stored
     xcrun simctl spawn "$device" log show --last 5m --style compact --predicate 'eventMessage BEGINSWITH "LH2GPX "' | tail -30
     xcrun simctl io "$device" screenshot simulator.png; return 1
 }
+# A recording that version 1.x left behind.
+old=11111111-2222-4333-8444-555555555555
+mkdir -p "$data/LocationHistory2GPX/RecordedTracks"
+python3 - "$data/LocationHistory2GPX/RecordedTracks/recorded_live_tracks.json" "$old" <<'PY'
+import json,sys
+points=[{"latitude":53.1+i/1000,"longitude":8.2,"timestamp":f"2026-05-01T10:{i:02d}:00Z","horizontalAccuracyM":8} for i in range(20)]
+json.dump({"schemaVersion":1,"tracks":[{"id":sys.argv[2],"startedAt":points[0]["timestamp"],"endedAt":points[-1]["timestamp"],
+  "dayKey":"2026-05-01","distanceM":2100,"captureMode":"backgroundAlways","points":points}]},open(sys.argv[1],"w"))
+PY
 xcrun simctl launch "$device" "$id" -startRecording -noQuestions
 grows 2
 first=$(session); before=$(points)
@@ -38,3 +47,10 @@ grows $((before + 2))
 log="$data/RecordingLogs/$(echo "$first" | tr A-Z a-z).json"
 grep -q '"resumed"' "$log"; grep -q '"started"' "$log"
 echo "OK: recording $first continued, $(points) points"
+python3 - "$data/WebkontoSyncV1/state.json" "$old" <<'PY'
+import json,sys
+state=json.load(open(sys.argv[1]))
+found=[i for i in state["outbox"] if sys.argv[2].lower() in json.dumps(i).lower()]
+assert len(found)==1, found  # once, although the app was started twice
+print("OK: recording of version 1.x taken over")
+PY

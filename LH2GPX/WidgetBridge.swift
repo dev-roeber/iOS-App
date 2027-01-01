@@ -18,6 +18,7 @@ final class WidgetBridge {
         let changes: [AnyPublisher<Void, Never>] = [
             model.$tracking.removeDuplicates().map { _ in }.eraseToAnyPublisher(),
             model.$liveSince.removeDuplicates().map { _ in }.eraseToAnyPublisher(),
+            model.$pausedAt.removeDuplicates().map { _ in }.eraseToAnyPublisher(),
             sync.$revision.removeDuplicates().map { _ in }.eraseToAnyPublisher(),
             sync.$statsByYear.removeDuplicates().map { _ in }.eraseToAnyPublisher(),
             // iOS grants a widget only some dozens of updates a day.
@@ -42,7 +43,8 @@ final class WidgetBridge {
                                       year: year.0, total: year.total, miles: sync.usesMiles, paired: sync.paired)
             if model.tracking, let start = model.sessionStart {
                 next.recording = .init(startedAt: start, distance: model.sessionDistanceMetres, points: model.acceptedThisSession,
-                                       live: model.liveSince != nil, profile: model.profile.title)
+                                       live: model.liveSince != nil, profile: model.profile.title,
+                                       pausedAt: model.pausedAt, pausedSeconds: model.pausedSeconds)
             }
             guard next != written else { return }
             next.updated = Date()

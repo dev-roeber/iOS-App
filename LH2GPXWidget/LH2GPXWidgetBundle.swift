@@ -40,7 +40,7 @@ struct RecordingLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("Dauer").font(.caption).foregroundStyle(.secondary)
-                        RunningTime(since: context.attributes.startedAt, end: state.finished)
+                        RunningTime(since: state.clockStart(context.attributes.startedAt), end: state.clockEnd)
                             .font(.title3.weight(.semibold)).multilineTextAlignment(.trailing)
                     }
                     .lineLimit(1).minimumScaleFactor(0.7).padding(.trailing, 4)

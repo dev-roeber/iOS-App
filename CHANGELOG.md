@@ -1,5 +1,36 @@
 # Änderungen
 
+<<<<<<< HEAD
+=======
+## 01.01.2027 · Pause, Abschnitte, Tempofarben, Heatmap, Kalender, Ziele, Bild teilen
+
+Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
+
+**Neu**
+- „Pause“ und „Weiter“ in der App, auf dem Sperrbildschirm, in der Dynamic Island und per Siri. In der Pause speichert die App keine Punkte; Zeit und Weg zählen nicht, die Karte zeichnet keine Linie darüber. Nach 12 Stunden endet die Aufnahme.
+- Strecke: Tempofarben in fünf Stufen, Tempoprofil und „Abschnitte“ je Kilometer oder Meile mit Zeit, Tempo und Aufstieg.
+- Karte: Zeitraum (neueste 60, ein Jahr, alle Wege), „Heatmap“ und geneigte 3D-Ansicht. Auch Aufnahmen, die noch nicht im Webkonto sind, erscheinen.
+- Statistik: „Tage“ als Kalender und Ziele je Woche und Monat (`goal_week`, `goal_month` in den Kontoeinstellungen, in Metern).
+- „Bild teilen“ mit Karte und Werten (1080 × 1350). Start und Ziel fehlen ab Werk auf je 200 m, Privatzonen immer.
+- Namen von Strecken gelten im ganzen Webkonto und auf allen Geräten (`names` in `POST /sync/changes`).
+- Konto: Hinweis auf Apple Maps und das Höhenmodell Copernicus, aus dem das Webkonto fehlende Höhen ergänzt.
+- Datenschutz-Datei um „Andere Benutzerinhalte“ ergänzt, weil selbst vergebene Streckennamen jetzt ins Webkonto gehen.
+- KML und GeoJSON aus anderen Apps öffnen, bisher nur GPX, XML und JSON.
+
+**Update von Version 1.x**
+- Aufgezeichnete Strecken der alten App erscheinen beim ersten Start als Aufnahmen auf dem iPhone und gehen wie andere Aufnahmen ins verbundene Webkonto. Importierte Dateien werden nicht übernommen.
+
+**Behoben**
+- Statistiken früherer Jahre blieben nach Importen auf dem alten Stand.
+- Namen aus importierten Dateien gingen verloren; der Name einer Strecke fehlte im Titel und im Export.
+- Automatisch gestartete Aufnahmen unter 300 m werden verworfen, wenn sie von selbst enden.
+
+**Schneller**
+- Importe schreiben den Abgleichstand einmal je Datei statt einmal je Strecke.
+- Fotolisten werden nur nach Änderungen neu gebildet, Vorschaubilder direkt in klein gelesen.
+- Die laufende Linie auf der Karte hat höchstens rund 1.500 Punkte; der Rückblick liest Dateien im Hintergrund.
+
+>>>>>>> origin/main
 ## 01.01.2027 · App-Icon wie Android
 
 - Gleiches Icon wie die Android-App (Kartenpin mit Bergen auf Grün), aus deren Vektordatei in 1024 × 1024 gerendert.
