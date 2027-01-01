@@ -59,7 +59,7 @@ struct WidgetGallery: View {
                             .background(Color(red: 0.06, green: 0.22, blue: 0.17), in: RoundedRectangle(cornerRadius: 22))
                     }
                     IslandBottom(state: state(live: true)).padding().foregroundStyle(.white)
-                        .background(.black, in: RoundedRectangle(cornerRadius: 30))
+                        .background(.black, in: RoundedRectangle(cornerRadius: 44))
                     HStack { lock(160, 66) { RecordingWidgetView(moment: running, family: .accessoryRectangular) }
                         lock(160, 66) { DistanceWidgetView(moment: idle, family: .accessoryRectangular) } }
                     HStack { lock(66, 66) { RecordingWidgetView(moment: running, family: .accessoryCircular) }
