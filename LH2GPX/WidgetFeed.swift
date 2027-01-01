@@ -35,7 +35,7 @@ actor WidgetFeed {
             days.merge(entry.days, uniquingKeysWith: +)
         }
         for (id, track) in remote {
-            add(id, count: track.points, last: track.last) { store.points(id).compactMap(TrackPoint.init) }
+            add(id, count: track.points, last: track.last) { store.trackPoints(id) }
         }
         for recording in local {
             add(recording.id, count: recording.points.count, last: recording.last) { recording.points }
@@ -47,7 +47,7 @@ actor WidgetFeed {
         if let newestLocal, (newestLocal.last ?? .distantPast) >= (newestRemote?.value.last ?? .distantPast) {
             remember(newestLocal.id, newestLocal.points.count) { newestLocal.points }
         } else if let newestRemote {
-            remember(newestRemote.key, newestRemote.value.points) { store.points(newestRemote.key).compactMap(TrackPoint.init) }
+            remember(newestRemote.key, newestRemote.value.points) { store.trackPoints(newestRemote.key) }
         } else {
             latest = nil
         }

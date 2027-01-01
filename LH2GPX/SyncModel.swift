@@ -186,7 +186,15 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     var paired: Bool { DeviceKey.present }
-    var bulkAllowed: Bool { onWiFi || allowCellular }
+    var bulkAllowed: Bool { onWiFi || allowCellular || loadsOnce }
+    private var loadsOnce = false
+
+    /// "Jetzt laden": once also over the mobile network.
+    func loadNow() async {
+        loadsOnce = true
+        await sync(manual: true)
+        loadsOnce = false
+    }
     var waiting: Int { state.outbox.count }
     var usesMiles: Bool { preference("units") == "mi" }
 
@@ -910,7 +918,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         })
         let loaded: [ExportableTrack] = await Task.detached(priority: .userInitiated) {
             ids.compactMap { id in
-                let pts = store.points(id).compactMap(TrackPoint.init)
+                let pts = store.trackPoints(id)
                 guard !pts.isEmpty else { return nil }
                 return ExportableTrack(id: id, name: labels[id] ?? id.uuidString.lowercased(), points: pts)
             }

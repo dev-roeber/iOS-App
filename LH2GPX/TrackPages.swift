@@ -9,10 +9,18 @@ actor TrackOutlines {
     static let shared = TrackOutlines()
     private var known: [String: Outline] = [:]
 
-    func outline(_ id: UUID, count: Int, points: @Sendable () -> [TrackPoint]) -> Outline? {
+    func outline(_ id: UUID, count: Int, points: @Sendable () -> [TrackPoint], ways: (@Sendable () -> [Way])? = nil) -> Outline? {
         let key = "\(id) \(count)"
         if let found = known[key] { return found }
         guard !Task.isCancelled else { return nil }
+        if count >= SyncStore.longTrack, let ways {
+            let list = ways()
+            guard !list.isEmpty else { return nil }
+            let places = list.flatMap { way in stride(from: 0, to: way.places.count - 1, by: 2).map { (Double(way.places[$0]), Double(way.places[$0 + 1])) } }
+            let outline = Outline(shape: RouteShape.make(places.map { (lat: $0.0, lon: $0.1) }, maxCount: 40), metres: list.reduce(0) { $0 + $1.metres })
+            known[key] = outline
+            return outline
+        }
         let list = points()
         guard !list.isEmpty else { return nil }
         let outline = Outline(shape: RouteShape.make(list.map { ($0.lat, $0.lon) }, maxCount: 40), metres: TrackAnalytics.summarize(list).distanceMetres)
@@ -27,6 +35,7 @@ private struct TrackRow: View {
     let detail: String
     let count: Int
     var tint = Color.secondary
+    var ways: (@Sendable () -> [Way])?
     let points: @Sendable () -> [TrackPoint]
     @EnvironmentObject private var sync: SyncModel
     @State private var outline: TrackOutlines.Outline?
@@ -57,7 +66,7 @@ private struct TrackRow: View {
             }
         }
         .contentShape(Rectangle())
-        .task(id: count) { outline = await TrackOutlines.shared.outline(id, count: count, points: points) }
+        .task(id: count) { outline = await TrackOutlines.shared.outline(id, count: count, points: points, ways: ways) }
     }
 }
 
@@ -145,11 +154,14 @@ struct TracksListView: View {
 
     private func row(_ id: UUID, _ track: SyncTrack) -> some View {
         let name = sync.state.name(of: id), store = sync.store
-        let time = track.first.flatMap { first in track.last.map { LHFormat.duration($0.timeIntervalSince(first)) } }
-        let parts = [name == nil ? nil : date(track.first), time, track.loaded ? nil : "wird noch geladen"].compactMap { $0 }
+        let time = track.isHistory ? "Import" : track.first.flatMap { first in track.last.map { LHFormat.duration($0.timeIntervalSince(first)) } }
+        // An import of many years is one track; the day it begins says little.
+        let span = track.isHistory ? track.years().map { $0.count == 1 ? "\($0.lowerBound)" : "\($0.lowerBound) bis \($0.upperBound)" } : nil
+        let when = span ?? date(track.first)
+        let parts = [name == nil ? nil : when, time, track.loaded ? nil : "wird noch geladen"].compactMap { $0 }
         return Button { onSelect(id) } label: {
-            TrackRow(id: id, title: name ?? date(track.first), detail: parts.joined(separator: " · "), count: track.loaded ? track.points : -1) {
-                store?.points(id).compactMap(TrackPoint.init) ?? []
+            TrackRow(id: id, title: name ?? when, detail: parts.joined(separator: " · "), count: track.loaded ? track.points : -1, ways: { store?.ways(id) ?? [] }) {
+                store?.trackPoints(id) ?? []
             }
         }
         .buttonStyle(.plain)
@@ -418,7 +430,7 @@ struct TrackDetailView: View {
         .task(id: "\(sync.dataKey) \(sync.usesMiles)") {
             exportURL = nil
             guard track?.loaded == true, let store = sync.store else { data = nil; return }
-            let points = await Task.detached(priority: .userInitiated) { store.points(trackID).compactMap(TrackPoint.init) }.value
+            let points = await Task.detached(priority: .userInitiated) { store.trackPoints(trackID) }.value
             let result = await TrackInsightData.make(points, miles: sync.usesMiles)
             guard !Task.isCancelled, track?.loaded == true else { return }
             data = result

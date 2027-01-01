@@ -14,6 +14,8 @@ struct MapTabView: View {
         let id: String
         let track: UUID
         let local: Bool
+        /// Set for a piece of a long history: it opens the day instead of the whole.
+        let day: Date?
         let coordinates: [CLLocationCoordinate2D]
     }
 
@@ -51,6 +53,10 @@ struct MapTabView: View {
     @State private var heatFocus = MKMapRect.null
     @State private var heatFits = 0
     @State private var loading = false
+    /// Short ways left out because there are too many.
+    @State private var hidden = 0
+    @State private var framed = 0
+    @EnvironmentObject private var notices: NoticeCenter
     @State private var tilted = false
     @State private var full = false
     @State private var view = ViewMemory()
@@ -67,21 +73,24 @@ struct MapTabView: View {
         }
     }
 
+    /// Tracks that touch the period, the newest first. "Neueste" leaves out long histories unless there is nothing else.
     private var chosen: [UUID] {
-        let calendar = Calendar.current
-        let list = sync.state.tracks.filter { _, track in
-            guard track.loaded else { return false }
-            guard period > 0 else { return true }
-            return [track.first, track.last].contains { $0.map { calendar.component(.year, from: $0) == period } ?? false }
+        let all = sync.state.tracks.sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
+        if period == 0 {
+            let single = all.filter { $0.value.loaded && !$0.value.isHistory }
+            return (single.isEmpty ? all.filter(\.value.loaded) : single).prefix(60).map(\.key)
         }
-        .sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
-        .map(\.key)
-        return period == 0 ? Array(list.prefix(60)) : list
+        return all.filter { $0.value.loaded && touches($0.value) }.map(\.key)
     }
 
+    private func touches(_ track: SyncTrack) -> Bool { period <= 0 || track.years()?.contains(period) ?? false }
+
+    private var missing: Int { sync.state.tracks.values.filter { !$0.loaded && $0.points > 0 && touches($0) }.count }
+
+    /// The list of the statistics knows the years exactly; without it every year a track spans.
     private var years: [Int] {
-        let calendar = Calendar.current
-        return localYears.union(sync.state.tracks.values.compactMap { $0.last.map { calendar.component(.year, from: $0) } }).sorted(by: >)
+        if sync.allStats["years"] != nil { return localYears.union(sync.availableYears).sorted(by: >) }
+        return localYears.union(sync.state.tracks.values.compactMap { $0.years() }.flatMap { Array($0) }).sorted(by: >)
     }
 
     private var trackCount: Int { sync.state.tracks.count + localCount }
@@ -90,7 +99,7 @@ struct MapTabView: View {
         NavigationStack {
             content
                 .ignoresSafeArea()
-                .overlay(alignment: .topLeading) { choices }
+                .overlay(alignment: .topLeading) { VStack(alignment: .leading, spacing: 8) { choices; missingHint } }
                 .overlay(alignment: .topTrailing) { tools }
                 .overlay(alignment: .bottom) { MapLiveBar(model: model) }
                 .mapScope(scope)
@@ -191,6 +200,26 @@ struct MapTabView: View {
         .environment(\.colorScheme, heat ? .dark : scheme)
     }
 
+    @ViewBuilder
+    private var missingHint: some View {
+        let missing = missing
+        if missing > 0, !sync.running {
+            Button { Task { await sync.loadNow() } } label: {
+                HStack(spacing: 8) {
+                    Text(missing == 1 ? "1 Strecke noch nicht geladen" : "\(missing) Strecken noch nicht geladen").foregroundStyle(LHTheme.ink)
+                    Text("Jetzt laden").fontWeight(.bold).foregroundStyle(LHTheme.accent)
+                }
+                .font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 14).frame(height: 36)
+                .contentShape(Capsule())
+                .glass(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 12).padding(.trailing, 70)
+            .accessibilityHint("Lädt einmalig auch über Mobilfunk.")
+        }
+    }
+
     private var tools: some View {
         VStack(spacing: 10) {
             tool("square.3.layers.3d", "Ebenen") { page = .layers }
@@ -256,7 +285,7 @@ struct MapTabView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { self.page = nil } } }
             }
         case .layers:
-            MapLayersView(period: $period, heat: $heat, years: years)
+            MapLayersView(period: $period, heat: $heat, years: years, hidden: hidden)
                 .presentationDetents([.medium, .large])
         case .track(let id):
             NavigationStack { TrackDetailView(trackID: id) }
@@ -285,7 +314,9 @@ struct MapTabView: View {
             if chosenID != nil { page = nil }
             return
         }
-        if line.local {
+        if let day = line.day {
+            notices.target = .day(Calendar.current.startOfDay(for: day))
+        } else if line.local {
             let store = sync.store
             Task {
                 let found = await Task.detached { store?.localRecordings().first { $0.id == line.track } }.value
@@ -300,7 +331,7 @@ struct MapTabView: View {
     private func loadChosen() async {
         guard case .track(let id)? = page, let store = sync.store else { chosenPieces = []; return }
         let found = await Task.detached(priority: .userInitiated) {
-            TrackInsights.pieces(store.points(id).compactMap(TrackPoint.init)).map { piece in
+            TrackInsights.pieces(store.trackPoints(id)).map { piece in
                 (id: piece.id, level: piece.level, coordinates: piece.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) })
             }
         }.value
@@ -335,64 +366,72 @@ struct MapTabView: View {
         localYears = found.1
         localCount = found.2
         let local = wanted == 0 ? Array(found.0.prefix(60)) : found.0
+        let histories = Set(ids.filter { sync.state.tracks[$0]?.isHistory == true })
         if heat {
-            let tracks = await Self.read(ids, local: local, from: store, total: 120_000, most: 300).map(\.sections)
+            let tracks = await Self.read(ids, histories: histories, year: wanted, local: local, from: store, total: 150_000, most: 400, limit: 20_000)
+                .ways.map(\.coordinates)
             guard !Task.isCancelled else { return }
+            hidden = 0
             // Everything on one screen would only show dots after a journey: begin with the newest ways.
             var rect = MKMapRect.null
-            for point in tracks.prefix(30).joined().joined() {
+            for point in tracks.prefix(30).joined() {
                 rect = rect.union(MKMapRect(origin: MKMapPoint(point), size: MKMapSize(width: 0, height: 0)))
             }
             heatFocus = rect
-            heatLayers = HeatmapView.build(tracks)
+            heatLayers = HeatmapView.build(tracks.map { [$0] })
             return
         }
         // One view per line: too many make the map slow or exhaust the memory.
-        let tracks = await Self.read(ids, local: local, from: store, total: period == 0 ? 12_000 : 24_000, most: 240)
+        let result = await Self.read(ids, histories: histories, year: wanted, local: local, from: store, total: 24_000, most: 240, limit: 600)
         guard !Task.isCancelled else { return }
-        var built: [Line] = []
-        for track in tracks {
-            for (index, section) in track.sections.enumerated() where built.count < 600 {
-                built.append(Line(id: "\(track.id)-\(index)", track: track.id, local: track.local, coordinates: section))
-            }
+        hidden = result.all - result.ways.count
+        lines = result.ways.enumerated().map { index, way in
+            Line(id: "\(way.id)-\(way.day?.timeIntervalSince1970 ?? 0)-\(index)", track: way.id, local: way.local, day: way.day, coordinates: way.coordinates)
         }
-        lines = built
+        // A year far away would otherwise show an empty map.
+        if wanted > 0, wanted != framed { withAnimation(still ? nil : .smooth) { camera = .automatic } }
+        framed = wanted
     }
 
-    private struct Thinned: Sendable { let id: UUID; let local: Bool; let sections: [[CLLocationCoordinate2D]] }
+    private struct Thinned: Sendable { let id: UUID; let local: Bool; let day: Date?; let coordinates: [CLLocationCoordinate2D] }
 
-    /// Lines of the tracks in the same order, thinned out to about `total` points together.
-    nonisolated private static func read(_ ids: [UUID], local: [LocalRecording], from store: SyncStore, total: Int, most: Int) async -> [Thinned] {
-        let job = Task.detached(priority: .userInitiated) { () -> [Thinned] in
-            let each = max(8, min(most, total / max(1, ids.count + local.count)))
-            var left = total
-            var result: [Thinned] = []
-            for index in 0..<(local.count + ids.count) {
-                if Task.isCancelled || left <= 0 { break }
-                let own = index < local.count
-                let sections = own ? lines(local[index].points) : splitSegments(store.points(ids[index - local.count]))
-                let count = sections.reduce(0) { $0 + $1.count }
-                let kept = sections.map { downsample($0, maxCount: max(2, each * $0.count / max(1, count))) }
-                left -= kept.reduce(0) { $0 + $1.count }
-                if !kept.isEmpty { result.append(Thinned(id: own ? local[index].id : ids[index - local.count], local: own, sections: kept)) }
+    /// Ways of the tracks in the same order, thinned out to about `total` points together. If there are more than
+    /// `limit`, the longest stay.
+    nonisolated private static func read(_ ids: [UUID], histories: Set<UUID>, year: Int, local: [LocalRecording], from store: SyncStore,
+                                         total: Int, most: Int, limit: Int) async -> (ways: [Thinned], all: Int) {
+        let job = Task.detached(priority: .userInitiated) { () -> (ways: [Thinned], all: Int) in
+            let calendar = Calendar.current
+            var found: [(id: UUID, local: Bool, way: Way)] = []
+            for recording in local { found += Way.make(recording.points, spacing: 0).map { (id: recording.id, local: true, way: $0) } }
+            for id in ids {
+                if Task.isCancelled { return ([], 0) }
+                let history = histories.contains(id)
+                var ways = store.ways(id)
+                if history, year > 0 { ways = ways.filter { calendar.component(.year, from: $0.start) == year } }
+                // The newest ways come first, also within a history.
+                if history { ways.reverse() }
+                found += ways.map { (id: id, local: false, way: $0) }
             }
-            return result
+            let all = found.count
+            if all > limit {
+                let least = found.map(\.way.metres).sorted(by: >)[limit - 1]
+                found = Array(found.filter { $0.way.metres >= least }.prefix(limit))
+            }
+            let points = found.reduce(0) { $0 + $1.way.places.count / 2 }
+            let share = min(1, Double(total) / Double(max(1, points)))
+            let ways = found.compactMap { item -> Thinned? in
+                let places = item.way.places
+                let line = stride(from: 0, to: places.count - 1, by: 2)
+                    .map { CLLocationCoordinate2D(latitude: Double(places[$0]), longitude: Double(places[$0 + 1])) }
+                    .filter { CLLocationCoordinate2DIsValid($0) }
+                guard line.count >= 2 else { return nil }
+                let count = min(most, max(2, Int(Double(line.count) * share)))
+                return Thinned(id: item.id, local: item.local, day: histories.contains(item.id) ? item.way.start : nil,
+                               coordinates: downsample(line, maxCount: count))
+            }
+            return (ways, all)
         }
         return await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
-    }
-
-    /// Never draw through a privacy gap, even if it lasted just a few seconds; drops invalid coordinates.
-    nonisolated static func splitSegments(_ rows: [[Double?]]) -> [[CLLocationCoordinate2D]] {
-        lines(rows.compactMap(TrackPoint.init))
-    }
-
-    nonisolated static func lines(_ points: [TrackPoint]) -> [[CLLocationCoordinate2D]] {
-        TrackPoint.sections(points).compactMap { section in
-            let valid = section
-                .map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
-                .filter { $0.latitude.isFinite && $0.longitude.isFinite && CLLocationCoordinate2DIsValid($0) }
-            return valid.count >= 2 ? valid : nil
-        }
     }
 
     /// Uniform stride downsampling preserving start and end coordinates for smooth MapKit rendering.
@@ -457,6 +496,7 @@ struct MapLayersView: View {
     @Binding var period: Int
     @Binding var heat: Bool
     let years: [Int]
+    var hidden = 0
     @EnvironmentObject private var sync: SyncModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage("lh2gpx_map_style") private var style = MapLook.standard.rawValue
@@ -493,7 +533,7 @@ struct MapLayersView: View {
                     .pickerStyle(.segmented)
                     Toggle(isOn: $tempo) { Explained("Tempofarben", "Blau ist langsam, Rot ist schnell. Gilt für die gewählte Strecke.") }
                 } header: { Text("Meine Wege") } footer: {
-                    Text(heat ? "Je öfter du dort warst, desto heller." : "Tippe auf der Karte auf einen Weg, um ihn zu öffnen.")
+                    Text(heat ? "Je öfter du dort warst, desto heller." : hidden > 0 ? "Zeigt die längsten Wege, \(hidden.formatted()) kurze fehlen. Die Heatmap zeigt alle." : "Tippe auf der Karte auf einen Weg, um ihn zu öffnen.")
                 }
                 Section {
                     Toggle(isOn: $sync.showPhotos) { Explained("Fotos", "Dort, wo du sie aufgenommen hast.") }
