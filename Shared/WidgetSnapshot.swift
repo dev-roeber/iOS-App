@@ -38,6 +38,16 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var profile: String
         var pausedAt: Date?
         var pausedSeconds: Double?
+        /// See RouteShape.
+        var shape: [Double]?
+    }
+    /// The best of the earlier years for one of the next days.
+    struct Memory: Codable, Equatable, Sendable {
+        var on: Date
+        var day: Date
+        var years: Int
+        var metres: Double
+        var title: String { years == 1 ? "Heute vor einem Jahr" : "Heute vor \(years) Jahren" }
     }
     struct Day: Codable, Equatable, Sendable {
         var start: Date
@@ -60,7 +70,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     var updated: Date
     var recording: Recording?
-    /// Only days with movement, at most the last 31.
+    /// Only days with movement, at most the last `keptDays`.
+    static let keptDays = 90
     var days: [Day] = []
     var latest: Route?
     /// From the Webkonto; missing without a paired account.
@@ -68,6 +79,29 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var total: Double?
     var miles = false
     var paired = false
+    /// Optional, because files of earlier versions do not have them. In metres.
+    var goalWeek: Double?
+    var goalMonth: Double?
+    var memories: [Memory]?
+
+    func memory(on now: Date, calendar: Calendar = .current) -> Memory? {
+        memories?.first { calendar.isDate($0.on, inSameDayAs: now) }
+    }
+
+    /// Distance since Monday or since the first of the month.
+    func sum(ofWeek week: Bool, until now: Date, calendar: Calendar = .current) -> Double {
+        var iso = calendar
+        iso.firstWeekday = 2
+        guard let start = iso.dateInterval(of: week ? .weekOfYear : .month, for: now)?.start else { return 0 }
+        return lastDays(31, until: now, calendar: calendar).filter { $0.start >= start }.reduce(0) { $0 + $1.metres }
+    }
+
+    /// Whole weeks from Monday, the last one is the current; nil for days to come.
+    func weeks(_ count: Int, until now: Date, calendar: Calendar = .current) -> [[Day?]] {
+        let today = (calendar.component(.weekday, from: now) + 5) % 7
+        let days: [Day?] = lastDays((count - 1) * 7 + today + 1, until: now, calendar: calendar).map { $0 } + Array(repeating: nil, count: 6 - today)
+        return stride(from: 0, to: days.count, by: 7).map { Array(days[$0..<($0 + 7)]) }
+    }
 
     /// Distances of the last `count` days, oldest first, without gaps. The running recording is
     /// not stored yet and counts for today.
@@ -115,7 +149,7 @@ extension WidgetSnapshot {
     static func example(now: Date = Date(), calendar: Calendar = .current) -> WidgetSnapshot {
         let today = calendar.startOfDay(for: now)
         let metres = [5200.0, 8400, 0, 12600, 3100, 7800, 16200, 2400, 9100, 4300]
-        let days = (0..<30).compactMap { back in
+        let days = (0..<84).compactMap { back in
             calendar.date(byAdding: .day, value: -back, to: today).map { Day(start: $0, metres: metres[back % metres.count]) }
         }
         let loop = (0...40).map { step -> (lat: Double, lon: Double) in
@@ -130,6 +164,9 @@ extension WidgetSnapshot {
                             activeDays: 212, streak: 6)
         example.total = 9_350_000
         example.paired = true
+        example.goalWeek = 60_000
+        example.goalMonth = 250_000
+        example.memories = [Memory(on: today, day: calendar.date(byAdding: .year, value: -1, to: today) ?? today, years: 1, metres: 18_400)]
         return example
     }
 }

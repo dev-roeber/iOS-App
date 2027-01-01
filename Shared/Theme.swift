@@ -101,6 +101,17 @@ enum LHFormat {
         return val.formatted(.number.precision(.fractionLength(0...2))) + (miles ? " mi" : " km")
     }
 
+    /// For values that count up: always the same number of decimals, so nothing jumps.
+    static func longDistance(_ metres: Double, miles: Bool) -> String {
+        (metres / (miles ? 1609.344 : 1000)).formatted(.number.precision(.fractionLength(2))) + (miles ? " mi" : " km")
+    }
+
+    /// 0:07:31
+    static func clock(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        return String(format: "%d:%02d:%02d", total / 3600, total % 3600 / 60, total % 60)
+    }
+
     static func altitude(_ metres: Double, miles: Bool) -> String {
         if miles {
             let feet = metres * 3.28084

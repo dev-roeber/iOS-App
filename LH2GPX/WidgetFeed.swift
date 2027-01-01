@@ -9,7 +9,7 @@ actor WidgetFeed {
     func collect(from store: SyncStore, excluding running: UUID?, since: Date? = nil, now: Date = Date(),
                  calendar: Calendar = .current) -> (days: [WidgetSnapshot.Day], latest: WidgetSnapshot.Route?) {
         let state = store.state
-        let cutoff = calendar.date(byAdding: .day, value: -30, to: calendar.startOfDay(for: now)) ?? now
+        let cutoff = calendar.date(byAdding: .day, value: -WidgetSnapshot.keptDays, to: calendar.startOfDay(for: now)) ?? now
         // A track that is still being uploaded exists twice; the copy on the phone is the complete one.
         let local = store.localRecordings().filter { $0.id != running }
         let localIDs = Set(local.map(\.id))

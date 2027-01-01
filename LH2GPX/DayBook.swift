@@ -35,7 +35,10 @@ actor DayBook {
         func add(_ id: UUID, count: Int, points: () -> [TrackPoint]) {
             let entry: Entry
             if let old = known[id], old.points == count { entry = old } else {
-                entry = Entry(points: count, days: Self.sums(points(), calendar: calendar))
+                let list = points()
+                // Locked while a privacy zone is on its way: try again next time instead of remembering nothing.
+                if list.isEmpty, count > 0 { result.missing += 1; return }
+                entry = Entry(points: count, days: Self.sums(list, calendar: calendar))
                 known[id] = entry
             }
             let days = entry.days.filter { day, _ in ranges?.contains { day >= $0.start && day < $0.end } ?? true }

@@ -22,8 +22,20 @@ struct RecordingAttributes: ActivityAttributes {
         /// Optional, so that an activity started by an older version can still be read.
         var pausedAt: Date?
         var pausedSeconds: Double?
+        /// Moving time of the last whole kilometre.
+        var lastSplit: Double?
+        /// What the closed Dynamic Island shows; see IslandValue.
+        var compact: String?
     }
 
     let recording: UUID
     let startedAt: Date
+}
+
+/// Chosen under "Anzeige".
+enum IslandValue: String, CaseIterable, Identifiable {
+    case distance, time, speed
+    static let key = "island.value"
+    var id: String { rawValue }
+    var title: String { self == .distance ? "Strecke" : self == .time ? "Dauer" : "Tempo" }
 }

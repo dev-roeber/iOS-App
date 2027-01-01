@@ -28,6 +28,29 @@ enum TrackingProfile: String, CaseIterable, Identifiable, Codable {
         case .individual: return "Individuell"
         }
     }
+    /// One short sentence, the same as in the Android app.
+    var explanation: String {
+        switch self {
+        case .eco: return "Alle 30 s. Für ganze Tage."
+        case .balanced: return "Alle 10 s. Passt fast immer."
+        case .live: return "Alle 5 s, sehr genau. Für Laufen und Rad."
+        case .walking: return "Alle 3 s. Zeigt auch kleine Wege."
+        case .vehicle: return "Alle 2 s. Für Auto und Bahn."
+        case .precision: return "Jede Sekunde. Braucht am meisten Akku."
+        case .individual: return "Abstand selbst wählen."
+        }
+    }
+    var icon: String {
+        switch self {
+        case .eco: return "leaf.fill"
+        case .balanced: return "sun.max.fill"
+        case .live: return "figure.run"
+        case .walking: return "figure.walk"
+        case .vehicle: return "car.fill"
+        case .precision: return "scope"
+        case .individual: return "slider.horizontal.3"
+        }
+    }
     var intervalSeconds: Int {
         switch self {
         case .eco: return 30
@@ -187,6 +210,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private var lastCallback = Date()
     private var lastSaved = Date.distantPast
     private var lastActivityUpdate = Date.distantPast
+    private var announced = 0
     private var startRequested = false
     private var startsAutomatically = false
     private var liveRequestedOnStart = false
@@ -781,7 +805,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             live: liveSince != nil, waiting: livePoints.count, profile: profile.title,
             miles: usesMiles?() ?? false, searching: status.hasPrefix("Warte auf GPS"),
             route: RouteShape.make(sessionPoints.map { ($0.latitude, $0.longitude) }),
-            pausedAt: pausedAt, pausedSeconds: pausedSeconds
+            pausedAt: pausedAt, pausedSeconds: pausedSeconds, lastSplit: meter.lastSplit(miles: usesMiles?() ?? false),
+            compact: UserDefaults.standard.string(forKey: IslandValue.key)
         )
     }
 
@@ -855,7 +880,13 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     func updateLiveActivity(now: Bool = false) {
         guard tracking, let session, now || Date().timeIntervalSince(lastActivityUpdate) >= 5 else { return }
         lastActivityUpdate = Date()
-        LiveActivityBridge.show(recording: session.id, startedAt: session.startedAt, state: activityState())
+        let miles = usesMiles?() ?? false
+        let unit = Int(meter.distance / (miles ? 1609.344 : 1000))
+        // Off unless chosen: the island opens by itself for a moment.
+        let announces = unit == announced + 1 && !now && UserDefaults.standard.bool(forKey: "island.kilometres")
+        announced = unit
+        LiveActivityBridge.show(recording: session.id, startedAt: session.startedAt, state: activityState(),
+                                alert: announces ? "\(miles ? "Meile" : "Kilometer") \(unit)" : nil)
     }
 
     func start(withLive: Bool = false) {
@@ -1128,8 +1159,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             startsAutomatically = true
             start()
             guard tracking, let session else { startsAutomatically = false; return }
+            // The notice is synced, motion data is not: leave the means of transport out.
             onNotice?(SyncNotice(key: "autostart:\(session.id.uuidString.lowercased())", title: "Aufnahme automatisch gestartet",
-                                 body: "Erkannt: \(LHFormat.modeName(mode.rawValue)). Sie endet nach 20 Minuten an einem Ort.",
+                                 body: "Sie endet nach 20 Minuten an einem Ort.",
                                  link: "track=\(session.id.uuidString.lowercased())", due: now), true)
         }
     }

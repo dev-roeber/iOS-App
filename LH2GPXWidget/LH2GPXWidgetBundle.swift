@@ -10,8 +10,12 @@ struct LH2GPXWidgetBundle: WidgetBundle {
         RecordingWidget()
         DistanceWidget()
         RouteWidget()
+        GoalsWidget()
+        CalendarWidget()
+        MemoryWidget()
         if #available(iOS 18.0, *) {
             StartControl()
+            PauseControl()
             StopControl()
         }
     }
@@ -50,8 +54,7 @@ struct RecordingLiveActivity: Widget {
                 Image(systemName: state.symbol(stale: stale)).foregroundStyle(state.color(stale: stale))
                     .accessibilityLabel(state.headline(stale: stale))
             } compactTrailing: {
-                Text(state.distanceText).font(.caption.weight(.semibold)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(WidgetStyle.mint)
+                IslandCompact(startedAt: context.attributes.startedAt, state: state)
             } minimal: {
                 Image(systemName: state.symbol(stale: stale)).foregroundStyle(state.color(stale: stale))
                     .accessibilityLabel(state.headline(stale: stale))
@@ -155,6 +158,51 @@ struct RouteWidget: Widget {
     }
 }
 
+struct GoalsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "de.roeber.lh2gpx.goals", provider: SnapshotProvider()) { entry in
+            ByFamily { GoalsWidgetView(moment: entry.moment, family: $0) }
+                .containerBackground(WidgetStyle.night, for: .widget)
+                .widgetURL(URL(string: "lh2gpx://statistik"))
+        }
+        .configurationDisplayName("Ziele")
+        .description("Wie weit du diese Woche und diesen Monat bist.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+struct CalendarWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "de.roeber.lh2gpx.calendar", provider: SnapshotProvider()) { entry in
+            ByFamily { CalendarWidgetView(moment: entry.moment, family: $0) }
+                .containerBackground(WidgetStyle.night, for: .widget)
+                .widgetURL(URL(string: "lh2gpx://statistik"))
+        }
+        .configurationDisplayName("Aktive Tage")
+        .description("Jeder Tag ein Feld: je heller, desto weiter.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct MemoryWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "de.roeber.lh2gpx.memory", provider: SnapshotProvider()) { entry in
+            ByFamily { MemoryWidgetView(moment: entry.moment, family: $0) }
+                .containerBackground(WidgetStyle.night, for: .widget)
+                .widgetURL(memoryLink(entry))
+        }
+        .configurationDisplayName("Rückblick")
+        .description("Dein Weg von heute in einem früheren Jahr.")
+        .supportedFamilies([.systemSmall, .accessoryRectangular])
+    }
+}
+
+private func memoryLink(_ entry: SnapshotEntry) -> URL? {
+    guard let day = entry.moment.data?.memory(on: entry.date)?.day else { return URL(string: "lh2gpx://statistik") }
+    let parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+    return URL(string: String(format: "lh2gpx://tag?%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0))
+}
+
 enum PeriodChoice: String, AppEnum {
     case week, month, year
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Zeitraum"
@@ -209,6 +257,17 @@ struct StartControl: ControlWidget {
         }
         .displayName("Aufnahme starten")
         .description("Öffnet LH2GPX und startet eine Aufnahme.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct PauseControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "de.roeber.lh2gpx.pause") {
+            ControlWidgetButton(action: PauseRecordingIntent()) { Label("Pause und Weiter", systemImage: "playpause.circle") }
+        }
+        .displayName("Pause und Weiter")
+        .description("Pausiert die laufende Aufnahme oder setzt sie fort.")
     }
 }
 

@@ -12,7 +12,7 @@ xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" -b >/dev/null
 xcrun simctl install "$device" "$app"
 xcrun simctl privacy "$device" grant location-always "$id"
 de=(-AppleLanguages "(de)" -AppleLocale de_DE)
-for page in 0 1 2; do
+for page in 0 1 2 3; do
     xcrun simctl launch --terminate-running-process "$device" "$id" "${de[@]}" -showWidgets YES -page "$page" >/dev/null
     sleep 5
     xcrun simctl io "$device" screenshot "widgets/page-$page.png"
