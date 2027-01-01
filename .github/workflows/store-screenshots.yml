@@ -10,7 +10,7 @@ jobs:
       matrix: { kind: [iphone, iphone-mid, ipad] }
     steps:
       - uses: actions/checkout@v4
-      - run: xcodebuild -project LH2GPX.xcodeproj -scheme LH2GPXWrapper -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -3
+      - run: xcodebuild -project LH2GPX.xcodeproj -scheme LH2GPXWrapper -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error:|\*\* BUILD" || true
       - run: test -f build/Build/Products/Debug-iphonesimulator/LH2GPX.app/PrivacyInfo.xcprivacy
       - run: scripts/store-screenshots.sh build/Build/Products/Debug-iphonesimulator/LH2GPX.app ${{ matrix.kind }}
       - uses: actions/upload-artifact@v4

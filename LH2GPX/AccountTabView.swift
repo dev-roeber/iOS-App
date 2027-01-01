@@ -230,7 +230,7 @@ struct AccountTabView: View {
     // MARK: - Section 4: Privatzonen
 
     private var privacySection: some View {
-        Section("Konto & Datenschutz") {
+        Section {
             NavigationLink {
                 PrivacyZonesView()
             } label: {
@@ -251,6 +251,8 @@ struct AccountTabView: View {
                     Label("Datenschutzerklärung", systemImage: "hand.raised.fill")
                 }
             }
+        } header: {
+            Text("Konto & Datenschutz")
         } footer: {
             // Required notice: the web account fills in missing altitudes from this elevation model.
             Text("Karten: Apple Maps. Fehlende Höhen ergänzt das Webkonto: Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.")
