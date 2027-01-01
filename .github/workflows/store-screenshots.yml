@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { kind: [iphone, ipad] }
+      matrix: { kind: [iphone, iphone-mid, ipad] }
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -project LH2GPX.xcodeproj -scheme LH2GPXWrapper -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -3

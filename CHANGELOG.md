@@ -11,6 +11,7 @@ Namen, Werte und Verhalten sind mit der Android-App abgestimmt.
 - Statistik: „Tage“ als Kalender und Ziele je Woche und Monat (`goal_week`, `goal_month` in den Kontoeinstellungen, in Metern).
 - „Bild teilen“ mit Karte und Werten (1080 × 1350). Start und Ziel fehlen ab Werk auf je 200 m, Privatzonen immer.
 - Namen von Strecken gelten im ganzen Webkonto und auf allen Geräten (`names` in `POST /sync/changes`).
+- Konto: Hinweis auf Apple Maps und das Höhenmodell Copernicus, aus dem das Webkonto fehlende Höhen ergänzt.
 - Datenschutz-Datei um „Andere Benutzerinhalte“ ergänzt, weil selbst vergebene Streckennamen jetzt ins Webkonto gehen.
 - KML und GeoJSON aus anderen Apps öffnen, bisher nur GPX, XML und JSON.
 
