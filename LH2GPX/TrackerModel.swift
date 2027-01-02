@@ -1272,9 +1272,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             }
             // The place left after a stop, with the time of leaving, so that standing does not count as movement.
             if let leaving = rest.leaving, leaving.recordedAt > (lastPoint?.recordedAt ?? .distantPast) {
-                record(leaving, minimumDistance: 0, late: true)
+                record(rest.kept(leaving, after: lastPoint), minimumDistance: 0, late: true)
             }
-            record(rest.settled(fix), minimumDistance: rest.step(for: fix, minimum: profile.minimumDistance))
+            record(rest.settled(fix, after: lastPoint), minimumDistance: rest.step(for: fix, minimum: profile.minimumDistance))
         }
         if Date().timeIntervalSince(lastSaved) >= 30 { saveSession() }
     }

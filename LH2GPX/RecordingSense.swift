@@ -83,6 +83,13 @@ struct RestDetector: Equatable, Sendable {
         still ? max(1, minimum) : pace >= 0.35 && fix.horizontalAccuracy <= 25 ? minimum : max(minimum, fix.horizontalAccuracy)
     }
 
+    /// The stop begins some metres beside the last recorded point. Staying at that point keeps the offset out of the distance.
+    func kept(_ known: GPSPoint, after last: GPSPoint?) -> GPSPoint {
+        guard let last, last.distance(to: known) <= max(10, blur(known, last)) else { return known }
+        return GPSPoint(id: known.id, recordedAt: known.recordedAt, latitude: last.latitude, longitude: last.longitude,
+                        horizontalAccuracy: last.horizontalAccuracy, altitude: last.altitude ?? known.altitude, speed: known.speed)
+    }
+
     private func blur(_ a: GPSPoint, _ b: GPSPoint) -> Double { a.horizontalAccuracy + b.horizontalAccuracy }
 
     /// The motion sensors report walking, riding or driving before the position shows it.
@@ -98,8 +105,9 @@ struct RestDetector: Equatable, Sendable {
     func restSeconds(at now: Date) -> TimeInterval { place.map { max(0, now.timeIntervalSince($0.recordedAt)) } ?? 0 }
 
     /// The known place instead of a wandering position, otherwise every break would add distance.
-    func settled(_ fix: GPSPoint) -> GPSPoint {
-        guard still, let anchor else { return fix }
+    /// `last` is the last point of the recording, nil after a pause.
+    func settled(_ fix: GPSPoint, after last: GPSPoint? = nil) -> GPSPoint {
+        guard still, let anchor = anchor.map({ kept($0, after: last) }) else { return fix }
         return GPSPoint(id: fix.id, recordedAt: fix.recordedAt, latitude: anchor.latitude, longitude: anchor.longitude,
                         horizontalAccuracy: anchor.horizontalAccuracy, altitude: anchor.altitude, speed: 0)
     }

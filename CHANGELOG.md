@@ -12,6 +12,7 @@ Namen und Werte sind mit der Android-App abgestimmt. Mitteilungen bleiben zurüc
 
 **Behoben**
 - Dieselbe Datei zweimal importiert ergab doppelte Strecken.
+- Jeder Halt konnte einige Meter zusätzlich zählen.
 - Einzelne Punkte ohne Uhrzeit bekamen die Zeit des Imports.
 - KML mit Uhrzeiten (gx:Track) und GeoJSON mit mehreren Linien behalten ihre Zeiten.
 - „langsam“ und „schnell“ unter der Karte brechen nicht mehr um.

@@ -14,7 +14,7 @@ final class SenseTests: XCTestCase {
         var rest = RestDetector(), meter = SessionMeter(), last: GPSPoint?
         for fix in fixes {
             rest.add(fix, speedError: speedError)
-            for (point, step) in [(rest.leaving, 0), (rest.settled(fix), rest.step(for: fix, minimum: minimum))] {
+            for (point, step) in [(rest.leaving.map { rest.kept($0, after: last) }, 0), (rest.settled(fix, after: last), rest.step(for: fix, minimum: minimum))] {
                 guard let point, RecordingGate.keeps(point, after: last, now: point.recordedAt, interval: 1, minimumDistance: step)
                 else { continue }
                 meter.add(point)
@@ -40,6 +40,18 @@ final class SenseTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testAStopAddsNoOffset() {
+        // 300 m at 1.5 m/s, ten minutes at the red light with positions 8 m beside, then 300 m on.
+        let walk = (0...200).map { fix(Double($0), north: Double($0) * 1.5, speed: 1.5) }
+        let stop = (201...800).map { fix(Double($0), north: 308, speed: 0) }
+        let on = (801...1000).map { fix(Double($0), north: 300 + Double($0 - 800) * 1.5, speed: 1.5) }
+        let whole = record(walk + stop, minimum: 10)
+        XCTAssertLessThan(whole, 309)
+        let before = record(walk + stop.prefix(90), minimum: 10)
+        XCTAssertEqual(whole, before, accuracy: 0.5)
+        XCTAssertEqual(record(walk + stop + on, minimum: 10), 600, accuracy: 12)
     }
 
     func testStandingBeforeTheWalkIsNoMovement() {
