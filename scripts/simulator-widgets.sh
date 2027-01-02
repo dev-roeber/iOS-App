@@ -57,6 +57,8 @@ shot stats -tab 2
 shot heat -tab 1 -lh2gpx_map_ways heat
 shot track -showLocal YES
 shot splits -showLocal YES -page splits
+shot period -tab 1 -mapTool period
+shot period-day -tab 1 -mapTool day
 shot days -showLocal YES -page days
 shot share -showLocal YES -page share
 shot day -openLink "day=$last"
