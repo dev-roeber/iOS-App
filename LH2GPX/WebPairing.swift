@@ -95,9 +95,9 @@ enum WebPairing {
         switch status {
         case 409:
             switch (try? JSONDecoder().decode(Reply.self, from: data))?.detail {
-            case "expired": return "Dieser Code ist abgelaufen. Im Browser steht schon ein neuer."
+            case "expired": return "Dieser Code ist abgelaufen. Erstelle im Browser einen neuen."
             case "used": return "Dieser Code wurde schon verwendet. Erstelle im Browser einen neuen."
-            case "full": return "In deinem Webkonto sind schon alle Plätze belegt. Trenne dort zuerst ein Gerät."
+            case "full": return "In deinem Webkonto sind schon alle drei Plätze belegt. Trenne dort zuerst ein Gerät."
             case "unknown": return "Diesen Code kennt das Webkonto nicht. Scanne ihn noch einmal."
             default: return "Code ungültig, abgelaufen oder bereits verwendet."
             }
