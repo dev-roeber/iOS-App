@@ -64,6 +64,9 @@ shot month -openLink "month=${last%-*}"
 shot log -openLink log
 shot notices -openLink list
 shot account -tab 3
+shot web -tab 3 -webDemo done
+shot web-running -tab 3 -webDemo running
+for stage in start confirm waiting done failed; do shot "pair-$stage" -tab 3 -pairStage "$stage"; done
 # An import over many years: the calendar has to open in the right month.
 python3 - "$PWD/widgets/years.gpx" <<'PY'
 import sys

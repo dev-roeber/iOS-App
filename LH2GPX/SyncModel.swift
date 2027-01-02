@@ -59,6 +59,9 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var statsByYear: [Int: [String: JSONValue]] = [:]
     @Published private(set) var loadingStatsYear: Int?
     @Published private(set) var onWiFi = false
+    @Published private(set) var online = true
+    /// The last syncs, only on this phone.
+    @Published private(set) var log = SyncLog()
     @Published private(set) var revision = 0
     @Published var allowCellular = UserDefaults.standard.bool(forKey: "sync.cellular") {
         didSet { UserDefaults.standard.set(allowCellular, forKey: "sync.cellular") }
@@ -109,7 +112,8 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         openStore()
         monitor.pathUpdateHandler = { [weak self] path in
             let cheap = path.status == .satisfied && !path.isExpensive && !path.isConstrained
-            Task { @MainActor in self?.onWiFi = cheap }
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.onWiFi = cheap; self?.online = online }
         }
         monitor.start(queue: DispatchQueue(label: "de.roeber.lh2gpx.sync.path"))
         locator.delegate = self
@@ -134,6 +138,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         } catch { message = "Lokaler Speicher noch nicht verfügbar."; return }
         adoptLegacyTracks(in: support)
         state = store?.state ?? SyncState()
+        log = store.map { SyncLog.read($0.root) } ?? SyncLog()
         message = state.lastError ?? (state.lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen")
         loadCachedStats()
     }
@@ -168,6 +173,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         pendingResync = false
         store = fresh
         state = fresh.state
+        log = SyncLog()
         statsByYear = [:]
         localStats = [:]
         activity = nil
@@ -185,7 +191,39 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         var errorDescription: String? { "Beende zuerst die Aufnahme und warte, bis alle Live-Punkte übertragen sind." }
     }
 
-    var paired: Bool { DeviceKey.present }
+    var paired: Bool {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "webDemo") != nil { return true }
+        #endif
+        return DeviceKey.present
+    }
+    /// The key has been stored: everything that depends on `paired` is drawn again.
+    func linkChanged() { revision += 1 }
+
+    func standing(_ pair: PairLink) -> SyncStanding {
+        .make(state, .init(pending: pair.pending, removed: paired && pair.removed, running: running, paused: activity?.state == .paused,
+                           fraction: activity?.fraction, online: online, bulkAllowed: bulkAllowed))
+    }
+
+    #if DEBUG
+    /// Pictures of the page "Webkonto": "-webDemo done|running".
+    func demo(_ name: String) {
+        let now = Date()
+        state.lastSync = now.addingTimeInterval(-240)
+        for index in 0..<14 { state.tracks[UUID()] = SyncTrack(client: nil, first: nil, last: nil, points: 900, loaded: index > 2 || name == "done") }
+        var later = state
+        for _ in 0..<2 { later.tracks[UUID()] = SyncTrack(client: nil, first: nil, last: nil, points: 2, loaded: true) }
+        log.add(SyncLog.entry(from: state, to: later, pulled: 2, pushed: 0, error: nil, time: now.addingTimeInterval(-90_000)))
+        log.add(SyncLog.entry(from: state, to: state, pulled: 0, pushed: 0, error: "Kein Netz", time: now.addingTimeInterval(-9_000)))
+        for age in [7_200, 3_600, 240] { log.add(SyncLog.entry(from: state, to: state, pulled: 0, pushed: 0, error: nil, time: now.addingTimeInterval(-Double(age)))) }
+        online = true
+        guard name == "running" else { return }
+        running = true
+        _ = beginActivity(title: "Webkonto-Abgleich", icon: "arrow.triangle.2.circlepath", steps: SyncPhase.allCases.map(\.shortTitle),
+                          phaseTitle: SyncPhase.downloadTracks.headline, detail: "11 von 14 Strecken", fraction: 0.63)
+        activity?.activeStep = SyncPhase.downloadTracks.index
+    }
+    #endif
     var bulkAllowed: Bool { onWiFi || allowCellular || loadsOnce }
     private var loadsOnce = false
 
@@ -390,6 +428,14 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         let engine = SyncEngine(api: api, store: store, transport: session)
         let year = Calendar.current.component(.year, from: Date())
         let started = Date()
+        let before = store.state
+        var pulled = 0, pushed = 0, problem: String?
+        defer {
+            if self.store === store {
+                log.add(SyncLog.entry(from: before, to: store.state, pulled: pulled, pushed: pushed, error: problem, time: Date()))
+                log.write(store.root)
+            }
+        }
         do {
             let result = try await engine.run(
                 allowBulk: bulkAllowed,
@@ -441,6 +487,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 }
             )
             transientFailures = 0
+            (pulled, pushed, problem) = (result.pulled, result.pushed, result.rejectedReason)
             if result.throttled {
                 let open = store.state.tracks.values.filter { !$0.loaded }.count
                 message = "Abgleich pausiert (Server-Limit) · noch \(open) Strecken offen"
@@ -468,10 +515,12 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             }
         } catch SyncError.rateLimited(let retry) {
             message = SyncError.rateLimited(retry).localizedDescription
+            problem = message
             finishActivity(actID, succeeded: false, phaseTitle: "Server-Limit", detail: message, autoHideSeconds: 6)
             retrySoon(seconds: retry ?? 65)
         } catch {
             message = error.localizedDescription
+            problem = message
             finishActivity(actID, succeeded: false, phaseTitle: "Abgleich fehlgeschlagen", detail: message, autoHideSeconds: 8)
             let temporary: Bool
             if let syncError = error as? SyncError, case .server(let code) = syncError { temporary = code >= 500 || code == 408 }
