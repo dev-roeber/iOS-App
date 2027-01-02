@@ -41,6 +41,8 @@ struct TrackerApp: App {
             Task { _ = await s.importFile(url: URL(fileURLWithPath: file)) }
         }
         tab = UserDefaults.standard.integer(forKey: "tab")
+        if let name = UserDefaults.standard.string(forKey: "pairStage") { PairLink.shared.demo(name) }
+        if let name = UserDefaults.standard.string(forKey: "webDemo") { s.demo(name); PairLink.shared.page = true }
         // "-openLink list", "-openLink log" or a link of a notice.
         if let link = UserDefaults.standard.string(forKey: "openLink") {
             n.target = link == "log" ? m.logs.all().first.map { .log($0.id) } : NoticeCenter.target(of: link) ?? .list
@@ -70,6 +72,8 @@ struct TrackerApp: App {
                 .onOpenURL { url in
                     // From a widget or the Live Activity, for example lh2gpx://karte.
                     if url.scheme == "lh2gpx" {
+                        // "In der App öffnen" on the website: shows the question, never pairs by itself.
+                        if url.host() == "pair" { selectedTab = 3; if let code = WebPairing.code(link: url) { PairLink.shared.open(code) }; return }
                         // lh2gpx://tag?2026-01-01 from the widget "Rückblick".
                         if url.host() == "tag", let day = url.query() { selectedTab = 2; notices.target = NoticeCenter.target(of: "day=" + day); return }
                         selectedTab = ["aufnahme": 0, "karte": 1, "statistik": 2][url.host() ?? ""] ?? 0
@@ -117,6 +121,8 @@ struct MainTabView: View {
     @Binding var selectedTab: Int
     @ObservedObject private var shelf = TourShelf.shared
     @State private var answered = FollowModel.shared.shown
+    @ObservedObject private var pair = PairLink.shared
+    @Environment(\.scenePhase) private var phase
     #if DEBUG
     // Launch arguments of the scripts: "-tab 1", "-showLocal YES" with "-page share|splits|days", "-showWidgets YES".
     @State private var shown: LocalRecording?
@@ -138,7 +144,7 @@ struct MainTabView: View {
 
     private var tabs: some View {
         TabView(selection: $selectedTab) {
-            RecordingTabView(model: model) { selectedTab = 1 }
+            RecordingTabView(model: model, openAccount: { selectedTab = 3; pair.page = true }) { selectedTab = 1 }
                 .tabItem { Label("Aufnahme", systemImage: tracking ? "record.circle.fill" : "location.fill") }
                 .tag(0)
 
@@ -167,6 +173,8 @@ struct MainTabView: View {
                 }
             }
         }
+        .background { Color.clear.sheet(isPresented: $pair.sheet) { PairingSheet() } }
+        .task(id: "\(phase == .active) \(pair.watchKey)") { if phase == .active { await pair.watch(sync) } }
         .onReceive(FollowModel.shared.$shown) { count in
             guard count != answered else { return }
             answered = count
@@ -181,8 +189,8 @@ struct MainTabView: View {
         }
         .sheet(item: $notices.target) { NoticeTargetView(target: $0, model: model).id($0.id) }
         .overlay(alignment: .bottom) {
-            GlobalActivityOverlay()
-                .padding(.bottom, 64)
+            // The page "Webkonto" shows the sync itself.
+            if !(pair.page && selectedTab == 3) { GlobalActivityOverlay().padding(.bottom, 64) }
         }
     }
 }

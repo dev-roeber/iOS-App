@@ -64,6 +64,11 @@ shot month -openLink "month=${last%-*}"
 shot log -openLink log
 shot notices -openLink list
 shot account -tab 3
+shot web -tab 3 -webDemo done
+shot web-running -tab 3 -webDemo running
+for stage in failed start confirm waiting done; do shot "pair-$stage" -tab 3 -pairStage "$stage"; done
+# The app must still run after the last step.
+xcrun simctl spawn "$device" launchctl list | grep -q "$id"
 # An import over many years: the calendar has to open in the right month.
 python3 - "$PWD/widgets/years.gpx" <<'PY'
 import sys

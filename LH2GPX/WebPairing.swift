@@ -17,7 +17,13 @@ enum WebPairing {
         return raw
     }
 
-    static func claim(code input: String, name: String) -> URLRequest? {
+    /// Code of "In der App öffnen" on the website: lh2gpx://pair#CODE. Never pairs by itself.
+    static func code(link: URL) -> String? {
+        guard link.scheme == "lh2gpx", link.host == "pair", let code = link.fragment else { return nil }
+        return self.code(prefix + code, scanned: true)
+    }
+
+    static func claim(code input: String, name: String, model: String = "iPhone") -> URLRequest? {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let value = code(input, scanned: false), (1...48).contains(label.unicodeScalars.count),
               label.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
@@ -27,8 +33,78 @@ enum WebPairing {
         request.setValue(origin, forHTTPHeaderField: "Origin")
         request.setValue("1", forHTTPHeaderField: "X-Web1")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONEncoder().encode(["code": value, "name": label])
+        request.httpBody = try? JSONEncoder().encode(["code": value, "name": label, "platform": "ios", "model": String(model.prefix(48))])
         return request
+    }
+
+    /// Answer to a request: the key waits until the browser confirms it.
+    struct Request: Codable, Equatable {
+        let key: Data
+        let name: String
+        /// Two digits, the same as in the browser.
+        let check: String?
+        let expires: Date
+    }
+
+    /// nil for a server that does not report the state of a request yet.
+    static func request(_ data: Data, name: String, now: Date = Date()) -> Request? {
+        struct Reply: Decodable { let expires_in: Double; let check: String? }
+        guard let key = token(data), let reply = try? JSONDecoder().decode(Reply.self, from: data),
+              (1...86_400).contains(reply.expires_in) else { return nil }
+        return Request(key: key, name: name, check: digits(reply.check), expires: now.addingTimeInterval(reply.expires_in))
+    }
+
+    private static func digits(_ text: String?) -> String? {
+        guard let text, text.utf8.count == 2, text.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        return text
+    }
+
+    /// State of this device in the Webkonto.
+    struct Device: Decodable, Equatable {
+        enum State: String, Decodable { case pending, ready, gone }
+        let state: State
+        var expires_in: Double?
+        var label: String?
+        var check: String?
+        var sync: Bool?
+        var account: String?
+    }
+    static func device(_ data: Data) -> Device? { try? JSONDecoder().decode(Device.self, from: data) }
+
+    /// `wait`: the server answers as soon as the request is no longer pending, at the latest after 20 s.
+    static func state(of key: Data, wait: Bool) -> URLRequest? {
+        authorized("GET", key, query: wait ? "?wait=20&have=pending" : "", timeout: wait ? 30 : 15)
+    }
+    /// Withdraws a request or disconnects the device.
+    static func withdraw(_ key: Data) -> URLRequest? { authorized("DELETE", key, query: "", timeout: 15) }
+
+    private static func authorized(_ method: String, _ key: Data, query: String, timeout: TimeInterval) -> URLRequest? {
+        guard key.count == 43, let token = String(data: key, encoding: .ascii) else { return nil }
+        var request = URLRequest(url: URL(string: origin + "/api/v1/sync/settings" + query)!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = method
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+        request.setValue("1", forHTTPHeaderField: "X-Web1")
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    /// Why the server refused a code, in words.
+    static func refusal(status: Int, _ data: Data) -> String {
+        struct Reply: Decodable { let detail: String }
+        switch status {
+        case 409:
+            switch (try? JSONDecoder().decode(Reply.self, from: data))?.detail {
+            case "expired": return "Dieser Code ist abgelaufen. Im Browser steht schon ein neuer."
+            case "used": return "Dieser Code wurde schon verwendet. Erstelle im Browser einen neuen."
+            case "full": return "In deinem Webkonto sind schon alle Plätze belegt. Trenne dort zuerst ein Gerät."
+            case "unknown": return "Diesen Code kennt das Webkonto nicht. Scanne ihn noch einmal."
+            default: return "Code ungültig, abgelaufen oder bereits verwendet."
+            }
+        case 429: return "Zu viele Versuche. Warte kurz und versuche es dann noch einmal."
+        case 500...: return "Das Webkonto antwortet gerade nicht. Versuche es gleich noch einmal."
+        default: return "Anfrage abgelehnt. Erstelle im Browser einen neuen Code."
+        }
     }
 
     static func token(_ data: Data) -> Data? {
