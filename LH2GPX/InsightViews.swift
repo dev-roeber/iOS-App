@@ -74,7 +74,7 @@ struct TrackMap: View {
             .frame(height: width == .regular ? 400 : 280)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             HStack(spacing: 8) {
-                Toggle("Tempofarben", isOn: $tempo).toggleStyle(.button).controlSize(.small)
+                Toggle("Tempofarben", isOn: $tempo).toggleStyle(.button).controlSize(.small).lineLimit(1)
                 Spacer()
                 if tempo { TempoLegend() }
             }
@@ -85,10 +85,10 @@ struct TrackMap: View {
 struct TempoLegend: View {
     var body: some View {
         HStack(spacing: 8) {
-            Text("langsam").font(.caption2).foregroundStyle(.secondary)
+            Text("langsam").fixedSize().font(.caption2).foregroundStyle(.secondary)
             HStack(spacing: 2) { ForEach(0..<5, id: \.self) { TempoColor.all[$0].frame(width: 16, height: 6) } }
                 .clipShape(Capsule()).accessibilityHidden(true)
-            Text("schnell").font(.caption2).foregroundStyle(.secondary)
+            Text("schnell").fixedSize().font(.caption2).foregroundStyle(.secondary)
         }
     }
 }

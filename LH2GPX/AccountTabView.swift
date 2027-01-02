@@ -298,23 +298,26 @@ private struct DataPage: View {
         case .success(let urls):
             guard !urls.isEmpty else { return }
             Task {
-                var totalTracks = 0
-                var totalPoints = 0
+                var total = SyncModel.ImportOutcome()
                 var errors: [String] = []
                 for url in urls {
                     switch await sync.importFile(url: url) {
                     case .success(let res):
-                        totalTracks += res.tracks
-                        totalPoints += res.points
+                        total = total + res
                     case .failure(let err):
                         errors.append("\(url.lastPathComponent): \(err.localizedDescription)")
                     }
                 }
-                if totalPoints > 0 {
+                let extras = total.extras.joined(separator: "\n")
+                if total.points > 0 {
                     importResultTitle = "Import erfolgreich"
-                    var text = "\(totalTracks == 1 ? "1 Strecke" : "\(totalTracks) Strecken") mit \(totalPoints.formatted()) Punkten \(sync.paired ? "gehen in dein Webkonto." : "liegen jetzt auf diesem iPhone.")"
+                    var text = "\(total.tracks == 1 ? "1 Strecke" : "\(total.tracks) Strecken") mit \(total.points.formatted()) Punkten \(sync.paired ? "gehen in dein Webkonto." : "liegen jetzt auf diesem iPhone.")"
+                    if !extras.isEmpty { text += "\n\n" + extras }
                     if !errors.isEmpty { text += "\n\nHinweise:\n" + errors.joined(separator: "\n") }
                     importResultMessage = text
+                } else if !extras.isEmpty {
+                    importResultTitle = total.tours.isEmpty ? "Schon vorhanden" : "Zum Folgen bereit"
+                    importResultMessage = ([extras] + errors).joined(separator: "\n\n")
                 } else {
                     importResultTitle = "Import fehlgeschlagen"
                     importResultMessage = errors.isEmpty ? "Keine gültigen GPS-Punkte gefunden." : errors.joined(separator: "\n")

@@ -66,7 +66,7 @@ private final class PhotoPin: NSObject, MKAnnotation {
 }
 
 private final class Dot: NSObject, MKAnnotation {
-    enum Kind { case replay, measure, place }
+    enum Kind { case replay, measure, place, goal }
     let kind: Kind
     @objc dynamic var coordinate: CLLocationCoordinate2D
     init(_ kind: Kind, _ place: CLLocationCoordinate2D) { self.kind = kind; coordinate = place }
@@ -123,12 +123,15 @@ final class MapPilot: NSObject, ObservableObject, MKMapViewDelegate, UIGestureRe
     var onHold: ((CLLocationCoordinate2D) -> Void)?
     var onPhotos: (([SyncModel.GalleryPhoto]) -> Void)?
     var onTouch: (() -> Void)?
+    var onPlace: ((CLLocation) -> Void)?
     @Published private(set) var tilted = false
     @Published private(set) var locating = false
 
     private var ways: [Strokes] = []
     private var chosen: [Strokes] = []
     private var live: [Strokes] = []
+    private var guide: [Strokes] = []
+    private var goal: Dot?
     private var zones: [MKCircle] = []
     private var radar: RadarOverlay?
     private weak var radarRenderer: RadarRenderer?
@@ -294,6 +297,25 @@ final class MapPilot: NSObject, ObservableObject, MKMapViewDelegate, UIGestureRe
         map.removeOverlays(old)
     }
 
+    /// The way one follows: pale, below the running recording.
+    func setGuide(_ places: [Double]) {
+        map.removeOverlays(guide)
+        if let goal { map.removeAnnotation(goal) }
+        guide = []
+        goal = nil
+        let list = stride(from: 0, to: places.count - 1, by: 2).map { CLLocationCoordinate2D(latitude: places[$0], longitude: places[$0 + 1]) }.filter(CLLocationCoordinate2DIsValid)
+        guard list.count > 1, let end = list.last else { return }
+        let strokes = Strokes.make([MKPolyline(coordinates: list, count: list.count)], .systemBlue, width: 9)
+        strokes.alpha = 0.45
+        guide = [strokes]
+        if let above = live.first { map.insertOverlay(strokes, below: above) } else { map.addOverlay(strokes, level: .aboveRoads) }
+        let flag = Dot(.goal, end)
+        goal = flag
+        map.addAnnotation(flag)
+    }
+
+    func fitGuide(animated: Bool = true) { if !guide.isEmpty { fit(rect(guide), animated: animated) } }
+
     func setZones(_ list: [MKCircle]) {
         map.removeOverlays(zones)
         zones = list
@@ -332,6 +354,10 @@ final class MapPilot: NSObject, ObservableObject, MKMapViewDelegate, UIGestureRe
     }
 
     func locate() { map.setUserTrackingMode(map.userTrackingMode == .none ? .follow : .none, animated: !still) }
+
+    func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
+        if let place = userLocation.location { onPlace?(place) }
+    }
 
     func mapView(_ mapView: MKMapView, didChange mode: MKUserTrackingMode, animated: Bool) { locating = mode != .none }
 
@@ -499,6 +525,15 @@ final class MapPilot: NSObject, ObservableObject, MKMapViewDelegate, UIGestureRe
                 let view = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: nil)
                 view.markerTintColor = .systemOrange
                 view.displayPriority = .required
+                return view
+            }
+            if item.kind == .goal {
+                let view = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: nil)
+                view.markerTintColor = .systemBlue
+                view.glyphImage = UIImage(systemName: "flag.checkered")
+                view.displayPriority = .required
+                view.isEnabled = false
+                view.accessibilityLabel = "Ziel"
                 return view
             }
             let view = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)

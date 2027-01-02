@@ -52,6 +52,9 @@ struct MapTabView: View {
     @State private var full = false
     /// The camera follows the recording and turns with the direction of travel.
     @State private var turning = false
+    @State private var following = false
+    /// Requests to show the followed way that were answered.
+    @State private var answered = 0
 
     private var heat: Bool { style == .heat }
 
@@ -87,6 +90,24 @@ struct MapTabView: View {
             pilot.setLive(lines)
             turn(along: lines)
         }
+        .onReceive(FollowModel.shared.$guide.removeDuplicates { $0?.route.id == $1?.route.id && $0?.reversed == $1?.reversed }) { guide in
+            following = guide != nil
+            pilot.setGuide(guide.map { guide in
+                let places = guide.route.places
+                return guide.reversed ? stride(from: places.count - 2, through: 0, by: -2).flatMap { [places[$0], places[$0 + 1]] } : places
+            } ?? [])
+        }
+        .onReceive(FollowModel.shared.$shown) { count in
+            guard count != answered else { return }
+            Task {
+                answered = count
+                page = nil
+                tool = nil
+                rain = false
+                turning = false
+                pilot.fitGuide()
+            }
+        }
         .onReceive(notices.$place) { area in
             guard let area else { return }
             Task {
@@ -101,8 +122,8 @@ struct MapTabView: View {
         .task(id: "\(chosenID?.uuidString ?? "") \(tempo)") { await loadChosen() }
         .task(id: "\(sync.showPhotos) \(sync.showZones) \(sync.revision)") { showPlaces() }
         .onChange(of: "\(look) \(heat)", initial: true) { _, _ in pilot.setLook(MapLook(rawValue: look) ?? .standard, dark: heat) }
-        .onChange(of: "\(recording) \(tool?.rawValue ?? "") \(rain) \(full)", initial: true) { _, _ in
-            pilot.setRoom(top: span.interval(.current) == nil ? 70 : 112, bottom: 8 + (recording ? 76 : 0) + (tool != nil || rain ? 104 : 0))
+        .onChange(of: "\(recording) \(tool?.rawValue ?? "") \(rain) \(full) \(following)", initial: true) { _, _ in
+            pilot.setRoom(top: span.interval(.current) == nil ? 70 : 112, bottom: 8 + (recording ? 76 : 0) + (tool != nil || rain || following ? 104 : 0))
         }
         .onChange(of: rain) { _, on in
             pilot.setRadar(on: on)
@@ -126,6 +147,7 @@ struct MapTabView: View {
             page = .here(MapPlace(name: nil, lat: place.latitude, lon: place.longitude, reach: 150))
         }
         pilot.onPhotos = { page = .photos($0) }
+        pilot.onPlace = { if !model.tracking { FollowModel.shared.add($0) } }
         // Touching the map takes over.
         pilot.onTouch = { turning = false }
         #if DEBUG
@@ -136,6 +158,13 @@ struct MapTabView: View {
             measured = [(47.4694, 11.0064), (47.4805, 11.0493), (47.4921, 11.0894)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
             pilot.setMeasured(measured)
         case "period": page = .period
+        case "follow":
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                if let way = shown.last?.way, let route = FollowRoute(name: "Runde am See", places: stride(from: 0, to: way.places.count - 1, by: 2).map { (Double(way.places[$0]), Double(way.places[$0 + 1])) }) {
+                    FollowModel.shared.start(route)
+                }
+            }
         case "here": page = .here(MapPlace(name: nil, lat: 47.4805, lon: 11.0493, reach: 150))
         case "replay": Task { try? await Task.sleep(for: .seconds(4)); startReplay() }
         default: break
@@ -201,7 +230,7 @@ struct MapTabView: View {
             HStack(alignment: .top, spacing: 10) { VStack(spacing: 10) { moreTools }; VStack(spacing: 10) { firstTools } }
         }
         .buttonStyle(.plain)
-        .padding(.trailing, 12).padding(.top, 8).padding(.bottom, recording || tool != nil || rain ? 180 : 20)
+        .padding(.trailing, 12).padding(.top, 8).padding(.bottom, recording || tool != nil || rain || following ? 180 : 20)
         .environment(\.colorScheme, heat ? .dark : scheme)
     }
 
@@ -246,6 +275,7 @@ struct MapTabView: View {
             if rain { RadarPanel(radar: radar, pilot: pilot) { rain = false } }
             if tool == .replay, let replay { ReplayPanel(replay: replay, pilot: pilot, miles: sync.usesMiles) { tool = nil } }
             if tool == .measure { measurePanel }
+            if following, tool == nil, !rain { FollowPanel(follow: .shared, recording: recording, miles: sync.usesMiles) }
             MapLiveBar(model: model)
         }
         .padding(.bottom, sync.activity == nil ? 12 : 92)
@@ -389,12 +419,9 @@ struct MapTabView: View {
     // MARK: Data
 
     private func load() async {
-        guard let store = sync.store else { return }
         loading = true
         defer { loading = false }
-        let running = model.recordingID
-        let job = Task.detached(priority: .userInitiated) { MapBook.read(from: store, running: running, calendar: .current) }
-        let found = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+        let found = await sync.mapBook()
         guard !Task.isCancelled else { return }
         book = found
         await draw()
@@ -413,7 +440,8 @@ struct MapTabView: View {
         pilot.show(found.1)
         // Another period may lie far away. A new track alone does not move the map.
         if drawn != span, !shown.isEmpty, !turning {
-            if span.interval(.current) == nil { pilot.focus(found.1, animated: drawn != nil) } else { pilot.fit(animated: drawn != nil) }
+            if following, drawn == nil { pilot.fitGuide(animated: false) }
+            else if span.interval(.current) == nil { pilot.focus(found.1, animated: drawn != nil) } else { pilot.fit(animated: drawn != nil) }
             drawn = span
         }
     }
