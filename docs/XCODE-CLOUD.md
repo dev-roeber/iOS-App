@@ -3,7 +3,7 @@
 ## Stand 02.01.2027
 
 - **Auslöser:** Jeder Push auf `feat/gps-tracker-v0.1` startet den Workflow „LH2GPX 2.0 TestFlight“ meist von selbst. `gh api repos/dev-roeber/iOS-App/commits/SHA/statuses` zeigt ihn nach ein bis zwei Minuten. Bei `840427a` und `3af0ca9` startete nichts, die Ursache ist unbekannt. Hilfe: erneut pushen.
-- **Erfolgreich** laut Commitstatus: `9b75fa1` (2.0, Build 374, im App Store eingereicht), `35b158b` (2.1, 01.01.2027, 22:18 MEZ), `7674c4e` (2.1, 02.01.2027, 01:26 MEZ).
+- **Erfolgreich** laut Commitstatus: `9b75fa1` (2.0, Build 374, im App Store), `35b158b` (2.1, 01.01.2027, 22:18 MEZ), `7674c4e` (2.1, Build 376, 02.01.2027, 01:26 MEZ, eingereicht), `cb37a55` (2.2, 14:36 MEZ), `fa3e8a3` (2.2, 17:38 MEZ).
 - **Verteilung:** Der Workflow muss auf „TestFlight and App Store“ stehen, sonst lässt sich ein Build nicht einreichen.
 - **Signierung:** Widget-Kennung und App-Gruppe sind dabei, an den bestehenden Ressourcen ändert nur Sebastian etwas.
 
