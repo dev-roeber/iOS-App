@@ -77,6 +77,7 @@ struct TracksListView: View {
     @State private var query = ""
     @State private var pendingDelete: UUID?
     @State private var local: [LocalRecording] = []
+    @ObservedObject private var shelf = TourShelf.shared
 
     private struct Month: Identifiable {
         let id: Date
@@ -104,8 +105,24 @@ struct TracksListView: View {
     private var own: [LocalRecording] { local.filter { matches(sync.state.names?[$0.id], $0.first) } }
 
     var body: some View {
-        let months = months, own = own
+        let months = months, own = own, tours = shelf.tours.filter { matches($0.name, nil) }
         List {
+            if !tours.isEmpty {
+                Section {
+                    ForEach(tours) { tour in
+                        Button { FollowModel.shared.start(tour) } label: {
+                            TrackRow(id: tour.id, title: tour.name, detail: "Antippen zum Folgen", count: tour.places.count / 2) {
+                                // Only for outline and length; five minutes apart, so that no step looks too fast.
+                                stride(from: 0, to: tour.places.count - 1, by: 2).map {
+                                    TrackPoint(segment: 0, seq: $0 / 2, time: Date(timeIntervalSince1970: Double($0) * 149), lat: tour.places[$0], lon: tour.places[$0 + 1], altitude: nil)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions { Button("Löschen", role: .destructive) { shelf.remove(tour.id) } }
+                    }
+                } header: { Text("Geplante Touren") } footer: { Text("Aus Dateien ohne Uhrzeit, nur auf diesem iPhone.") }
+            }
             if !own.isEmpty {
                 Section("Noch nicht im Webkonto") {
                     ForEach(own) { recording in
@@ -131,7 +148,7 @@ struct TracksListView: View {
             local = await Task.detached(priority: .userInitiated) { store.localRecordings() }.value
         }
         .overlay {
-            if months.isEmpty && own.isEmpty {
+            if months.isEmpty && own.isEmpty && tours.isEmpty {
                 ContentUnavailableView("Keine Strecken", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
                                        description: Text(query.isEmpty ? "Starte eine Aufnahme, importiere eine Datei oder gleiche mit deinem Webkonto ab."
                                                                        : "Versuche einen anderen Namen oder ein Datum wie „März 2026“."))
@@ -179,6 +196,8 @@ struct TrackOverview: View {
     var photos: [SyncModel.GalleryPhoto] = []
     /// While a privacy zone is on its way no picture may leave the phone.
     var locked = false
+    /// A history of many years is no way to walk again.
+    var follows = true
     @EnvironmentObject private var sync: SyncModel
     @State private var spot: Double?
     @State private var page: Page?
@@ -218,20 +237,29 @@ struct TrackOverview: View {
             if data.flight != nil { action("Abfliegen", "airplane", .flight) }
             if data.relief != nil { action("Höhenrelief", "mountain.2.fill", .relief) }
             action("Bild teilen", "photo", .picture).disabled(locked)
+            if follows {
+                Button {
+                    let list = data.sections.flatMap { $0 }.map { (lat: $0.lat, lon: $0.lon) }
+                    if let route = FollowRoute(name: title, places: list) { FollowModel.shared.start(route) }
+                } label: { tile("Folgen", "signpost.right.fill") }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityHint("Zeigt den Weg auf der Karte und wie weit es noch ist.")
+            }
         }
     }
 
     private func action(_ title: String, _ icon: String, _ target: Page) -> some View {
-        Button { page = target } label: {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.title3)
-                Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity).padding(.vertical, 12)
-            .foregroundStyle(target == .flight ? LHTheme.onAccent : LHTheme.ink)
-            .background(target == .flight ? LHTheme.accent : LHTheme.accentSoft, in: RoundedRectangle(cornerRadius: LHTheme.Radius.card))
+        Button { page = target } label: { tile(title, icon, strong: target == .flight) }.buttonStyle(PressableStyle())
+    }
+
+    private func tile(_ title: String, _ icon: String, strong: Bool = false) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.title3).frame(height: 24)
+            Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .buttonStyle(PressableStyle())
+        .frame(maxWidth: .infinity).padding(.vertical, 12).padding(.horizontal, 4)
+        .foregroundStyle(strong ? LHTheme.onAccent : LHTheme.ink)
+        .background(strong ? LHTheme.accent : LHTheme.accentSoft, in: RoundedRectangle(cornerRadius: LHTheme.Radius.card))
     }
 
     private func value(_ title: String, _ value: String, _ icon: String) -> some View {
@@ -254,6 +282,8 @@ struct LocalRecordingView: View {
     @State private var format: ExportFormat = .gpx
     @State private var file: URL?
     @State private var confirmDiscard = false
+    @State private var trims = false
+    @State private var trimming = false
     @State private var naming = false
     @State private var newName = ""
 
@@ -263,7 +293,7 @@ struct LocalRecordingView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                if let data { TrackOverview(data: data, title: shownTitle) } else { ProgressView("Strecke wird geladen …").padding(.top, 60) }
+                if let data { TrackOverview(data: data, title: shownTitle); SameWayCard(track: recording.id) } else { ProgressView("Strecke wird geladen …").padding(.top, 60) }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Exportieren").font(.headline)
                     Picker("Format", selection: $format) { ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0) } }
@@ -277,6 +307,7 @@ struct LocalRecordingView: View {
                          ? "Der Server hat diese Punkte abgelehnt. Sichere sie bei Bedarf als Datei."
                          : "Wird beim nächsten Abgleich ins Webkonto übertragen und bleibt bis dahin hier.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if trims { Button("Anfang und Ende kürzen", systemImage: "scissors") { trimming = true }.disabled(sync.running) }
                     Button("Aufnahme verwerfen", role: .destructive) { confirmDiscard = true }.disabled(sync.running)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -299,6 +330,8 @@ struct LocalRecordingView: View {
             Text("Der Name steht auch in exportierten Dateien. Leer lassen, um das Datum zu zeigen.")
         }
         .task { data = await TrackInsightData.make(recording.points, miles: sync.usesMiles) }
+        .task(id: sync.dataKey) { trims = !recording.rejected && recording.points.count > 2 && sync.store?.canTrim(recording.id) == true }
+        .sheet(isPresented: $trimming) { TrimView(recording: recording) { dismiss() } }
         .task(id: "\(format.rawValue) \(name ?? "")") {
             file = nil
             file = await sync.exportLocal(recording, format: format)
@@ -345,7 +378,8 @@ struct TrackDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 if let data {
-                    TrackOverview(data: data, title: title, photos: relatedPhotos, locked: sync.state.pendingPrivacyChange)
+                    TrackOverview(data: data, title: title, photos: relatedPhotos, locked: sync.state.pendingPrivacyChange, follows: track?.isHistory != true)
+                    SameWayCard(track: trackID)
                 } else {
                     ProgressView("Strecke wird geladen …").frame(maxWidth: .infinity)
                 }

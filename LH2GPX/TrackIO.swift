@@ -297,6 +297,8 @@ enum TrackExporter {
 struct ImportedTrack: Equatable, Sendable {
     let name: String
     let fixes: [SyncFix]
+    /// A planned tour without times: nothing that happened, but a way to follow.
+    var planned = false
 }
 
 enum ImportError: LocalizedError, Equatable {
@@ -359,7 +361,8 @@ enum TrackImporter {
         private var inTrk = false
         private var inPt = false
         private var text = ""
-        private var syntheticBase = Date()
+        /// Points without a time; they only count if the whole track has none.
+        private var untimed: [SyncFix] = []
         private let fallbackName: String
 
         init(fallbackName: String) { self.fallbackName = fallbackName }
@@ -369,12 +372,9 @@ enum TrackImporter {
             let tag = elementName.lowercased()
             text = ""
             if tag == "trk" || tag == "rte" {
-                if !inTrk && !currentFixes.isEmpty {
-                    tracks.append(ImportedTrack(name: fallbackName, fixes: currentFixes.sorted { $0.time < $1.time }))
-                }
+                if !inTrk { close(fallbackName) }
                 inTrk = true
                 currentName = ""
-                currentFixes = []
             } else if tag == "trkpt" || tag == "rtept" || tag == "wpt" {
                 inPt = true
                 lat = attributeDict["lat"].flatMap(Double.init)
@@ -396,30 +396,33 @@ enum TrackImporter {
                 else if tag == "time" { time = SyncAPI.date(trimmed) }
                 else if tag == "trkpt" || tag == "rtept" || tag == "wpt" {
                     if let lat, let lon, (-90...90).contains(lat), (-180...180).contains(lon) {
-                        let ts = time ?? syntheticBase.addingTimeInterval(Double(currentFixes.count))
                         let cleanAlt = ele.flatMap { (-12000...100000).contains($0) ? $0 : nil }
-                        currentFixes.append(SyncFix(lat: lat, lon: lon, time: ts, altitude: cleanAlt))
+                        if let time { currentFixes.append(SyncFix(lat: lat, lon: lon, time: time, altitude: cleanAlt)) }
+                        // Single places of interest are no way.
+                        else if tag != "wpt" { untimed.append(SyncFix(lat: lat, lon: lon, time: .distantPast, altitude: cleanAlt)) }
                     }
                     inPt = false
                 }
             } else if inTrk && tag == "name" && currentName.isEmpty && !trimmed.isEmpty {
                 currentName = trimmed
             } else if tag == "trk" || tag == "rte" {
-                if !currentFixes.isEmpty {
-                    let name = currentName.isEmpty ? fallbackName : currentName
-                    tracks.append(ImportedTrack(name: name, fixes: currentFixes.sorted { $0.time < $1.time }))
-                    currentFixes = []
-                }
+                close(currentName.isEmpty ? fallbackName : currentName)
                 inTrk = false
             }
             text = ""
         }
 
-        func finish() {
-            if !inTrk && !currentFixes.isEmpty {
-                tracks.append(ImportedTrack(name: fallbackName, fixes: currentFixes.sorted { $0.time < $1.time }))
+        private func close(_ name: String) {
+            if !currentFixes.isEmpty {
+                tracks.append(ImportedTrack(name: name, fixes: currentFixes.sorted { $0.time < $1.time }))
+            } else if untimed.count > 1 {
+                tracks.append(ImportedTrack(name: name, fixes: untimed, planned: true))
             }
+            currentFixes = []
+            untimed = []
         }
+
+        func finish() { if !inTrk { close(fallbackName) } }
     }
 
     private static func parseGPX(data: Data, fallbackName: String) throws -> [ImportedTrack] {
@@ -439,7 +442,11 @@ enum TrackImporter {
         var tracks: [ImportedTrack] = []
         private var currentName = ""
         private var inPlacemark = false
+        private var inPoint = false
         private var text = ""
+        /// gx:Track: times and places in two lists.
+        private var times: [Date?] = []
+        private var spots: [(lat: Double, lon: Double, altitude: Double?)?] = []
         private var fallbackName: String
 
         init(fallbackName: String) { self.fallbackName = fallbackName }
@@ -451,7 +458,17 @@ enum TrackImporter {
             if tag == "placemark" {
                 inPlacemark = true
                 currentName = ""
+            } else if tag == "point" {
+                inPoint = true
+            } else if tag == "gx:track" {
+                times = []
+                spots = []
             }
+        }
+
+        private func spot(_ parts: [Double]) -> (lat: Double, lon: Double, altitude: Double?)? {
+            guard parts.count >= 2, (-90...90).contains(parts[1]), (-180...180).contains(parts[0]) else { return nil }
+            return (parts[1], parts[0], parts.count >= 3 && (-12000...100000).contains(parts[2]) ? parts[2] : nil)
         }
 
         func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
@@ -461,19 +478,25 @@ enum TrackImporter {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if inPlacemark && tag == "name" && currentName.isEmpty && !trimmed.isEmpty {
                 currentName = trimmed
-            } else if tag == "coordinates" && !trimmed.isEmpty {
-                let base = Date()
-                var fixes: [SyncFix] = []
-                for token in trimmed.split(whereSeparator: { $0.isWhitespace }) {
-                    let parts = token.split(separator: ",").compactMap { Double($0) }
-                    guard parts.count >= 2 else { continue }
-                    let lon = parts[0], lat = parts[1]
-                    guard (-90...90).contains(lat), (-180...180).contains(lon) else { continue }
-                    let alt = parts.count >= 3 && (-12000...100000).contains(parts[2]) ? parts[2] : nil
-                    fixes.append(SyncFix(lat: lat, lon: lon, time: base.addingTimeInterval(Double(fixes.count * 5)), altitude: alt))
+            } else if tag == "when" {
+                times.append(SyncAPI.date(trimmed))
+            } else if tag == "gx:coord" {
+                spots.append(spot(trimmed.split(whereSeparator: \.isWhitespace).compactMap { Double($0) }))
+            } else if tag == "gx:track" {
+                let fixes = zip(times, spots).compactMap { time, spot in
+                    time.flatMap { time in spot.map { SyncFix(lat: $0.lat, lon: $0.lon, time: time, altitude: $0.altitude) } }
                 }
                 if !fixes.isEmpty {
-                    tracks.append(ImportedTrack(name: currentName.isEmpty ? fallbackName : currentName, fixes: fixes))
+                    tracks.append(ImportedTrack(name: currentName.isEmpty ? fallbackName : currentName, fixes: fixes.sorted { $0.time < $1.time }))
+                }
+            } else if tag == "point" {
+                inPoint = false
+            } else if tag == "coordinates" && !inPoint {
+                let fixes = trimmed.split(whereSeparator: \.isWhitespace).compactMap { token in
+                    spot(token.split(separator: ",").compactMap { Double($0) }).map { SyncFix(lat: $0.lat, lon: $0.lon, time: .distantPast, altitude: $0.altitude) }
+                }
+                if fixes.count > 1 {
+                    tracks.append(ImportedTrack(name: currentName.isEmpty ? fallbackName : currentName, fixes: fixes, planned: true))
                 }
             } else if tag == "placemark" {
                 inPlacemark = false
@@ -507,9 +530,7 @@ enum TrackImporter {
                 if type == "Feature" {
                     return [parseGeoJSONFeature(dict, fallbackName: fallbackName)].compactMap { $0 }
                 }
-                if let fixes = parseGeoJSONGeometry(dict, times: nil) {
-                    return [ImportedTrack(name: fallbackName, fixes: fixes)]
-                }
+                if let found = parseGeoJSONGeometry(dict, times: nil, name: fallbackName) { return [found] }
             }
             // 2. Google Takeout Records.json ("locations" with latitudeE7 / longitudeE7)
             if let locations = dict["locations"] as? [[String: Any]] {
@@ -533,41 +554,29 @@ enum TrackImporter {
         guard let geom = feature["geometry"] as? [String: Any] else { return nil }
         let props = feature["properties"] as? [String: Any]
         let name = (props?["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackName
-        let times = (props?["coordTimes"] as? [String]) ?? (props?["times"] as? [String])
-        guard let fixes = parseGeoJSONGeometry(geom, times: times), !fixes.isEmpty else { return nil }
-        return ImportedTrack(name: name, fixes: fixes)
+        // One list, or one per line of a MultiLineString.
+        let given = props?["coordTimes"] ?? props?["times"]
+        let times = (given as? [String]) ?? (given as? [[String]])?.flatMap { $0 }
+        return parseGeoJSONGeometry(geom, times: times, name: name)
     }
 
-    private static func parseGeoJSONGeometry(_ geom: [String: Any], times: [String]?) -> [SyncFix]? {
-        guard let type = geom["type"] as? String else { return nil }
-        let base = Date()
-        func toFix(_ coord: [Double], index: Int) -> SyncFix? {
-            guard coord.count >= 2 else { return nil }
-            let lon = coord[0], lat = coord[1]
-            guard (-90...90).contains(lat), (-180...180).contains(lon) else { return nil }
-            let alt = coord.count >= 3 && (-12000...100000).contains(coord[2]) ? coord[2] : nil
-            let ts = (times != nil && index < times!.count ? SyncAPI.date(times![index]) : nil)
-                ?? base.addingTimeInterval(Double(index * 5))
-            return SyncFix(lat: lat, lon: lon, time: ts, altitude: alt)
+    private static func parseGeoJSONGeometry(_ geom: [String: Any], times: [String]?, name: String) -> ImportedTrack? {
+        let places: [[Double]]
+        switch geom["type"] as? String {
+        case "LineString": places = geom["coordinates"] as? [[Double]] ?? []
+        case "MultiLineString": places = (geom["coordinates"] as? [[[Double]]] ?? []).flatMap { $0 }
+        case "Point": places = (geom["coordinates"] as? [Double]).map { [$0] } ?? []
+        default: return nil
         }
-        if type == "LineString", let coords = geom["coordinates"] as? [[Double]] {
-            return coords.enumerated().compactMap { toFix($0.element, index: $0.offset) }
+        var timed: [SyncFix] = [], untimed: [SyncFix] = []
+        for (index, place) in places.enumerated() where place.count >= 2 && (-90...90).contains(place[1]) && (-180...180).contains(place[0]) {
+            let altitude = place.count >= 3 && (-12000...100000).contains(place[2]) ? place[2] : nil
+            let time = times.flatMap { index < $0.count ? SyncAPI.date($0[index]) : nil }
+            let fix = SyncFix(lat: place[1], lon: place[0], time: time ?? .distantPast, altitude: altitude)
+            if time != nil { timed.append(fix) } else { untimed.append(fix) }
         }
-        if type == "MultiLineString", let lines = geom["coordinates"] as? [[[Double]]] {
-            var idx = 0
-            var out: [SyncFix] = []
-            for line in lines {
-                for c in line {
-                    if let f = toFix(c, index: idx) { out.append(f) }
-                    idx += 1
-                }
-            }
-            return out
-        }
-        if type == "Point", let coord = geom["coordinates"] as? [Double] {
-            return [toFix(coord, index: 0)].compactMap { $0 }
-        }
-        return nil
+        if !timed.isEmpty { return ImportedTrack(name: name, fixes: timed) }
+        return untimed.count > 1 ? ImportedTrack(name: name, fixes: untimed, planned: true) : nil
     }
 
     private static func parseGoogleLocations(_ list: [[String: Any]]) -> [SyncFix] {

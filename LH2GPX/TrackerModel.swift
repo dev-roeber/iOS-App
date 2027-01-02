@@ -268,6 +268,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             self.resume()
             return "Aufnahme läuft weiter."
         }
+        FollowModel.shared.announce = { [weak self] title, detail in self?.updateLiveActivity(alert: (title, detail)) }
         preciseLocation = location.accuracyAuthorization == .fullAccuracy
         openStorage()
         let center = NotificationCenter.default
@@ -817,7 +818,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             miles: usesMiles?() ?? false, searching: status.hasPrefix("Warte auf GPS"),
             route: RouteShape.make(sessionPoints.map { ($0.latitude, $0.longitude) }),
             pausedAt: pausedAt, pausedSeconds: pausedSeconds, lastSplit: meter.lastSplit(miles: usesMiles?() ?? false),
-            compact: UserDefaults.standard.string(forKey: IslandValue.key)
+            compact: UserDefaults.standard.string(forKey: IslandValue.key),
+            ahead: FollowModel.shared.guide?.remaining, beside: FollowModel.shared.guide?.beside
         )
     }
 
@@ -891,8 +893,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     /// Also called when the app comes to the front, because only then a missing activity can start.
-    func updateLiveActivity(now: Bool = false) {
-        guard tracking, let session, now || Date().timeIntervalSince(lastActivityUpdate) >= 5 else { return }
+    func updateLiveActivity(now: Bool = false, alert: (title: String, detail: String)? = nil) {
+        guard tracking, let session, now || alert != nil || Date().timeIntervalSince(lastActivityUpdate) >= 5 else { return }
         lastActivityUpdate = Date()
         let miles = usesMiles?() ?? false
         let unit = Int(meter.distance / (miles ? 1609.344 : 1000))
@@ -900,7 +902,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         let announces = unit == announced + 1 && !now && UserDefaults.standard.bool(forKey: "island.kilometres")
         announced = unit
         LiveActivityBridge.show(recording: session.id, startedAt: session.startedAt, state: activityState(),
-                                alert: announces ? "\(miles ? "Meile" : "Kilometer") \(unit)" : nil)
+                                alert: alert?.title ?? (announces ? "\(miles ? "Meile" : "Kilometer") \(unit)" : nil), detail: alert?.detail)
     }
 
     func start(withLive: Bool = false) {
@@ -1254,6 +1256,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             // Measured during the pause, delivered after it.
             if let resumed = breaks.last, item.timestamp < resumed { continue }
+            FollowModel.shared.add(item)
             let fix = GPSPoint(id: UUID(), recordedAt: item.timestamp,
                 latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
                 horizontalAccuracy: item.horizontalAccuracy,
@@ -1269,9 +1272,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             }
             // The place left after a stop, with the time of leaving, so that standing does not count as movement.
             if let leaving = rest.leaving, leaving.recordedAt > (lastPoint?.recordedAt ?? .distantPast) {
-                record(leaving, minimumDistance: 0, late: true)
+                record(rest.kept(leaving, after: lastPoint), minimumDistance: 0, late: true)
             }
-            record(rest.settled(fix), minimumDistance: rest.step(for: fix, minimum: profile.minimumDistance))
+            record(rest.settled(fix, after: lastPoint), minimumDistance: rest.step(for: fix, minimum: profile.minimumDistance))
         }
         if Date().timeIntervalSince(lastSaved) >= 30 { saveSession() }
     }

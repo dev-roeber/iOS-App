@@ -53,6 +53,9 @@ shot 16-messen 12 -tab 1 -mapTool measure
 shot 17-radar 30 -tab 1 -mapTool radar
 shot 18-hier 12 -tab 1 -mapTool here
 shot 19-heatmap 12 -tab 1 -lh2gpx_map_ways heat
+shot 20-folgen 16 -tab 1 -mapTool follow
+shot 21-dein-jahr 12 -showLocal YES -page story
+shot 22-kuerzen 12 -showLocal YES -page trim
 shot 13-geschafft 8 -showLocal YES -page finish
 for f in shots/"$kind"-*.png; do
     got=$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixel/{print $2}' | paste -sd x -)

@@ -101,7 +101,14 @@ final class InsightTests: XCTestCase {
         XCTAssertEqual(store.localRecordings().count, 1)
 
         let fixes = points(0).compactMap(SyncFix.init)
-        XCTAssertEqual(try store.importTracks([("Runde", fixes), (nil, fixes), ("leer", [])]), 6)
+        let later = points(600).compactMap(SyncFix.init)
+        let first = try store.importTracks([("Runde", fixes), (nil, later), ("leer", [])])
+        XCTAssertEqual(first.points, 6)
+        XCTAssertEqual(first.repeated, 0)
+        // The same file again.
+        let again = try store.importTracks([("Runde", fixes)])
+        XCTAssertEqual(again.points, 0)
+        XCTAssertEqual(again.repeated, 1)
         XCTAssertEqual(store.localRecordings().count, 3)
         XCTAssertEqual(store.state.names?.values.sorted(), ["Runde"])
     }
