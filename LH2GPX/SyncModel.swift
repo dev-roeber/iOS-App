@@ -97,6 +97,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let monitor = NWPathMonitor()
     private weak var tracker: TrackerModel?
     private var activeRecording: UUID? { tracker?.recordingID }
+    var runningRecording: RunningRecording? { activeRecording.map { RunningRecording(id: $0, since: tracker?.recordingSince) } }
     private var attached = false
     private var pendingResync = false
     private var retryTask: Task<Void, Never>?
@@ -202,7 +203,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func standing(_ pair: PairLink) -> SyncStanding {
         .make(state, .init(pending: pair.pending, removed: paired && pair.removed, running: running, paused: activity?.state == .paused,
-                           fraction: activity?.fraction, online: online, bulkAllowed: bulkAllowed))
+                           fraction: activity?.fraction, online: online, bulkAllowed: bulkAllowed, recording: runningRecording))
     }
 
     #if DEBUG
@@ -442,6 +443,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 year: year,
                 timeZone: TimeZone.current.identifier,
                 activeRecording: activeRecording,
+                activeSince: tracker?.recordingSince,
                 onProgress: { [weak self] prog in
                     Task { @MainActor [weak self] in
                         guard let self else { return }

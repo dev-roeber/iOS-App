@@ -190,6 +190,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     /// Called every ten minutes of a recording that is not sent live.
     var onCheckpoint: (() -> Void)?
     var recordingID: UUID? { session?.id }
+    var recordingSince: Date? { session?.startedAt }
     var sessionDistanceMetres: Double { meter.distance }
     /// Unit of the Live Activity; set by the settings of the Webkonto.
     var usesMiles: (() -> Bool)?

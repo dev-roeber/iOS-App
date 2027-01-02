@@ -183,7 +183,7 @@ struct WebAccountView: View {
     // MARK: Content
 
     private var tiles: some View {
-        let loaded = sync.state.tracks.values.lazy.filter(\.loaded).count, all = sync.state.tracks.count
+        let all = sync.state.tracks.count, loaded = all - sync.state.missing(sync.runningRecording).tracks
         return LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
             tile("Strecken", "point.topleft.down.to.point.bottomright.curvepath", LHTheme.accent, loaded.formatted(),
                  loaded == all ? "alle geladen" : "von \(all.formatted()) geladen", share: all == 0 ? nil : Double(loaded) / Double(all)) {

@@ -13,6 +13,7 @@ struct SyncStanding: Equatable, Sendable {
         var pending = false, removed = false, running = false, paused = false
         var fraction: Double?
         var online = true, bulkAllowed = true
+        var recording: RunningRecording?
     }
 
     static func make(_ state: SyncState, _ now: Input) -> SyncStanding {
@@ -29,13 +30,18 @@ struct SyncStanding: Equatable, Sendable {
         if state.lastError?.hasPrefix("Abgleich pausiert") == true { return standing("Kurze Pause, geht gleich weiter", "pause.circle.fill", .waiting) }
         if state.lastError != nil { return standing("Abgleich prüfen", "exclamationmark.triangle.fill", .warning) }
         let open = state.outbox.count
-        let missing = state.tracks.values.lazy.filter { !$0.loaded }.count + state.photos.values.lazy.filter { !$0.loaded }.count
+        let absent = state.missing(now.recording), missing = absent.tracks + absent.photos
         if !now.bulkAllowed, open + missing > 0, state.outbox.allSatisfy(\.bulk) { return standing("Wartet auf WLAN", "wifi.exclamationmark", .waiting) }
         if open > 0 { return standing(open == 1 ? "1 Änderung wartet" : "\(open) Änderungen warten", "tray.and.arrow.up.fill", .waiting) }
-        if missing > 0 { return standing("\(missing) noch zu laden", "arrow.down.circle.fill", .waiting) }
+        if missing > 0 { return standing(what(absent) + " noch zu laden", "arrow.down.circle.fill", .waiting) }
         if state.lastSync == nil { return standing("Noch kein Abgleich", "circle.dashed", .waiting) }
         return standing("Alles auf dem neuesten Stand", "checkmark.circle.fill", .good)
     }
+}
+
+private func what(_ missing: (tracks: Int, photos: Int)) -> String {
+    let tracks = missing.tracks == 1 ? "1 Strecke" : "\(missing.tracks) Strecken", photos = missing.photos == 1 ? "1 Foto" : "\(missing.photos) Fotos"
+    return missing.photos == 0 ? tracks : missing.tracks == 0 ? photos : "\(tracks), \(photos)"
 }
 
 /// The last syncs of this phone. Runs without a change become one line.
