@@ -1,30 +1,33 @@
 # LH2GPX Tracker
 
-## Aktueller Stand 02.01.2027 (Version 2.1)
+## Aktueller Stand 02.01.2027 (Version 2.2)
 
-`main` steht auf `29921fa` ([PR #73](https://github.com/dev-roeber/iOS-App/pull/73)). Was sich geändert hat, steht im [Änderungsprotokoll](CHANGELOG.md).
+`main` steht auf `11048f9` ([PR #76](https://github.com/dev-roeber/iOS-App/pull/76)). Was sich geändert hat, steht im [Änderungsprotokoll](CHANGELOG.md).
 
 | Fassung | Stand |
 |---|---|
-| App Store | 1.0.1, die frühere App mit lokalem Import |
-| 2.0 (Build 374, `9b75fa1`) | am 01.01.2027 eingereicht, nach letztem Stand in Prüfung bei Apple. Nach der Zusage gibt Sebastian sie von Hand frei. |
-| 2.1 (`7674c4e` auf `feat/gps-tracker-v0.1`) | Xcode Cloud am 02.01.2027, 01:26 MEZ erfolgreich, interne TestFlight-Gruppe |
+| App Store | [2.0](https://apps.apple.com/de/app/lh2gpx/id6762186477) (Build 374, `9b75fa1`), seit 02.01.2027, 08:16 MEZ |
+| 2.1 (Build 376, `7674c4e`) | am 02.01.2027, 09:01 MEZ eingereicht, nach letztem Stand in Prüfung bei Apple. Nach der Zusage gibt Sebastian sie von Hand frei. |
+| 2.2 (`fa3e8a3` auf `feat/gps-tracker-v0.1`) | Xcode Cloud am 02.01.2027, 17:38 MEZ erfolgreich, interne TestFlight-Gruppe |
 
-Bis Apple entscheidet, bleiben Testkonto, Beispielstrecken und Gerätekopplung auf der Website unverändert. Lehnt Apple ab, zuerst von `9b75fa1` aus beheben.
+**Bekannter Fehler in 2.0 und 2.1:** Das Antippen einer Mitteilung kann die App beenden. Behoben in 2.2 (PR #76), auf einem echten iPhone noch nicht bestätigt. Ob 2.2 nach 2.1 kommt oder 2.1 zurückgezogen wird, ist offen.
+
+Bis Apple entscheidet, bleiben Testkonto, Beispielstrecken und Gerätekopplung auf der Website unverändert. Lehnt Apple 2.1 ab, zuerst von `7674c4e` aus beheben.
 
 **Umfang**
 
 - **Aufnahme:** sieben Profile, Pause, Akku-Automatik, automatischer Start (ab Werk aus), Protokoll mit Ursache jeder Lücke. Beendet iOS die App, läuft dieselbe Aufnahme weiter (von selbst nur mit Standortfreigabe „Immer“, bis 12 Stunden Lücke).
 - **Stillstand:** Ein liegendes iPhone zählt keine Strecke. Gilt ab 2.1 für neue Aufnahmen; alte Wege korrigiert das Webkonto.
-- **Karte und 3D:** alle Wege ohne Mengengrenze, Zeitraum, Abspielen, Messen, Ortssuche, „Wann war ich hier?“, Regenradar, Heatmap, Abfliegen, Höhenrelief, Jahresgebirge.
-- **Statistik:** auch offline, Tage als Kalender, Ziele je Woche und Monat, Rekorde.
+- **Karte und 3D:** alle Wege ohne Mengengrenze, Kalender mit Tagesauswahl, Abspielen, Messen, Ortssuche, „Wann war ich hier?“, Regenradar, Heatmap, Abfliegen, Höhenrelief, Jahresgebirge.
+- **Folgen und Vergleichen (2.2):** Strecken und geplanten Touren folgen, gleiche Wege vergleichen, Anfang und Ende kürzen. Karten offline gibt es nur unter Android, Apples Karte bietet dafür keine Schnittstelle.
+- **Statistik:** auch offline, „Dein Jahr“ gegen das Vorjahr, Tage als Kalender, Ziele je Woche und Monat, Rekorde.
 - **Webkonto:** Abgleich in beide Richtungen, Streckennamen, Fotos samt Übernahme aus der Mediathek, Privatzonen, gemeinsame Mitteilungen ([Vertrag](https://github.com/dev-roeber/LH2GPX_Webseite/blob/main/docs/SYNC-API.md)).
 - **System:** Widgets, Dynamic Island, Kontrollzentrum, Siri.
 
 **Offen**
 
-- Auf einem echten iPhone nicht geprüft: Stillstand-Regel und Fotoimport. Zu Akku, Lücken und automatischem Start fehlen Messwerte.
-- Ausbau der Mitteilungen (Woche, Jahr, Ziele, Rekorde, Ruhezeit) ist geplant und für iOS noch nicht begonnen.
+- Auf einem echten iPhone nicht geprüft: Stillstand-Regel, Fotoimport, Folgen, Kalender und der behobene Absturz. Zu Akku, Lücken und automatischem Start fehlen Messwerte.
+- Ausbau der Mitteilungen (Woche, Jahr, Ziele, Rekorde, Ruhezeit) ist von Sebastian zurückgestellt und für iOS noch nicht begonnen.
 - Nicht ausgewählt: 3D-Karte mit Tagesfilm (I6), Health (I7), Apple Watch (I8).
 - Die Berechtigungen für iCloud, Push und WeatherKit sind vorhanden, werden aber nicht genutzt.
 
