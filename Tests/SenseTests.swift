@@ -11,17 +11,28 @@ final class SenseTests: XCTestCase {
 
     /// Runs fixes through the same steps as the recorder and returns the distance.
     private func record(_ fixes: [GPSPoint], minimum: Double, speedError: Double = 0.2) -> Double {
-        var rest = RestDetector(), meter = SessionMeter(), last: GPSPoint?
+        var meter = SessionMeter()
+        points(fixes, minimum: minimum, speedError: speedError).forEach { meter.add($0) }
+        return meter.distance
+    }
+
+    private func saved(_ fixes: [GPSPoint], minimum: Double) -> Double {
+        let list = points(fixes, minimum: minimum, speedError: 0.2)
+        return zip(list, list.dropFirst()).reduce(0) { $0 + $1.1.distance(to: $1.0) }
+    }
+
+    private func points(_ fixes: [GPSPoint], minimum: Double, speedError: Double) -> [GPSPoint] {
+        var rest = RestDetector(), result: [GPSPoint] = [], last: GPSPoint?
         for fix in fixes {
             rest.add(fix, speedError: speedError)
             for (point, step) in [(rest.leaving.map { rest.kept($0, after: last) }, 0), (rest.settled(fix, after: last), rest.step(for: fix, minimum: minimum))] {
                 guard let point, RecordingGate.keeps(point, after: last, now: point.recordedAt, interval: 1, minimumDistance: step)
                 else { continue }
-                meter.add(point)
+                result.append(point)
                 last = point
             }
         }
-        return meter.distance
+        return result
     }
 
     func testStillnessHoldsForEveryAccuracyAndInterval() {
@@ -43,15 +54,13 @@ final class SenseTests: XCTestCase {
     }
 
     func testAStopAddsNoOffset() {
-        // 300 m at 1.5 m/s, ten minutes at the red light with positions 8 m beside, then 300 m on.
-        let walk = (0...200).map { fix(Double($0), north: Double($0) * 1.5, speed: 1.5) }
-        let stop = (201...800).map { fix(Double($0), north: 308, speed: 0) }
-        let on = (801...1000).map { fix(Double($0), north: 300 + Double($0 - 800) * 1.5, speed: 1.5) }
-        let whole = record(walk + stop, minimum: 10)
-        XCTAssertLessThan(whole, 309)
-        let before = record(walk + stop.prefix(90), minimum: 10)
-        XCTAssertEqual(whole, before, accuracy: 0.5)
-        XCTAssertEqual(record(walk + stop + on, minimum: 10), 600, accuracy: 12)
+        // 306 m at 1.5 m/s, ten minutes at a red light where the position wanders 8 m, then 300 m on.
+        let walk = (0...204).map { fix(Double($0), north: Double($0) * 1.5, speed: 1.5) }
+        let stop = (205...810).map { fix(Double($0), north: $0 < 240 ? 306 : 314, speed: 0) }
+        let on = (811...1010).map { fix(Double($0), north: 306 + Double($0 - 810) * 1.5, speed: 1.5) }
+        // The saved points: statistics and the Webkonto add them up without the filter of the meter.
+        XCTAssertEqual(saved(walk + stop, minimum: 10), 306, accuracy: 1)
+        XCTAssertEqual(saved(walk + stop + on, minimum: 10), 606, accuracy: 12)
     }
 
     func testStandingBeforeTheWalkIsNoMovement() {
