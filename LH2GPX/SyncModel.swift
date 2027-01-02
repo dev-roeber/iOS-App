@@ -186,7 +186,15 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     var paired: Bool { DeviceKey.present }
-    var bulkAllowed: Bool { onWiFi || allowCellular }
+    var bulkAllowed: Bool { onWiFi || allowCellular || loadsOnce }
+    private var loadsOnce = false
+
+    /// "Jetzt laden": once also over the mobile network.
+    func loadNow() async {
+        loadsOnce = true
+        await sync(manual: true)
+        loadsOnce = false
+    }
     var waiting: Int { state.outbox.count }
     var usesMiles: Bool { preference("units") == "mi" }
 
@@ -477,6 +485,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         loadCachedStats()
         revision += 1
         running = false
+        settle()
         if pendingResync {
             pendingResync = false
             Task { @MainActor in await self.sync() }
@@ -644,6 +653,42 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         revision += 1
     }
 
+    // MARK: - After a recording
+
+    /// Name or deletion for a recording that was just stopped. Live tracks get it once they have arrived here.
+    func follow(_ recording: FinishedRecording, name: String? = nil, deletes: Bool = false) {
+        guard let store else { return }
+        if let name { rename(recording.id, to: name) }
+        if deletes || recording.live { FollowUps(store).put(FollowUp(recording, name: name, deletes: deletes)) }
+        settle()
+    }
+
+    private func settle() {
+        guard let store, !running else { return }
+        let list = FollowUps(store)
+        Task {
+            // Reading the points of a long recording takes a moment.
+            let open = await Task.detached(priority: .utility) { list.load().map { (item: $0, tracks: $0.open(in: store)) } }.value
+            guard !open.isEmpty, self.store === store, !running else { return }
+            var deleted: [UUID] = []
+            for (item, tracks) in open {
+                if item.deletes {
+                    if let local = store.localRecordings().first(where: { $0.id == item.id }) { discard(local) }
+                    deleted += tracks
+                } else if let name = item.name {
+                    for track in tracks where store.state.tracks[track]?.client == nil { rename(track, to: name) }
+                }
+            }
+            let found = Dictionary(open.map { ($0.item.id, $0.tracks) }) { a, _ in a }
+            list.save(list.load().map { item in
+                var item = item
+                item.done.formUnion(found[item.id] ?? [])
+                return item
+            })
+            deleted.forEach(delete(track:))
+        }
+    }
+
     func exportLocal(_ recording: LocalRecording, format: ExportFormat) async -> URL? {
         let given = state.names?[recording.id]
         return await Task.detached(priority: .userInitiated) {
@@ -761,6 +806,28 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                            detail: error.localizedDescription, autoHideSeconds: 7)
             return PhotoUploadResult(saved: false, hasLocation: false, note: error.localizedDescription)
         }
+    }
+
+    /// Photos chosen from the library: smaller, without their own metadata, with time and place. Returns how many worked.
+    func takeOver(_ photos: [PhotoCandidate], progress: @escaping (Int) -> Void) async -> Int {
+        guard let store else { return 0 }
+        var saved = 0
+        for (index, photo) in photos.enumerated() {
+            if Task.isCancelled { break }
+            if let image = await PhotoLibrary.image(photo.id, size: CGSize(width: 1600, height: 1600), quick: false) {
+                let done = await Task.detached(priority: .userInitiated) { () -> Bool in
+                    guard let jpeg = Self.downscale(image, maxDimension: 1600).jpegData(compressionQuality: 0.85) else { return false }
+                    return (try? store.addPhoto(jpeg, taken: photo.taken, lat: photo.lat, lon: photo.lon)) != nil
+                }.value
+                if done { saved += 1 }
+            }
+            progress(index + 1)
+        }
+        guard self.store === store else { return saved }
+        state = store.state
+        revision += 1
+        if saved > 0, paired { Task { await sync() } }
+        return saved
     }
 
     nonisolated private static func downscale(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
@@ -910,7 +977,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         })
         let loaded: [ExportableTrack] = await Task.detached(priority: .userInitiated) {
             ids.compactMap { id in
-                let pts = store.points(id).compactMap(TrackPoint.init)
+                let pts = store.trackPoints(id)
                 guard !pts.isEmpty else { return nil }
                 return ExportableTrack(id: id, name: labels[id] ?? id.uuidString.lowercased(), points: pts)
             }

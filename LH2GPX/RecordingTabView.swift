@@ -125,10 +125,12 @@ struct RecordingTabView: View {
                 }
                 HStack {
                     heroValue("Strecke", LHFormat.longDistance(model.sessionDistanceMetres, miles: sync.usesMiles))
-                    heroValue("Tempo", model.pausedAt == nil ? model.lastPoint?.speed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–" : "–")
+                    heroValue("Tempo", model.pausedAt == nil ? model.currentSpeed.map { LHFormat.speed($0 * 3.6, miles: sync.usesMiles) } ?? "–" : "–")
                     heroValue("Höhe", model.lastPoint?.altitude.map { LHFormat.altitude($0, miles: sync.usesMiles) } ?? "–")
                 }
-                if model.status != "Aufnahme läuft", model.status != "Pausiert", model.status != "Aufnahme & Live aktiv" {
+                if model.standing, model.pausedAt == nil, model.lastPoint != nil {
+                    Label("Du stehst. Weiter geht es, sobald du losgehst.", systemImage: "figure.stand").font(.caption).opacity(0.85)
+                } else if model.status != "Aufnahme läuft", model.status != "Pausiert", model.status != "Aufnahme & Live aktiv" {
                     Text(model.status).font(.caption).opacity(0.85)
                 }
                 HStack(spacing: 12) {

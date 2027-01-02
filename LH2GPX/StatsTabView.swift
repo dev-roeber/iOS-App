@@ -278,8 +278,8 @@ struct StatsTabView: View {
     private var recordsCard: some View {
         let longest = obj("longest_day")
         let steepest = obj("steepest_day")
-        let bestMonth = Int(num("best_month"))
-        if longest != nil || steepest != nil || (1...12).contains(bestMonth) {
+        let bestMonth = Int(num("best_month")), streak = Int(num("streak"))
+        if longest != nil || streak > 1 || steepest != nil || (1...12).contains(bestMonth) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Rekorde")
                     .font(.headline)
@@ -290,6 +290,10 @@ struct StatsTabView: View {
                 if let steepest, let day = str(steepest["day"]), let c = dbl(steepest["climb"]), c > 0 {
                     recordRow(icon: "mountain.2.fill", color: .green, title: "Meiste Höhenmeter",
                               detail: day, value: LHFormat.altitude(c, miles: miles))
+                }
+                if streak > 1 {
+                    recordRow(icon: "flame.fill", color: .red, title: "Längste Serie",
+                              detail: "Tage hintereinander unterwegs", value: "\(streak) Tage")
                 }
                 if (1...12).contains(bestMonth) {
                     recordRow(icon: "star.fill", color: .blue, title: "Stärkster Monat",

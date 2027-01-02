@@ -4,7 +4,7 @@ import Foundation
 
 /// Sums per local day. Finished tracks do not change, so each is read only once.
 actor DayBook {
-    struct Sum: Equatable, Sendable {
+    struct Sum: Codable, Equatable, Sendable {
         var metres = 0.0, seconds = 0.0, climb = 0.0, descent = 0.0
         var points = 0
         static func + (a: Sum, b: Sum) -> Sum {
@@ -32,14 +32,20 @@ actor DayBook {
             guard let ranges else { return true }
             return ranges.contains { first < $0.end && last >= $0.start }
         }
-        func add(_ id: UUID, count: Int, points: () -> [TrackPoint]) {
+        func add(_ id: UUID, count: Int, digest: (file: URL, kind: String)? = nil, points: () -> [TrackPoint]) {
             let entry: Entry
             if let old = known[id], old.points == count { entry = old } else {
+                if let file = digest?.file, let data = try? Data(contentsOf: file),
+                   let saved = try? JSONDecoder().decode([Date: Sum].self, from: data) {
+                    known[id] = Entry(points: count, days: saved)
+                    return add(id, count: count, digest: nil, points: points)
+                }
                 let list = points()
                 // Locked while a privacy zone is on its way: try again next time instead of remembering nothing.
                 if list.isEmpty, count > 0 { result.missing += 1; return }
                 entry = Entry(points: count, days: Self.sums(list, calendar: calendar))
                 known[id] = entry
+                if let digest, let data = try? JSONEncoder().encode(entry.days) { store.keepDigest(data, at: digest.file, of: id, digest.kind) }
             }
             let days = entry.days.filter { day, _ in ranges?.contains { day >= $0.start && day < $0.end } ?? true }
             guard !days.isEmpty else { return }
@@ -54,7 +60,9 @@ actor DayBook {
             if let client = track.client, localIDs.contains(client) || client == running { continue }
             guard wanted(track.first, track.last) else { continue }
             guard track.loaded else { result.missing += 1; continue }
-            add(id, count: track.points) { store.points(id).compactMap(TrackPoint.init) }
+            // Days depend on the time zone.
+            let kind = "days\(calendar.timeZone.identifier.filter(\.isLetter))"
+            add(id, count: track.points, digest: store.digestFile(id, kind).map { ($0, kind) }) { store.trackPoints(id) }
         }
         for recording in local where wanted(recording.first, recording.last) {
             add(recording.id, count: recording.points.count) { recording.points }
@@ -95,7 +103,7 @@ actor DayBook {
         for (id, track) in store.state.tracks where track.loaded {
             if let client = track.client, localIDs.contains(client) { continue }
             guard let first = track.first, let last = track.last, first < day.end, last >= day.start else { continue }
-            add(store.points(id).compactMap(TrackPoint.init))
+            add(store.trackPoints(id))
         }
         for recording in local { add(recording.points) }
         return result

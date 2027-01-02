@@ -188,10 +188,10 @@ struct SyncState: Codable, Equatable, Sendable {
     }
     var statusLabel: String {
         if lastError != nil { return "Abgleich prüfen" }
-        if !outbox.isEmpty { return "\(outbox.count) warten" }
-        if tracks.values.contains(where: { !$0.loaded }) || photos.values.contains(where: { !$0.loaded }) {
-            return "Downloads offen"
-        }
+        if !outbox.isEmpty { return "\(outbox.count) noch zu senden" }
+        // Usually waiting for Wi-Fi; the recording does not need it.
+        let missing = tracks.values.filter { !$0.loaded }.count + photos.values.filter { !$0.loaded }.count
+        if missing > 0 { return "\(missing) noch zu laden" }
         return lastSync == nil ? "Noch kein Abgleich" : "Abgeglichen"
     }
     var lastSync: Date?
@@ -304,19 +304,19 @@ final class SyncStore: @unchecked Sendable {
     func outgoingFile(_ client: UUID) -> URL { root.appendingPathComponent("outgoing/\(client.uuidString.lowercased()).jpg") }
     func statsFile(_ year: Int) -> URL { root.appendingPathComponent("stats/\(year).json") }
 
-    /// Points of a track as [segment, seq, ms, lat, lon, altitude?].
+    /// Points of a track, stored as [segment, seq, ms, lat, lon, altitude?].
     /// Checks lowercase filename first and falls back to uppercase for upgrades from older builds.
-    func points(_ track: UUID) -> [[Double?]] {
+    func trackPoints(_ track: UUID) -> [TrackPoint] {
         let snapshot = state
         guard !snapshot.pendingPrivacyChange, snapshot.tracks[track]?.loaded == true else { return [] }
         let lower = pointsFile(track)
         let legacy = root.appendingPathComponent("points/\(track.uuidString).json")
         let data = (try? Data(contentsOf: lower)) ?? (try? Data(contentsOf: legacy))
         guard let data else { return [] }
-        let rows = (try? JSONDecoder().decode([[Double?]].self, from: data)) ?? []
+        let points = TrackPoint.parse(data) ?? []
         let current = state
         guard !current.pendingPrivacyChange, current.cursor == snapshot.cursor, current.tracks[track]?.loaded == true else { return [] }
-        return rows
+        return points
     }
 
     func existingPhotoFile(_ photo: UUID) -> URL {
@@ -432,7 +432,7 @@ final class SyncStore: @unchecked Sendable {
             }
             s.outbox.append(item)
         }
-        if case .deleteTrack(let id) = item { try? FileManager.default.removeItem(at: pointsFile(id)) }
+        if case .deleteTrack(let id) = item { try? FileManager.default.removeItem(at: pointsFile(id)); dropDigests(of: id) }
         if case .deletePhoto(let id) = item { try? FileManager.default.removeItem(at: photoFile(id)) }
     }
 
@@ -606,6 +606,7 @@ final class SyncStore: @unchecked Sendable {
             s.cursor = page.cursor
         }
         for url in removed { try? FileManager.default.removeItem(at: url) }
+        for change in page.changes where change.kind == .track { dropDigests(of: change.id) }
     }
 }
 
