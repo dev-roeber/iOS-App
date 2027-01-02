@@ -352,11 +352,13 @@ struct PairingSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 line(1, "Öffne im Browser lh2gpx.devroeber.de und melde dich an.")
                 line(2, "Tippe auf „Meine Daten“ und „Geräte verwalten“.")
-                line(3, "Scanne den QR-Code, der dort erscheint.")
+                line(3, "Tippe auf „QR-Code erstellen“ und scanne ihn hier.")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .trackerCard()
             wide("QR-Code scannen", "qrcode.viewfinder") { Task { await scan() } }
+            Text("Die Website ist auf diesem iPhone offen? Dann tippe dort auf „App auf diesem Handy öffnen“.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if typing {
                 VStack(alignment: .leading, spacing: 10) {
                     TextField("Code mit 20 Zeichen", text: $typed)
@@ -433,8 +435,8 @@ struct PairingSheet: View {
                 }
             }
             Text("Bestätige im Browser").font(.title2.bold())
-            Text(request.check == nil ? "Im Browser steht jetzt „\(request.name)“. Tippe dort auf „Verbinden“."
-                 : "Dort steht jetzt „\(request.name)“ mit derselben Zahl. Stimmt sie, tippe auf „Verbinden“.")
+            Text(request.check == nil ? "Im Browser steht jetzt „\(request.name)“. Tippe dort auf „Gerät bestätigen“."
+                 : "Dort steht jetzt „\(request.name)“ mit derselben Zahl. Stimmt sie, tippe auf „Gerät bestätigen“.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             if pair.offline { Label("Kein Netz, es geht von selbst weiter", systemImage: "wifi.slash").font(.subheadline).foregroundStyle(.orange) }
             Button("Anfrage zurückziehen", role: .destructive) { pair.withdraw() }
@@ -446,7 +448,7 @@ struct PairingSheet: View {
         VStack(spacing: 20) {
             head("checkmark", .green, "Verbunden",
                  pair.device?.account.map { "Dieses iPhone gehört jetzt zum Webkonto „\($0)“." } ?? "Dieses iPhone gehört jetzt zu deinem Webkonto.")
-            Label(pair.device?.sync == false ? "Erlaube im Browser noch „Abgleich“, dann geht es los." : "Der erste Abgleich läuft schon.",
+            Label(pair.device?.sync == false ? "Erlaube im Browser noch „App-Abgleich“, dann geht es los." : "Der erste Abgleich läuft schon.",
                   systemImage: pair.device?.sync == false ? "hand.raised.fill" : "arrow.triangle.2.circlepath")
                 .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).trackerCard()
             wide("Abgleich ansehen", "arrow.right") { dismiss() }
