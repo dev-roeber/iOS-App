@@ -261,29 +261,39 @@ final class NoticeCenter: NSObject, ObservableObject, UNUserNotificationCenterDe
 
     // MARK: UNUserNotificationCenterDelegate
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        await MainActor.run { self.show() }
-        return [.banner, .list, .sound]
+    // With completion handlers on purpose: Swift ends the async forms on a background thread, and UIKit then stops the app
+    // ("_performBlockAfterCATransactionCommitSynchronizes", crash after tapping a notification up to version 2.2, build 377).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { self.show() }
+            completionHandler([.banner, .list, .sound])
+        }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let key = response.notification.request.content.userInfo["notice"] as? String
         let category = response.notification.request.content.categoryIdentifier
         let action = response.actionIdentifier
-        await MainActor.run {
-            if category == NoticeSignals.departure {
-                if action != UNNotificationDismissActionIdentifier, !self.model.tracking { self.model.start() }
-                return
-            }
-            if category == NoticeSignals.forgotten {
-                if action == NoticeSignals.stop { self.model.stop() }
-                return
-            }
-            guard let key else { return }
-            self.load()
-            if action == UNNotificationDismissActionIdentifier { self.mark([key], dismissed: true); return }
-            if let notice = self.book.items[key] { self.open(notice) } else { self.target = .list }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { self.answer(key: key, category: category, action: action) }
+            completionHandler()
         }
+    }
+
+    private func answer(key: String?, category: String, action: String) {
+        if category == NoticeSignals.departure {
+            if action != UNNotificationDismissActionIdentifier, !model.tracking { model.start() }
+            return
+        }
+        if category == NoticeSignals.forgotten {
+            if action == NoticeSignals.stop { model.stop() }
+            return
+        }
+        guard let key else { return }
+        load()
+        if action == UNNotificationDismissActionIdentifier { mark([key], dismissed: true); return }
+        if let notice = book.items[key] { open(notice) } else { target = .list }
     }
 }
