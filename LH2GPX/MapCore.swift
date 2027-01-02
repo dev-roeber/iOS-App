@@ -83,6 +83,65 @@ struct MapWay: Sendable {
     }
 }
 
+/// Distance per day for the calendar, with the months and years that have any.
+struct DayTable: Equatable, Sendable {
+    struct Sum: Equatable, Sendable { var metres = 0.0; var days = 0 }
+    private(set) var days: [Date: Double] = [:]
+    /// Beginnings of the months with ways, from old to new.
+    private(set) var months: [Date] = []
+    /// The newest day with ways.
+    private(set) var last: Date?
+    private(set) var byMonth: [Date: Sum] = [:]
+    private(set) var byYear: [Int: Sum] = [:]
+    /// From new to old.
+    var years: [Int] { byYear.keys.sorted(by: >) }
+
+    init() {}
+    init(_ list: [Date: Double], calendar: Calendar) {
+        days = list.filter { $0.value > 0 }
+        last = days.keys.max()
+        var month: DateInterval?, year = 0
+        for day in days.keys.sorted() {
+            if month.map({ day >= $0.end }) ?? true {
+                month = calendar.dateInterval(of: .month, for: day)
+                year = calendar.component(.year, from: day)
+                if let month { months.append(month.start) }
+            }
+            guard let month, let metres = days[day] else { continue }
+            byMonth[month.start, default: Sum()].metres += metres
+            byMonth[month.start, default: Sum()].days += 1
+            byYear[year, default: Sum()].metres += metres
+            byYear[year, default: Sum()].days += 1
+        }
+    }
+
+    func neighbour(of month: Date, forward: Bool) -> Date? {
+        forward ? months.first { $0 > month } : months.last { $0 < month }
+    }
+
+    /// The same month of another year, else the last one before it with ways, else the first one of that year.
+    func month(in year: Int, like month: Date, calendar: Calendar) -> Date? {
+        let wanted = calendar.component(.month, from: month)
+        let own = months.filter { calendar.component(.year, from: $0) == year }
+        return own.last { calendar.component(.month, from: $0) <= wanted } ?? own.first
+    }
+
+    /// Where the calendar opens: the chosen period, else the newest month with ways.
+    func start(for span: MapSpan, calendar: Calendar) -> Date? {
+        guard let range = span.interval(calendar) else { return months.last }
+        if case .year = span { return months.last { range.contains($0) && $0 < range.end } ?? months.last }
+        let month = calendar.dateInterval(of: .month, for: range.start)?.start
+        return months.last { $0 == month } ?? months.last
+    }
+
+    /// Distance without unit for a small field.
+    static func short(_ metres: Double, miles: Bool, locale: Locale = .current) -> String {
+        let value = metres / (miles ? 1609.344 : 1000)
+        if value < 0.05 { return "•" }
+        return value.formatted(.number.precision(.fractionLength(value < 9.95 ? 1 : 0)).grouping(.never).locale(locale))
+    }
+}
+
 /// All ways of this phone, read once and kept until the data changes.
 struct MapBook: Sendable {
     struct Day: Sendable, Equatable { var metres = 0.0; var ways = 0 }
@@ -91,6 +150,7 @@ struct MapBook: Sendable {
     var days: [Date: Day] = [:]
     /// Days with ways, from old to new.
     var order: [Date] = []
+    var table = DayTable()
     private var starts: [Date] = []
 
     init() {}
@@ -106,6 +166,7 @@ struct MapBook: Sendable {
             days[day, default: Day()].ways += 1
         }
         order = days.keys.sorted()
+        table = DayTable(days.mapValues(\.metres), calendar: calendar)
     }
 
     static func read(from store: SyncStore, running: UUID?, calendar: Calendar) -> MapBook {

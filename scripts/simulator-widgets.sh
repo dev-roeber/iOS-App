@@ -64,6 +64,19 @@ shot month -openLink "month=${last%-*}"
 shot log -openLink log
 shot notices -openLink list
 shot account -tab 3
+# An import over many years: the calendar has to open in the right month.
+python3 - "$PWD/widgets/years.gpx" <<'PY'
+import sys
+segments=[]
+for year in range(2014,2027):
+    for month in (1,4,7,10):
+        for day,km in ((5,3),(18,22),(19,48)):
+            segments.append("<trkseg>"+"".join(f'<trkpt lat="{53.1+i*km/60/111.2:.6f}" lon="8.2"><time>{year}-{month:02d}-{day:02d}T09:{i:02d}:00Z</time></trkpt>' for i in range(60))+"</trkseg>")
+open(sys.argv[1],"w").write('<?xml version="1.0"?><gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk>'+"".join(segments)+"</trk></gpx>")
+PY
+shot import-years -tab 1 -importFile "$PWD/widgets/years.gpx"
+shot period -tab 1 -mapTool period
+shot period-day -tab 1 -mapTool day
 logs="$(xcrun simctl get_app_container "$device" "$id" data)/Library/Application Support/RecordingLogs"
 python3 - "$logs" <<'PY'
 import glob,json,sys
