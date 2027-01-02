@@ -1,6 +1,6 @@
 # LH2GPX Tracker – Produktanforderungen
 
-## Status der Optimierungspakete (21.12.2026)
+## Status der Optimierungspakete (02.01.2027)
 
 O01–O04 inzwischen teilweise umgesetzt. [Aktueller Code-, Test-, Build- und Abnahmestand](O01-O04.md). Die nachfolgenden Anforderungen bleiben als Zielbild unverändert; keine vollständige Abnahme.
 

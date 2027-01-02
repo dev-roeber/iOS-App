@@ -1,8 +1,36 @@
 # LH2GPX Tracker
 
-**Stand 31.12.2026:** Aufnahmen überstehen das Ende des Prozesses, Funklöcher und lange Pausen; Einzelheiten im [Änderungsprotokoll](CHANGELOG.md). Aussagen weiter unten, nach denen das Tracking nach einem Neustart aus bleibt, sind überholt.
+## Aktueller Stand 02.01.2027 (Version 2.1)
 
-## Aktueller Stand 21.12.2026
+`main` steht auf `29921fa` ([PR #73](https://github.com/dev-roeber/iOS-App/pull/73)). Was sich geändert hat, steht im [Änderungsprotokoll](CHANGELOG.md).
+
+| Fassung | Stand |
+|---|---|
+| App Store | 1.0.1, die frühere App mit lokalem Import |
+| 2.0 (Build 374, `9b75fa1`) | am 01.01.2027 eingereicht, nach letztem Stand in Prüfung bei Apple. Nach der Zusage gibt Sebastian sie von Hand frei. |
+| 2.1 (`7674c4e` auf `feat/gps-tracker-v0.1`) | Xcode Cloud am 02.01.2027, 01:26 MEZ erfolgreich, interne TestFlight-Gruppe |
+
+Bis Apple entscheidet, bleiben Testkonto, Beispielstrecken und Gerätekopplung auf der Website unverändert. Lehnt Apple ab, zuerst von `9b75fa1` aus beheben.
+
+**Umfang**
+
+- **Aufnahme:** sieben Profile, Pause, Akku-Automatik, automatischer Start (ab Werk aus), Protokoll mit Ursache jeder Lücke. Beendet iOS die App, läuft dieselbe Aufnahme weiter (von selbst nur mit Standortfreigabe „Immer“, bis 12 Stunden Lücke).
+- **Stillstand:** Ein liegendes iPhone zählt keine Strecke. Gilt ab 2.1 für neue Aufnahmen; alte Wege korrigiert das Webkonto.
+- **Karte und 3D:** alle Wege ohne Mengengrenze, Zeitraum, Abspielen, Messen, Ortssuche, „Wann war ich hier?“, Regenradar, Heatmap, Abfliegen, Höhenrelief, Jahresgebirge.
+- **Statistik:** auch offline, Tage als Kalender, Ziele je Woche und Monat, Rekorde.
+- **Webkonto:** Abgleich in beide Richtungen, Streckennamen, Fotos samt Übernahme aus der Mediathek, Privatzonen, gemeinsame Mitteilungen ([Vertrag](https://github.com/dev-roeber/LH2GPX_Webseite/blob/main/docs/SYNC-API.md)).
+- **System:** Widgets, Dynamic Island, Kontrollzentrum, Siri.
+
+**Offen**
+
+- Auf einem echten iPhone nicht geprüft: Stillstand-Regel und Fotoimport. Zu Akku, Lücken und automatischem Start fehlen Messwerte.
+- Ausbau der Mitteilungen (Woche, Jahr, Ziele, Rekorde, Ruhezeit) ist geplant und für iOS noch nicht begonnen.
+- Nicht ausgewählt: 3D-Karte mit Tagesfilm (I6), Health (I7), Apple Watch (I8).
+- Die Berechtigungen für iCloud, Push und WeatherKit sind vorhanden, werden aber nicht genutzt.
+
+Mindestversion ist iOS 17. Tests: `swift test` und `.github/workflows/ci.yml` (Simulator mit Aufnahme nach Prozessende, Widgets und Dynamic Island). Veröffentlichung: [Xcode Cloud](docs/XCODE-CLOUD.md).
+
+## Stand 21.12.2026 (historisch)
 
 **Stand 21.12.2026, 12:42 MEZ:** [PR #62](https://github.com/dev-roeber/iOS-App/pull/62) gemergt, Main-App-Code `95db6e20f08925a0f10f312422cdbb12bc96623b`; [Main Tracker CI](https://github.com/dev-roeber/iOS-App/actions/runs/50789999814) erfolgreich. Web-Backend und Frontend `acd4200`, Schema 29, produktiv. Interner Xcode-Cloud-Trigger `94966f63796533b93d80cd3645da3b1eec56ef1e` auf `feat/gps-tracker-v0.1`, App-Code wie Main, Signing-Konfiguration unverändert. Apple `Archive - iOS` und der gesamte Xcode-Cloud-Workflow erfolgreich (GitHub Check und Commitstatus, 12:45 MEZ); tatsächliche TestFlight-Installation/Verfügbarkeit nicht unabhängig nachgewiesen. [Tracker CI des Trigger-Commits](https://github.com/dev-roeber/iOS-App/actions/runs/50792051007) ebenfalls erfolgreich (Core und Simulator).
 
@@ -14,7 +42,7 @@
 
 Die nachfolgende Tracker-Beschreibung vom 20.12.2026 ist historisch. [Paketdetails](docs/O01-O04.md).
 
-## Tracker am 20.12.2026
+## Tracker am 20.12.2026 (historisch)
 
 [PR 52](https://github.com/dev-roeber/iOS-App/pull/52) ist gemergt. Geprüfter Stand von main am 20.12.2026 ist `6ca2e5b`. Im Entwicklungszweig W3 trennt „Gerät trennen“ auch den lokalen Datenbestand. Sichere ausstehende Aufnahmen vor dem Trennen. Der alte Datenordner bleibt auf dem Gerät erhalten und wird bei erneuter Kopplung nicht wieder geöffnet. Für die Abnahme sind ein Kontowechsel mit Offline-Aufnahmen, ein Neustart und der Widerruf im Webkonto nötig. Mindestversion laut Projekt ist iOS 17, die Marketingversion ist 2.0.
 
