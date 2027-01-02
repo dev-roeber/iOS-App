@@ -90,9 +90,9 @@ final class SyncCoreTests: XCTestCase {
         let id = UUID()
         try s.update { $0.tracks[id] = SyncTrack(client: nil, first: nil, last: nil, points: 1, loaded: true) }
         try Data("[[0,0,1,1,1,null]]".utf8).write(to: s.pointsFile(id))
-        XCTAssertEqual(s.points(id).count, 1)
+        XCTAssertEqual(s.trackPoints(id).count, 1)
         try s.enqueue(.zone(lat: 1, lon: 1, radius: 25))
-        XCTAssertTrue(s.points(id).isEmpty)
+        XCTAssertTrue(s.trackPoints(id).isEmpty)
     }
 
     func testFailedStorageDoesNotAdvanceReceiptOrSequence() throws {
@@ -121,7 +121,7 @@ final class SyncCoreTests: XCTestCase {
         }
         let feed = "{\"changes\":[\(changes)],\"more\":false,\"cursor\":\"next\"}"
         try s.apply(JSONDecoder().decode(SyncPage.self, from: Data(feed.utf8)))
-        XCTAssertTrue(s.points(ids[0]).isEmpty)
+        XCTAssertTrue(s.trackPoints(ids[0]).isEmpty)
         server.on("GET changes", 200, feed)
         server.on("GET stats/2026", 200, "{}")
         server.on("GET stats/0000", 200, "{}")
@@ -163,7 +163,7 @@ final class SyncCoreTests: XCTestCase {
         let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
         let first = try await engine.run(allowBulk: true, year: 2026, timeZone: "Europe/Berlin")
         XCTAssertEqual(first.pulled, 3)
-        XCTAssertEqual(s.points(UUID(uuidString: track)!).count, 2)
+        XCTAssertEqual(s.trackPoints(UUID(uuidString: track)!).count, 2)
         XCTAssertEqual(s.state.settings["units"], .string("km"))
         XCTAssertEqual(s.state.cursor, "5.zone.\(track)")
         XCTAssertNotNil(s.state.photos[UUID(uuidString: photo)!]?.taken)
@@ -174,7 +174,7 @@ final class SyncCoreTests: XCTestCase {
         """)
         _ = try await engine.run(allowBulk: true, year: 2026, timeZone: "UTC")
         XCTAssertNil(s.state.tracks[UUID(uuidString: track)!])
-        XCTAssertTrue(s.points(UUID(uuidString: track)!).isEmpty)
+        XCTAssertTrue(s.trackPoints(UUID(uuidString: track)!).isEmpty)
     }
 
     func testBulkWaitsForWiFiButDeletesGoOut() async throws {
@@ -245,8 +245,8 @@ final class SyncCoreTests: XCTestCase {
         server.on("GET stats/0000", 200, "{}")
         let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
         _ = try await engine.run(allowBulk: true, year: 2026, timeZone: "UTC")
-        XCTAssertEqual(s.points(UUID(uuidString: track)!).count, 2)
-        XCTAssertEqual(s.points(UUID(uuidString: other)!).count, 1)
+        XCTAssertEqual(s.trackPoints(UUID(uuidString: track)!).count, 2)
+        XCTAssertEqual(s.trackPoints(UUID(uuidString: other)!).count, 1)
         XCTAssertTrue(s.state.tracks.values.allSatisfy(\.loaded))
     }
 
@@ -308,7 +308,7 @@ final class SyncCoreTests: XCTestCase {
         let engine = SyncEngine(api: SyncAPI(key: key)!, store: s, transport: server)
         _ = try await engine.run(allowBulk: true, year: 2026, timeZone: "UTC")
 
-        XCTAssertEqual(s.points(UUID(uuidString: track)!).count, 2)
+        XCTAssertEqual(s.trackPoints(UUID(uuidString: track)!).count, 2)
         XCTAssertEqual(s.state.tracks[UUID(uuidString: track)!]?.loaded, true)
         XCTAssertTrue(server.sentURLs.contains { $0.contains("limit=50000") })
     }

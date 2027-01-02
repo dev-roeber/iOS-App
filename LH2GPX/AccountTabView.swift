@@ -157,6 +157,7 @@ private struct RecordingPage: View {
             }
             Section {
                 Toggle(isOn: $model.savesBattery) { Explained("Akku im Stand schonen", "GPS misst weniger, solange du stehst. Nicht beim Profil „Präzision“.") }
+                Toggle(isOn: $model.remindsForgotten) { Explained("An vergessene Aufnahme erinnern", "Nach 60 Minuten am selben Ort kommt eine Mitteilung.") }
                 Toggle(isOn: $model.detectsModes) { Explained("Verkehrsmittel erkennen", "Zu Fuß, Rad oder Auto. Bleibt auf diesem iPhone.") }
             }
         }
@@ -387,7 +388,7 @@ private struct HelpPage: View {
                 LabeledContent("Version", value: "\(info("CFBundleShortVersionString")) (\(info("CFBundleVersion")))")
             } footer: {
                 // Required notice: the web account fills in missing altitudes from this elevation model.
-                Text("Karten: Apple Maps. Fehlende Höhen ergänzt das Webkonto: Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.")
+                Text("Karten und Ortssuche: Apple Maps. Regenradar: Deutscher Wetterdienst. Fehlende Höhen ergänzt das Webkonto: Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.")
             }
         }
         .settingsPage("Hilfe")
@@ -524,6 +525,11 @@ struct PhotoGalleryView: View {
                     .buttonStyle(.bordered)
                     .disabled(!sync.paired || saving)
                 }
+
+                NavigationLink { PhotoImportView(span: .all) } label: {
+                    Label("Fotos mit Ort finden", systemImage: "mappin.and.ellipse").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
 
                 if loadingPicker {
                     ProgressView("Lade Foto aus Mediathek …")

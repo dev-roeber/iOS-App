@@ -129,7 +129,7 @@ struct UnitProgress: View {
     var body: some View {
         HStack(spacing: 8) {
             ProgressView(value: min(1, max(0, state.unitShare))).tint(WidgetStyle.mint)
-            Text("\(state.miles ? "mi" : "km") \(state.nextUnit)").font(.caption2.weight(.semibold)).monospacedDigit().opacity(0.85)
+            Text("\(state.miles ? "mi" : "km") \(state.nextUnit)").font(.caption2.weight(.semibold)).monospacedDigit().fixedSize().opacity(0.85)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Noch bis \(state.miles ? "Meile" : "Kilometer") \(state.nextUnit)")
@@ -234,6 +234,7 @@ struct IslandBottom: View {
     let state: RecordingAttributes.ContentState
 
     var body: some View {
+        // The round corners of the island cut into the last line.
         VStack(spacing: 8) {
             HStack(spacing: 12) {
                 if !state.route.isEmpty { RouteSketch(values: state.route, width: 2.5).frame(width: 46, height: 42) }
@@ -244,7 +245,7 @@ struct IslandBottom: View {
                     StopButton().labelStyle(.iconOnly)
                 }
             }
-            if state.finished == nil { UnitProgress(state: state) }
+            if state.finished == nil { UnitProgress(state: state).padding(.horizontal, 18).padding(.bottom, 4) }
         }
         .padding(.top, 4)
     }

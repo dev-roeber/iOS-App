@@ -161,6 +161,13 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
     @Published private(set) var modes = ModeMeter()
     @Published private(set) var resting = false
+    /// The phone stays in one place; no distance counts until it moves on.
+    @Published private(set) var standing = false
+    /// Just stopped by hand; shown once.
+    @Published var finished: FinishedRecording?
+    @Published var remindsForgotten = UserDefaults.standard.object(forKey: "tracker.remindsForgotten") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(remindsForgotten, forKey: "tracker.remindsForgotten") }
+    }
     /// Set while the user has paused the recording. The app keeps receiving rough locations, so iOS does not suspend it.
     @Published private(set) var pausedAt: Date?
     /// Finished pauses of this recording.
@@ -190,6 +197,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private let location = CLLocationManager()
     private let motion = MotionWatcher()
     private var rest = RestDetector()
+    private var forgotten = ForgottenCheck()
     private var log: RecordingLog?
     /// Why no point was kept since the last one.
     private var blocker: RecordingLog.Cause?
@@ -551,7 +559,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         motion.start { [weak self] sample in
             guard let self, self.tracking, self.pausedAt == nil else { return }
             if self.detectsModes { self.modes.note(sample) }
-            if sample.confident, sample.mode != nil, self.rest.resting {
+            self.rest.active = sample.confident && sample.mode != nil
+            self.rest.lying = sample.confident && sample.still && sample.mode == nil
+            if self.rest.active, self.rest.resting {
                 self.rest.wake(at: Date())
                 self.restChanged()
             }
@@ -560,6 +570,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     private func restChanged() {
         note(rest.resting ? .resting : .moving)
+        if !rest.resting { NoticeSignals.withdrawStopQuestion() }
         applyLocationPolicy()
     }
 
@@ -801,7 +812,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
     private func activityState() -> RecordingAttributes.ContentState {
         RecordingAttributes.ContentState(
             distance: meter.distance, points: acceptedThisSession, ascent: meter.climb.ascent,
-            speed: pausedAt == nil ? lastPoint?.speed : nil, altitude: lastPoint?.altitude,
+            speed: pausedAt == nil ? currentSpeed : nil, altitude: lastPoint?.altitude,
             live: liveSince != nil, waiting: livePoints.count, profile: profile.title,
             miles: usesMiles?() ?? false, searching: status.hasPrefix("Warte auf GPS"),
             route: RouteShape.make(sessionPoints.map { ($0.latitude, $0.longitude) }),
@@ -809,6 +820,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             compact: UserDefaults.standard.string(forKey: IslandValue.key)
         )
     }
+
+    /// The last point was kept while still moving, so its speed says nothing about standing.
+    var currentSpeed: Double? { standing ? 0 : lastPoint?.speed }
 
     /// Time of the recording without pauses.
     func elapsed(at now: Date) -> TimeInterval {
@@ -922,6 +936,9 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         meter = SessionMeter()
         modes = ModeMeter()
         rest = RestDetector()
+        forgotten = ForgottenCheck()
+        standing = false
+        finished = nil
         pausedAt = nil
         pausedSeconds = 0
         breaks = []
@@ -996,6 +1013,8 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
                     self.stop(automatic: true)
                     return
                 }
+                if self.remindsForgotten, self.session?.automatic != true, self.pausedAt == nil,
+                   self.forgotten.due(since: self.rest.placeSince, now: Date()) { NoticeSignals.askToStop() }
                 let silence = Date().timeIntervalSince(self.lastCallback)
                 if silence > 100, self.rest.resting, self.location.desiredAccuracy == kCLLocationAccuracyHundredMeters {
                     // Without GPS there may be nothing new to report. A restart always delivers the current place.
@@ -1067,6 +1086,7 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         heartbeat?.cancel()
         heartbeat = nil
         cancelInterruptionNotice()
+        NoticeSignals.withdrawStopQuestion()
         location.stopUpdatingLocation()
         location.stopMonitoringSignificantLocationChanges()
         motion.stop()
@@ -1080,7 +1100,12 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
         closeLog(discards ? .discarded : automatic ? .autoStopped : .stopped)
         tracking = false
         resting = false
+        standing = false
         sessionEnd = Date()
+        if !automatic, !sessionPoints.isEmpty {
+            finished = FinishedRecording(id: id, start: sessionStart ?? Date(), end: Date(), metres: meter.distance, movingSeconds: meter.movingSeconds,
+                                         ascent: meter.climb.ascent, live: hadLive, points: sessionPoints)
+        }
         status = discards ? "Automatischer Start verworfen, weniger als 300 m"
             : automatic ? "Automatisch beendet nach 20 Minuten Stand" : "Aufnahme beendet"
         if !automatic { UserDefaults.standard.set(Date(), forKey: "tracker.stopped") }
@@ -1238,43 +1263,49 @@ final class TrackerModel: NSObject, ObservableObject, CLLocationManagerDelegate 
             // At launch iOS first repeats an old position.
             if abs(item.timestamp.timeIntervalSinceNow) < 60 {
                 let before = rest.resting
-                rest.add(fix)
+                rest.add(fix, speedError: item.speedAccuracy)
                 if rest.resting != before { restChanged() }
+                if rest.still != standing { standing = rest.still; updateLiveActivity(now: true) }
             }
-            let point = rest.settled(fix)
-            guard RecordingGate.keeps(point, after: lastPoint, now: Date(), interval: TimeInterval(recordingInterval),
-                                      minimumDistance: rest.resting ? max(1, profile.minimumDistance) : profile.minimumDistance)
-            else { continue }
-            if let lastPoint {
-                log?.gap(from: lastPoint.recordedAt, to: point.recordedAt, cause: absence ?? blocker ?? .silent)
+            // The place left after a stop, with the time of leaving, so that standing does not count as movement.
+            if let leaving = rest.leaving, leaving.recordedAt > (lastPoint?.recordedAt ?? .distantPast) {
+                record(leaving, minimumDistance: 0, late: true)
             }
-            if log?.events.last?.kind == .signalLost { note(.signalBack) }
-            absence = nil
-            blocker = nil
-            let before = meter
-            meter.add(point)
-            if detectsModes {
-                modes.add(metres: meter.distance - before.distance, seconds: meter.movingSeconds - before.movingSeconds, at: point.recordedAt)
-            }
-            sessionPoints.append(point)
-            // Keep the whole route on the map: thin it out instead of cutting off its start.
-            if sessionPoints.count > 8000 {
-                sessionPoints = sessionPoints.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
-            }
-            lastPoint = point
-            acceptedThisSession += 1
-            status = liveSince != nil ? "Aufnahme & Live aktiv" : "Aufnahme läuft"
-            if let since = liveSince, point.recordedAt >= since { keepLive(point) } else { keep(point) }
-            updateLiveActivity()
-
-            // Optional legacy external server queue — only populated when explicitly enabled.
-            if legacyServerEnabled, let queue, (try? queue.count()) ?? 0 < TrackerPolicy.capacity {
-                try? queue.append(point)
-                pending = (try? queue.count()) ?? pending
-            }
-
+            record(rest.settled(fix), minimumDistance: rest.step(for: fix, minimum: profile.minimumDistance))
         }
         if Date().timeIntervalSince(lastSaved) >= 30 { saveSession() }
+    }
+
+    private func record(_ point: GPSPoint, minimumDistance: Double, late: Bool = false) {
+        guard RecordingGate.keeps(point, after: lastPoint, now: late ? point.recordedAt : Date(), interval: TimeInterval(recordingInterval),
+                                  minimumDistance: minimumDistance) else { return }
+        if let lastPoint {
+            log?.gap(from: lastPoint.recordedAt, to: point.recordedAt, cause: absence ?? blocker ?? .silent)
+        }
+        if log?.events.last?.kind == .signalLost { note(.signalBack) }
+        absence = nil
+        blocker = nil
+        let before = meter
+        meter.add(point)
+        if detectsModes {
+            modes.add(metres: meter.distance - before.distance, seconds: meter.movingSeconds - before.movingSeconds, at: point.recordedAt)
+        }
+        sessionPoints.append(point)
+        // Keep the whole route on the map: thin it out instead of cutting off its start.
+        if sessionPoints.count > 8000 {
+            sessionPoints = sessionPoints.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+        }
+        lastPoint = point
+        acceptedThisSession += 1
+        status = liveSince != nil ? "Aufnahme & Live aktiv" : "Aufnahme läuft"
+        if let since = liveSince, point.recordedAt >= since { keepLive(point) } else { keep(point) }
+        updateLiveActivity()
+
+        // Optional legacy external server queue — only populated when explicitly enabled.
+        if legacyServerEnabled, let queue, (try? queue.count()) ?? 0 < TrackerPolicy.capacity {
+            try? queue.append(point)
+            pending = (try? queue.count()) ?? pending
+        }
     }
 
     private func handleLocationError(_ error: Error) {

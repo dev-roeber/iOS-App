@@ -25,7 +25,20 @@ Aufbau, Kategorien, Namen und Werte sind mit der Android-App abgestimmt.
 - Das Aufnahme-Widget zeigt den bisherigen Weg und hat Pause und Stopp.
 - Sperrbildschirm und Dynamic Island: Balken bis zum nächsten Kilometer und Zeit des letzten Kilometers. Unter „Anzeige“ wählbar, welchen Wert die geschlossene Dynamic Island zeigt, und „Jeden Kilometer melden“ (ab Werk aus). Mit Meilen zählt alles je Meile.
 
+**Nach und während der Aufnahme**
+- Nach dem Stopp zeigt „Geschafft!“ Umriss, Strecke, Zeit in Bewegung und Aufstieg; Name vergeben, auf der Karte zeigen oder löschen. Unter 50 m fragt die App „Behalten oder löschen?“. Name und Löschen gelten auch für live gesendete Strecken, sobald sie abgeglichen sind.
+- Karte jetzt ohne Grenze bei der Zahl der Wege. Neu: Zeitraum als Jahr, Monat oder Tag mit Pfeilen und Summe, „Abspielen“, „Messen“, „Ort suchen“, „Wann war ich hier?“ (lange drücken), Regenradar des Deutschen Wetterdienstes, „Farbe je Jahr“, Fotos in Gruppen.
+- „Fotos aus Mediathek“: findet Fotos mit Ortsangabe auf dem Gerät, passend zum Zeitraum oder zu den Wegen. Nur ausgewählte gehen nach Bestätigung ins Webkonto, Privatzonen und schon vorhandene bleiben außen vor.
+- Karte: „Mitdrehen“ folgt der Aufnahme geneigt in Laufrichtung, bis man die Karte berührt.
+- „Läuft die Aufnahme noch?“ nach 60 Minuten am selben Ort, mit „Beenden“ direkt in der Mitteilung (abschaltbar).
+- Rekord „Längste Serie“.
+
 **Behoben**
+- Ein liegendes iPhone zählt keine Strecke, keine Bewegung und kein Tempo mehr.
+- Importe über mehrere Jahre: Auf der Karte stehen alle Jahre zur Wahl und jedes zeigt nur seine Wege; ein Tipp öffnet den Tag. Große Importe werden nur noch einmal eingelesen.
+- Die Karte nennt Strecken, die noch nicht auf dem iPhone sind, mit „Jetzt laden“ (einmalig auch über Mobilfunk).
+- „noch zu laden“ und „noch zu senden“ statt „Downloads offen“.
+- Die unterste Zeile der Dynamic Island lag in den runden Ecken. „Kartenbild“ gilt auch für die Heatmap.
 - Statistik zeigte nach einer neuen Privatzone zeitweise leere Tage.
 - Die Oberfläche wird bei einer Aufnahme nicht mehr bei jedem Punkt vollständig neu gezeichnet.
 
