@@ -11,14 +11,24 @@ struct AccountTabView: View {
     @ObservedObject var model: TrackerModel
     @EnvironmentObject private var sync: SyncModel
     @EnvironmentObject private var notices: NoticeCenter
+    @ObservedObject private var pair = PairLink.shared
 
     var body: some View {
         let check = BackgroundCheck.items(model)
         NavigationStack {
             List {
                 Section {
-                    row("Webkonto", sync.paired ? sync.message : "Verbinden und überall ansehen", "person.crop.circle.badge.checkmark",
-                        sync.paired ? .green : .orange) { AccountPage(model: model) }
+                    // A button, because the page also opens from a link and after pairing.
+                    Button { pair.page = true } label: {
+                        HStack {
+                            line("Webkonto", sync.paired || pair.pending ? sync.standing(pair).title : "Verbinden und überall ansehen",
+                                 "person.crop.circle.badge.checkmark", sync.paired ? .green : .orange)
+                            Spacer()
+                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
                 }
                 Section {
                     row("Aufnahme", "\(model.profile.title), automatischer Start \(autoStart)", "record.circle", .red) { RecordingPage(model: model) }
@@ -43,6 +53,7 @@ struct AccountTabView: View {
             .background(LHTheme.bg)
             .navigationTitle("Konto")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $pair.page) { WebAccountView(model: model) }
         }
     }
 
@@ -52,19 +63,21 @@ struct AccountTabView: View {
     }
 
     private func row<Page: View>(_ title: String, _ state: String, _ icon: String, _ color: Color, @ViewBuilder page: @escaping () -> Page) -> some View {
-        NavigationLink(destination: page) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 9))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.medium))
-                    Text(state).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
+        NavigationLink(destination: page) { line(title, state, icon, color) }
+    }
+
+    private func line(_ title: String, _ state: String, _ icon: String, _ color: Color) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.medium))
+                Text(state).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            .padding(.vertical, 2)
         }
+        .padding(.vertical, 2)
     }
 }
 
@@ -72,58 +85,6 @@ private extension View {
     func settingsPage(_ title: String) -> some View {
         scrollContentBackground(.hidden).frame(maxWidth: 720).frame(maxWidth: .infinity).background(LHTheme.bg)
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-// MARK: - 1 Webkonto
-
-@MainActor
-private struct AccountPage: View {
-    @ObservedObject var model: TrackerModel
-    @EnvironmentObject private var sync: SyncModel
-    @State private var confirmFullSync = false
-
-    var body: some View {
-        List {
-            Section {
-                NavigationLink { WebPairingView(model: model) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: sync.paired ? "checkmark.seal.fill" : "qrcode").font(.title3).foregroundStyle(sync.paired ? .green : .orange)
-                        Explained(sync.paired ? "Mit dem Webkonto verbunden" : "Mit Webkonto verbinden",
-                                  sync.paired ? "lh2gpx.devroeber.de" : "QR-Code scannen oder Einmalcode eingeben.")
-                    }
-                }
-                if let url = URL(string: "https://lh2gpx.devroeber.de/account.html") {
-                    Link(destination: url) { Label("Konto im Browser öffnen", systemImage: "safari") }
-                }
-            } footer: {
-                Text("Im Webkonto siehst du deine Wege auf jedem Gerät. Ohne Webkonto bleibt alles auf diesem iPhone.")
-            }
-            if sync.paired {
-                Section {
-                    LabeledContent("Zuletzt", value: sync.state.lastSync.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Noch nie")
-                    Text(sync.message).font(.caption).foregroundStyle(.secondary)
-                    Button { Task { await sync.sync(manual: true) } } label: { Label("Jetzt abgleichen", systemImage: "arrow.triangle.2.circlepath") }
-                        .disabled(sync.running)
-                    NavigationLink { OutboxView() } label: {
-                        LabeledContent { Text("\(sync.waiting)") } label: { Label("Wartet auf Versand", systemImage: "tray.and.arrow.up") }
-                    }
-                } header: { Text("Abgleich") } footer: {
-                    Text("Läuft von selbst. Änderungen hier erscheinen auch auf der Website und umgekehrt.")
-                }
-                Section {
-                    Button(role: .destructive) { confirmFullSync = true } label: { Label("Alles neu laden", systemImage: "arrow.clockwise.icloud") }
-                        .disabled(sync.running)
-                } footer: { Text("Hilft, wenn etwas fehlt. Was noch nicht gesendet ist, bleibt erhalten.") }
-            }
-        }
-        .settingsPage("Webkonto")
-        .alert("Alles neu laden?", isPresented: $confirmFullSync) {
-            Button("Abbrechen", role: .cancel) {}
-            Button("Neu laden", role: .destructive) { Task { await sync.forceFullSync() } }
-        } message: {
-            Text("Die Kopie auf diesem iPhone wird gelöscht und neu vom Webkonto geladen. Noch nicht Gesendetes bleibt erhalten.")
-        }
     }
 }
 

@@ -11,6 +11,7 @@
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>de.roeber.lh2gpx.sync</string><string>de.roeber.lh2gpx.sync.processing</string></array>
 <key>NSSupportsLiveActivities</key><true/>
 <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>de.roeber.LH2GPXWrapper</string><key>CFBundleURLSchemes</key><array><string>lh2gpx</string></array></dict></array>
 <key>CFBundleDocumentTypes</key>
 <array>
  <dict>

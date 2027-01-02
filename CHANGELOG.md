@@ -9,6 +9,8 @@ Namen und Werte sind mit der Android-App abgestimmt. Mitteilungen bleiben zurüc
 - **Gleicher Weg:** „Diesen Weg bist du 6-mal gegangen“ mit Bestzeit, Schnitt und Liste.
 - **Kürzen:** Anfang und Ende einer Strecke entfernen, solange sie noch nicht im Webkonto ist.
 - **Kalender:** Unter „Zeitraum“ und in der Statistik steht ein Monatskalender mit der Strecke je Tag, auch für importierte Jahre. Ein Tipp zeigt den Tag, Pfeile und Wischen springen zum nächsten Monat mit Wegen.
+- **Webkonto verbinden:** Code scannen, Anfrage senden, Zahl mit dem Browser vergleichen. Nach der Bestätigung geht es hier von selbst weiter und der erste Abgleich startet. Abgelehnte und abgelaufene Anfragen hinterlassen keinen Zugang mehr. Der Code lässt sich auch aus dem Browser in der App öffnen.
+- **Abgleich:** Neue Seite „Webkonto“ mit Stand in einem Satz, sichtbaren Schritten, Kacheln für Strecken, Fotos, Privatzonen und Wartendes und den letzten 20 Abgleichen. „Gerät trennen“ entfernt das iPhone auch im Webkonto.
 - **Dein Jahr:** Verlauf gegen das Vorjahr, aktive Tage, längster Tag, stärkster Monat, als Bild ohne Orte teilbar.
 
 **Behoben**

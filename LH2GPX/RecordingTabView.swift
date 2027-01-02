@@ -15,6 +15,8 @@ struct RecordingTabView: View {
     @State private var photoFeedback: String?
     @State private var showSingleTools = false
     @Environment(\.accessibilityReduceMotion) private var still
+    @ObservedObject private var pair = PairLink.shared
+    var openAccount: () -> Void = {}
     var showMap: () -> Void = {}
 
     var body: some View {
@@ -98,6 +100,20 @@ struct RecordingTabView: View {
 
     // MARK: Hero: state, values and the big button
 
+    /// State of the Webkonto, opens its page.
+    private var accountSign: some View {
+        let standing = sync.standing(pair)
+        return HStack(spacing: 6) {
+            Circle().fill(sync.paired && standing.tone == .good ? Color.green : sync.paired || pair.pending ? Color.yellow : Color.gray).frame(width: 8, height: 8)
+            Text(sync.paired || pair.pending ? standing.title : "Nur auf diesem Gerät")
+                .font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+            Image(systemName: "chevron.forward").font(.caption2.weight(.bold)).opacity(0.6)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(.white.opacity(0.14), in: Capsule())
+        .contentShape(Capsule())
+    }
+
     private var hero: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
@@ -107,13 +123,9 @@ struct RecordingTabView: View {
                     .symbolEffect(.pulse, isActive: model.tracking && model.pausedAt == nil && !still)
                     .foregroundStyle(model.tracking ? Color.orange : Color.mint)
                 Spacer()
-                HStack(spacing: 6) {
-                    Circle().fill(sync.paired ? (sync.running || sync.state.statusLabel != "Abgeglichen" ? Color.yellow : Color.green) : Color.gray).frame(width: 8, height: 8)
-                    Text(sync.paired ? (sync.running ? "Abgleich läuft" : sync.state.statusLabel) : "Nur auf diesem Gerät")
-                        .font(.caption.weight(.medium))
-                }
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(.white.opacity(0.14), in: Capsule())
+                Button(action: openAccount) { accountSign }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityHint("Öffnet die Seite Webkonto")
             }
             if model.tracking {
                 TimelineView(.periodic(from: .now, by: 1)) { moment in
