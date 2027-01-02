@@ -111,7 +111,7 @@ struct WebAccountView: View {
     private func line(_ standing: SyncStanding) -> String {
         if pair.removed { return "Im Browser entfernt. Verbinde dieses iPhone neu, um wieder abzugleichen." }
         if sync.running { return sync.activity?.detail ?? "" }
-        if standing.title == "Abgleich im Browser erlauben" { return "Im Browser unter „Geräte verwalten“ den Schalter „Abgleich“ einschalten." }
+        if standing.title == "Abgleich im Browser erlauben" { return "Im Browser unter „Geräte verwalten“ den Schalter „App-Abgleich“ einschalten." }
         if standing.tone == .warning, let error = sync.state.lastError { return error }
         guard let last = sync.state.lastSync else { return "Gleich geht es los." }
         return "Zuletzt \(Self.ago(last))"
