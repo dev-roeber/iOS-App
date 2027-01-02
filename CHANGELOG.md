@@ -14,6 +14,7 @@ Namen und Werte sind mit der Android-App abgestimmt. Mitteilungen bleiben zurüc
 - **Dein Jahr:** Verlauf gegen das Vorjahr, aktive Tage, längster Tag, stärkster Monat, als Bild ohne Orte teilbar.
 
 **Behoben**
+- Während einer Aufnahme stand dauerhaft „1 noch zu laden“: gezählt wurde die laufende Aufnahme selbst.
 - Antippen oder Beantworten einer Mitteilung konnte die App beenden.
 - Dieselbe Datei zweimal importiert ergab doppelte Strecken.
 - Jeder Halt konnte einige Meter zusätzlich zählen.

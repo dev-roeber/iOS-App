@@ -172,6 +172,20 @@ enum SyncOutgoing: Codable, Equatable, Sendable {
     }
 }
 
+/// The recording on this phone that is not finished yet. Its track in the Webkonto grows with every point,
+/// so it is loaded once at the end and not counted as missing before.
+struct RunningRecording: Equatable, Sendable {
+    let id: UUID
+    var since: Date?
+
+    func covers(_ track: SyncTrack) -> Bool {
+        if let client = track.client { return client == id }
+        // Live points arrive without the id of the recording.
+        guard let since, let last = track.last else { return false }
+        return last >= since
+    }
+}
+
 struct SyncState: Codable, Equatable, Sendable {
     var cursor = ""
     var tracks: [UUID: SyncTrack] = [:]
@@ -185,6 +199,10 @@ struct SyncState: Codable, Equatable, Sendable {
     var lastHandoff: UUID?
     var pendingPrivacyChange: Bool {
         outbox.contains { if case .zone = $0 { return true }; return false }
+    }
+    /// What the Webkonto has and this phone does not. The running recording does not count: it is here already.
+    func missing(_ running: RunningRecording?) -> (tracks: Int, photos: Int) {
+        (tracks.values.lazy.filter { !$0.loaded && running?.covers($0) != true }.count, photos.values.lazy.filter { !$0.loaded }.count)
     }
     var statusLabel: String {
         if lastError != nil { return "Abgleich prüfen" }
@@ -986,17 +1004,19 @@ struct SyncEngine: Sendable {
 
     private func loadMissingMedia(
         activeRecording: UUID?,
+        activeSince: Date?,
         bytes: inout Int64,
         onProgress: (@Sendable (SyncProgress) -> Void)?
     ) async throws {
-        let missingTracks = store.state.tracks.filter { !$0.value.loaded }
+        let running = activeRecording.map { RunningRecording(id: $0, since: activeSince) }
+        let missingTracks = store.state.tracks.filter { !$0.value.loaded && running?.covers($0.value) != true }
         // Reserve the all-account endpoint for small, completely empty caches.
         if missingTracks.count > 1, missingTracks.count == store.state.tracks.count,
            missingTracks.values.reduce(0, { $0 + $1.points }) <= 100_000 {
             try await loadAllPoints(bytes: &bytes, onProgress: onProgress)
         }
         // The running recording is loaded once it is complete, not again at every sync.
-        var open = store.state.tracks.filter { !$0.value.loaded && ($0.value.client == nil || $0.value.client != activeRecording) }
+        var open = store.state.tracks.filter { !$0.value.loaded && running?.covers($0.value) != true }
             .sorted { ($0.value.last ?? .distantPast) > ($1.value.last ?? .distantPast) }
             .map { (id: $0.key, points: $0.value.points) }
         if !open.isEmpty {
@@ -1142,6 +1162,7 @@ struct SyncEngine: Sendable {
         year: Int,
         timeZone: String,
         activeRecording: UUID? = nil,
+        activeSince: Date? = nil,
         onProgress: (@Sendable (SyncProgress) -> Void)? = nil
     ) async throws -> SyncSummary {
         var summary = SyncSummary()
@@ -1285,7 +1306,7 @@ struct SyncEngine: Sendable {
             // 4. Bulk downloads. On rate limit, stop cleanly and continue in the next run.
             if allowBulk {
                 do {
-                    try await loadMissingMedia(activeRecording: activeRecording, bytes: &bytes, onProgress: onProgress)
+                    try await loadMissingMedia(activeRecording: activeRecording, activeSince: activeSince, bytes: &bytes, onProgress: onProgress)
                 } catch SyncError.rateLimited(let retry) {
                     summary.throttled = true
                     summary.retryAfterSeconds = retry

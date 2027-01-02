@@ -15,12 +15,27 @@ final class WebLinkTests: XCTestCase {
         XCTAssertEqual(title(.init(online: false)), "Kein Netz")
         XCTAssertEqual(title(.init(pending: true, running: true)), "Bestätigung im Browser fehlt")
         state.tracks[UUID()] = track(loaded: false)
-        XCTAssertEqual(title(), "1 noch zu laden")
+        XCTAssertEqual(title(), "1 Strecke noch zu laden")
         XCTAssertEqual(title(.init(bulkAllowed: false)), "Wartet auf WLAN")
         state.outbox = [.deleteTrack(UUID())]
         XCTAssertEqual(title(.init(bulkAllowed: false)), "1 Änderung wartet")
         state.lastError = SyncError.notAllowed.errorDescription
         XCTAssertEqual(title(), "Abgleich im Browser erlauben")
+    }
+
+    func testRunningRecordingIsNotMissing() {
+        let start = Date(), id = UUID()
+        var state = SyncState()
+        state.lastSync = start
+        // Sent in parts, and live without the id of the recording.
+        state.tracks[UUID()] = SyncTrack(client: id, first: start, last: start, points: 2, loaded: false)
+        state.tracks[UUID()] = SyncTrack(client: nil, first: start, last: start.addingTimeInterval(60), points: 9, loaded: false)
+        let running = RunningRecording(id: id, since: start)
+        XCTAssertEqual(SyncStanding.make(state, .init(recording: running)).tone, .good)
+        XCTAssertEqual(SyncStanding.make(state, .init(bulkAllowed: false, recording: running)).tone, .good)
+        XCTAssertEqual(SyncStanding.make(state, .init()).title, "2 Strecken noch zu laden")
+        state.tracks[UUID()] = SyncTrack(client: nil, first: nil, last: start.addingTimeInterval(-60), points: 9, loaded: false)
+        XCTAssertEqual(SyncStanding.make(state, .init(recording: running)).title, "1 Strecke noch zu laden")
     }
 
     func testLogSaysWhatHappenedAndJoinsQuietRuns() throws {
