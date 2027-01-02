@@ -127,6 +127,19 @@ struct UnitProgress: View {
     let state: RecordingAttributes.ContentState
 
     var body: some View {
+        if let ahead = state.ahead { guide(ahead) } else { next }
+    }
+
+    /// Following a way matters more than the next kilometre.
+    private func guide(_ ahead: Double) -> some View {
+        Label(state.beside.map { "\(LHFormat.distance($0, miles: state.miles)) neben dem Weg" } ?? "Noch \(LHFormat.distance(ahead, miles: state.miles))",
+              systemImage: state.beside == nil ? "signpost.right.fill" : "arrow.triangle.branch")
+            .font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+            .foregroundStyle(state.beside == nil ? WidgetStyle.mint : .yellow)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var next: some View {
         HStack(spacing: 8) {
             ProgressView(value: min(1, max(0, state.unitShare))).tint(WidgetStyle.mint)
             Text("\(state.miles ? "mi" : "km") \(state.nextUnit)").font(.caption2.weight(.semibold)).monospacedDigit().fixedSize().opacity(0.85)

@@ -646,6 +646,25 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         if paired { setSetting(key, metres.map(JSONValue.number) ?? .null) } else { revision += 1 }
     }
 
+    /// Ways on the map, shared by all pages.
+    func mapBook() async -> MapBook {
+        guard let store else { return MapBook() }
+        return await WayShelf.shared.book(from: store, running: activeRecording, key: dataKey)
+    }
+
+    func sameWay(as track: UUID) async -> SameWay.Result? {
+        guard let store else { return nil }
+        return await WayShelf.shared.same(as: track, from: store, running: activeRecording, key: dataKey)
+    }
+
+    /// Only for recordings the server does not know yet.
+    func trim(_ recording: LocalRecording, from first: Date, to last: Date) -> Bool {
+        guard let store, !running, (try? store.trim(recording.id, from: first, to: last)) == true else { return false }
+        state = store.state
+        revision += 1
+        return true
+    }
+
     func discard(_ recording: LocalRecording) {
         guard let store, !running else { return }
         do { try store.discard(recording) } catch { message = "Aufnahme konnte nicht gelöscht werden."; return }
@@ -890,7 +909,25 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // MARK: - Import & Export (server stays source of truth)
 
-    func importFile(url: URL) async -> Result<(tracks: Int, points: Int), Error> {
+    struct ImportOutcome {
+        var tracks = 0, points = 0
+        /// The same file was imported before.
+        var repeated = 0
+        /// Without times: kept as planned tours.
+        var tours: [FollowRoute] = []
+
+        static func + (a: ImportOutcome, b: ImportOutcome) -> ImportOutcome {
+            ImportOutcome(tracks: a.tracks + b.tracks, points: a.points + b.points, repeated: a.repeated + b.repeated, tours: a.tours + b.tours)
+        }
+
+        /// What did not become a track, in short sentences.
+        var extras: [String] {
+            [repeated == 0 ? nil : repeated == 1 ? "1 Strecke war schon da." : "\(repeated) Strecken waren schon da.",
+             tours.isEmpty ? nil : (tours.count == 1 ? "1 geplante Tour" : "\(tours.count) geplante Touren") + " ohne Uhrzeit. Du findest sie auf der Karte unter „Strecken“."].compactMap { $0 }
+        }
+    }
+
+    func importFile(url: URL) async -> Result<ImportOutcome, Error> {
         guard let store else { return .failure(ImportError.parseFailed("Lokaler Speicher nicht bereit.")) }
         let fileName = url.lastPathComponent
         let actID = beginActivity(
@@ -909,23 +946,36 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             updateActivity(actID, step: 1, fraction: 0.3, phaseTitle: "GPS-Daten parsen & prüfen",
                            detail: "Analysiere \(fileName) (\(sizeText)) …",
                            metrics: [ActivityProgress.Metric("Dateigröße", sizeText)])
-            let tracks = try await Task.detached(priority: .userInitiated) {
+            let found = try await Task.detached(priority: .userInitiated) {
                 try TrackImporter.parse(data: data, filename: fileName)
             }.value
+            let tracks = found.filter { !$0.planned }
+            var outcome = ImportOutcome(tours: found.filter(\.planned).compactMap { tour in FollowRoute(name: tour.name, places: tour.fixes.map { ($0.lat, $0.lon) }) })
+            guard !tracks.isEmpty || !outcome.tours.isEmpty else { throw ImportError.emptyFile }
+            if !outcome.tours.isEmpty { TourShelf.shared.add(outcome.tours) }
             updateActivity(actID, step: 2, fraction: 0.6, phaseTitle: "In Sync-Pakete aufteilen",
                            detail: "Bereite \(tracks.count) Strecken vor …")
             // Names that only repeat the file or the format say nothing.
             let plain = (fileName as NSString).deletingPathExtension
-            let totalPoints = try await Task.detached(priority: .userInitiated) {
+            let result = try await Task.detached(priority: .userInitiated) {
                 try store.importTracks(tracks.map { ($0.name == plain || $0.name.hasPrefix("LH2GPX ") ? nil : $0.name, $0.fixes) })
             }.value
+            let totalPoints = result.points
+            outcome.tracks = tracks.count - result.repeated
+            outcome.points = totalPoints
+            outcome.repeated = result.repeated
+            guard totalPoints > 0 else {
+                finishActivity(actID, succeeded: true, phaseTitle: outcome.tours.isEmpty ? "Schon vorhanden" : "Tour gemerkt",
+                               detail: outcome.extras.joined(separator: " "), autoHideSeconds: 6)
+                return .success(outcome)
+            }
             state = store.state
             revision += 1
             if paired {
                 updateActivity(actID, step: 3, fraction: 0.8, phaseTitle: "An Server übertragen",
-                               detail: "\(tracks.count) Strecken mit \(totalPoints.formatted()) Punkten werden synchronisiert …",
+                               detail: "\(outcome.tracks) Strecken mit \(totalPoints.formatted()) Punkten werden synchronisiert …",
                                metrics: [
-                                ActivityProgress.Metric("Strecken", "\(tracks.count)"),
+                                ActivityProgress.Metric("Strecken", "\(outcome.tracks)"),
                                 ActivityProgress.Metric("Punkte", totalPoints.formatted()),
                                 ActivityProgress.Metric("Dateigröße", sizeText)
                                ])
@@ -939,7 +989,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 finishActivity(actID, succeeded: true, phaseTitle: "Lokal vorgemerkt",
                                detail: "Verbinde dein Webkonto, um die Strecken hochzuladen.", autoHideSeconds: 5)
             }
-            return .success((tracks: tracks.count, points: totalPoints))
+            return .success(outcome)
         } catch {
             finishActivity(actID, succeeded: false, phaseTitle: "Import fehlgeschlagen",
                            detail: error.localizedDescription, autoHideSeconds: 8)

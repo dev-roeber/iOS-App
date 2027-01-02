@@ -70,6 +70,16 @@ struct StatsTabView: View {
                                         .trackerCard()
                                     }
                                     .buttonStyle(PressableStyle())
+                                    NavigationLink { YearStoryView(year: selectedYear) } label: {
+                                        HStack(spacing: 12) {
+                                            Explained("Dein Jahr", "Verlauf gegen das Vorjahr, auch als Bild zum Teilen.")
+                                            Spacer()
+                                            Image(systemName: "chart.line.uptrend.xyaxis").font(.title2).foregroundStyle(LHTheme.accent)
+                                        }
+                                        .contentShape(Rectangle())
+                                        .trackerCard()
+                                    }
+                                    .buttonStyle(PressableStyle())
                                     NavigationLink { YearReliefView() } label: {
                                         HStack(spacing: 12) {
                                             Explained("Jahresgebirge in 3D", "Jeder Tag ein Berg. Drehen und antippen.")

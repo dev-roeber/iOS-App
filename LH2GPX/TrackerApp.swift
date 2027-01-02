@@ -22,6 +22,7 @@ struct TrackerApp: App {
         // Before attach: continuing a recording may already report something.
         let n = NoticeCenter(model: m, sync: s)
         _notices = StateObject(wrappedValue: n)
+        FollowModel.shared.usesMiles = { [weak s] in s?.usesMiles ?? false }
         s.attach(m)
         widgets = WidgetBridge(model: m, sync: s, notices: n)
         var tab = 0
@@ -78,7 +79,7 @@ struct TrackerApp: App {
                     Task {
                         let accessing = url.startAccessingSecurityScopedResource()
                         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                        _ = await sync.importFile(url: url)
+                        if case .success(let found) = await sync.importFile(url: url) { TourShelf.shared.offered = found.tours.first }
                     }
                 }
         }
@@ -114,6 +115,8 @@ struct MainTabView: View {
     @EnvironmentObject private var sync: SyncModel
     @EnvironmentObject private var notices: NoticeCenter
     @Binding var selectedTab: Int
+    @ObservedObject private var shelf = TourShelf.shared
+    @State private var answered = FollowModel.shared.shown
     #if DEBUG
     // Launch arguments of the scripts: "-tab 1", "-showLocal YES" with "-page share|splits|days", "-showWidgets YES".
     @State private var shown: LocalRecording?
@@ -164,6 +167,18 @@ struct MainTabView: View {
                 }
             }
         }
+        .onReceive(FollowModel.shared.$shown) { count in
+            guard count != answered else { return }
+            answered = count
+            notices.target = nil
+            selectedTab = 1
+        }
+        .alert("Diesem Weg folgen?", isPresented: Binding(get: { shelf.offered != nil }, set: { if !$0 { shelf.offered = nil } }), presenting: shelf.offered) { tour in
+            Button("Folgen") { FollowModel.shared.start(tour) }
+            Button("Später", role: .cancel) {}
+        } message: { tour in
+            Text("„\(tour.name)“, \(LHFormat.distance(tour.metres, miles: sync.usesMiles)). Die Datei enthält keine Uhrzeiten, also eine geplante Tour. Sie bleibt auf der Karte unter „Strecken“.")
+        }
         .sheet(item: $notices.target) { NoticeTargetView(target: $0, model: model).id($0.id) }
         .overlay(alignment: .bottom) {
             GlobalActivityOverlay()
@@ -183,6 +198,8 @@ private struct DebugPage: View {
             switch UserDefaults.standard.string(forKey: "page") {
             case "days": DaysView()
             case "year": YearReliefView()
+            case "story": YearStoryView(year: 0)
+            case "trim": TrimView(recording: recording) {}
             case "flight": if let flight = data?.flight { FlightView(path: flight, title: "Runde am See", miles: false) }
             case "relief": if let relief = data?.relief { TrackReliefView(relief: relief, title: "Runde am See", miles: false) }
             case "layers": MapLayersView(ways: .constant(.lines), rain: .constant(false))

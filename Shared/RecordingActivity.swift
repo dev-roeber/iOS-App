@@ -26,6 +26,9 @@ struct RecordingAttributes: ActivityAttributes {
         var lastSplit: Double?
         /// What the closed Dynamic Island shows; see IslandValue.
         var compact: String?
+        /// Following a way: metres left and metres beside it.
+        var ahead: Double?
+        var beside: Double?
     }
 
     let recording: UUID

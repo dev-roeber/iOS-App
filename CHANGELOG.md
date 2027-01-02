@@ -1,5 +1,22 @@
 # Änderungen
 
+## Version 2.2
+
+Namen und Werte sind mit der Android-App abgestimmt. Mitteilungen bleiben zurückgestellt.
+
+- **Folgen:** Jede Strecke lässt sich noch einmal gehen. Die Karte zeigt den Weg, das Ziel und „Noch 3,2 km“. Neben dem Weg (ab 50 m an zwei Positionen) meldet sich die App einmal, bei laufender Aufnahme auch gesperrt über Sperrbildschirm und Dynamic Island. Richtung umkehrbar.
+- **Geplante Touren:** GPX, KML und GeoJSON ohne Uhrzeit werden als Tour zum Folgen gemerkt, statt mit erfundenen Zeiten ins Webkonto zu gehen.
+- **Gleicher Weg:** „Diesen Weg bist du 6-mal gegangen“ mit Bestzeit, Schnitt und Liste.
+- **Kürzen:** Anfang und Ende einer Strecke entfernen, solange sie noch nicht im Webkonto ist.
+- **Dein Jahr:** Verlauf gegen das Vorjahr, aktive Tage, längster Tag, stärkster Monat, als Bild ohne Orte teilbar.
+
+**Behoben**
+- Dieselbe Datei zweimal importiert ergab doppelte Strecken.
+- Einzelne Punkte ohne Uhrzeit bekamen die Zeit des Imports.
+- KML mit Uhrzeiten (gx:Track) und GeoJSON mit mehreren Linien behalten ihre Zeiten.
+- „langsam“ und „schnell“ unter der Karte brechen nicht mehr um.
+
+
 ## Version 2.1
 
 Aufbau, Kategorien, Namen und Werte sind mit der Android-App abgestimmt.

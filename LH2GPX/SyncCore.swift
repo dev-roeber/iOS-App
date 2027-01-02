@@ -374,11 +374,22 @@ final class SyncStore: @unchecked Sendable {
     }
 
     /// Everything of one file in a single write; the state file covers the whole account.
-    func importTracks(_ tracks: [(name: String?, fixes: [SyncFix])]) throws -> Int {
-        var total = 0
+    /// A track with the same first and last time as a known one is the same file again and left out.
+    func importTracks(_ tracks: [(name: String?, fixes: [SyncFix])]) throws -> (points: Int, repeated: Int) {
+        var total = 0, repeated = 0
         try update { s in
             var names = s.names ?? [:]
-            for track in tracks where !track.fixes.isEmpty {
+            var waiting: [UUID: (Date, Date)] = [:]
+            for case .points(let client, _, let fixes) in s.outbox {
+                guard let first = fixes.first?.time, let last = fixes.last?.time else { continue }
+                let old = waiting[client] ?? (first, last)
+                waiting[client] = (min(old.0, first), max(old.1, last))
+            }
+            var known = Array(waiting.values) + s.tracks.values.compactMap { track in track.first.flatMap { first in track.last.map { (first, $0) } } }
+            for track in tracks {
+                guard let first = track.fixes.first?.time, let last = track.fixes.last?.time else { continue }
+                if known.contains(where: { abs($0.0.timeIntervalSince(first)) < 1 && abs($0.1.timeIntervalSince(last)) < 1 }) { repeated += 1; continue }
+                known.append((first, last))
                 let id = UUID()
                 for start in stride(from: 0, to: track.fixes.count, by: 2000) {
                     let part = Array(track.fixes[start..<min(start + 2000, track.fixes.count)])
@@ -389,11 +400,43 @@ final class SyncStore: @unchecked Sendable {
                 if !name.isEmpty { names[id] = name }
                 total += track.fixes.count
             }
-            let known = s.openNames ?? s.names ?? [:]
-            s.openNames = known.merging(names.filter { s.names?[$0.key] == nil }) { old, _ in old }
+            let unsent = s.openNames ?? s.names ?? [:]
+            s.openNames = unsent.merging(names.filter { s.names?[$0.key] == nil }) { old, _ in old }
             s.names = names.isEmpty ? nil : names
         }
-        return total
+        return (total, repeated)
+    }
+
+    /// Only a recording of which the server has nothing yet can still be changed.
+    func canTrim(_ recording: UUID) -> Bool {
+        let s = state
+        guard !s.tracks.values.contains(where: { $0.client == recording }) else { return false }
+        return s.outbox.contains { if case .points(recording, 0, _) = $0 { return true }; return false }
+    }
+
+    /// Keeps the points from `first` to `last`, gaps in the numbers included. false: nothing was changed.
+    func trim(_ recording: UUID, from first: Date, to last: Date) throws -> Bool {
+        guard canTrim(recording) else { return false }
+        var done = false
+        try update { s in
+            var kept: [(seq: Int, fix: SyncFix)] = []
+            for case .points(recording, let start, let fixes) in s.outbox {
+                kept += fixes.enumerated().compactMap { $0.element.time >= first && $0.element.time <= last ? (start + $0.offset, $0.element) : nil }
+            }
+            kept.sort { $0.seq < $1.seq }
+            guard kept.count > 1, let base = kept.first?.seq, let at = s.outbox.firstIndex(where: { if case .points(recording, _, _) = $0 { return true }; return false })
+            else { return }
+            var parts: [(start: Int, fixes: [SyncFix])] = []
+            for item in kept {
+                if let part = parts.last, part.start + part.fixes.count == item.seq - base, part.fixes.count < 2000 { parts[parts.count - 1].fixes.append(item.fix) }
+                else { parts.append((item.seq - base, [item.fix])) }
+            }
+            s.outbox.removeAll { if case .points(recording, _, _) = $0 { return true }; return false }
+            s.outbox.insert(contentsOf: parts.map { .points(client: recording, start: $0.start, fixes: $0.fixes) }, at: min(at, s.outbox.count))
+            s.nextSeq[recording] = kept.last!.seq - base + 1
+            done = true
+        }
+        return done
     }
 
     /// Takes back a recording of which nothing was uploaded. false: the server already has a part.
