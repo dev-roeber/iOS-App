@@ -96,8 +96,8 @@ struct WebAccountView: View {
             if pair.removed {
                 action("Neu verbinden", "qrcode.viewfinder") { again = true; removing = true }
             } else {
-                action(sync.running ? "Gleicht ab …" : "Jetzt abgleichen", "arrow.triangle.2.circlepath") { Task { await sync.sync(manual: true) } }
-                    .disabled(sync.running)
+                action(sync.running ? "Gleicht ab …" : "Jetzt abgleichen", "arrow.triangle.2.circlepath") { if !sync.running { Task { await sync.sync(manual: true) } } }
+                    .opacity(sync.running ? 0.55 : 1)
             }
             if standing.title == "Wartet auf WLAN" {
                 Button("Einmal über Mobilfunk laden") { Task { await sync.loadNow() } }.font(.subheadline)
