@@ -158,6 +158,7 @@ struct MapTabView: View {
             measured = [(47.4694, 11.0064), (47.4805, 11.0493), (47.4921, 11.0894)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
             pilot.setMeasured(measured)
         case "period": page = .period
+        case "day": Task { try? await Task.sleep(for: .seconds(4)); if !book.order.isEmpty { span = MapSpan(day: book.order[book.order.count / 2], calendar: .current); page = .period } }
         case "follow":
             Task {
                 try? await Task.sleep(for: .seconds(4))

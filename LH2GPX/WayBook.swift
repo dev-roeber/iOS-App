@@ -80,7 +80,7 @@ extension SyncStore {
     }
 }
 
-/// A piece of a track without a gap, thinned out for the map.
+/// A piece of a track without a gap and within one day, thinned out for the map.
 struct Way: Equatable, Sendable {
     var start: Date
     var metres: Double
@@ -89,8 +89,20 @@ struct Way: Equatable, Sendable {
 
     static let spacing = 15.0
 
-    static func make(_ points: [TrackPoint], spacing: Double = spacing) -> [Way] {
-        TrackPoint.sections(points).compactMap { section in
+    /// Cut at midnight as on the website, so that every day has its own way. The step across belongs to the first day.
+    private static func daily(_ section: [TrackPoint], _ calendar: Calendar) -> [ArraySlice<TrackPoint>] {
+        var parts: [ArraySlice<TrackPoint>] = [], from = 0
+        while from < section.count {
+            guard let end = calendar.dateInterval(of: .day, for: section[from].time)?.end,
+                  let next = section[from...].firstIndex(where: { $0.time >= end }), next > from else { parts.append(section[from...]); break }
+            parts.append(section[from...next])
+            from = next
+        }
+        return parts
+    }
+
+    static func make(_ points: [TrackPoint], spacing: Double = spacing, calendar: Calendar = .current) -> [Way] {
+        TrackPoint.sections(points).flatMap { daily($0, calendar) }.compactMap { section in
             guard let first = section.first, let last = section.last, section.count >= 2 else { return nil }
             var way = Way(start: first.time, metres: 0, places: [Float(first.lat), Float(first.lon)])
             var kept = first
@@ -140,10 +152,11 @@ struct Way: Equatable, Sendable {
 extension SyncStore {
     /// Ways of a track; of a long one only the first call reads all points.
     func ways(_ track: UUID, spacing: Double = 0) -> [Way] {
-        guard let file = digestFile(track, "ways") else { return Way.make(trackPoints(track), spacing: spacing) }
+        // "ways" without a cut at midnight came from version 2.1.
+        guard let file = digestFile(track, "waydays") else { return Way.make(trackPoints(track), spacing: spacing) }
         if let data = try? Data(contentsOf: file), let ways = Way.unpack(data) { return ways }
         let ways = Way.make(trackPoints(track))
-        if !ways.isEmpty { keepDigest(Way.pack(ways), at: file, of: track, "ways") }
+        if !ways.isEmpty { dropDigests(of: track, "ways"); keepDigest(Way.pack(ways), at: file, of: track, "waydays") }
         return ways
     }
 }

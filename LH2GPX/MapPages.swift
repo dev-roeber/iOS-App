@@ -161,116 +161,225 @@ struct RadarPanel: View {
 
 // MARK: - Period
 
-/// Year, month and day on one page; every tap shows that period.
+/// The calendar for a day, with whole months and years below it.
 struct PeriodView: View {
     @Binding var span: MapSpan
     let book: MapBook
     @EnvironmentObject private var sync: SyncModel
     @Environment(\.dismiss) private var dismiss
-    @State private var year = 0
-    @State private var month: Int?
+    @State private var month: Date?
     private let calendar = Calendar.current
 
-    private func sum(_ span: MapSpan) -> MapBook.Day {
-        guard let range = span.interval(calendar) else { return .init() }
-        return book.days.reduce(into: .init()) { if $1.key >= range.start, $1.key < range.end { $0.metres += $1.value.metres; $0.ways += $1.value.ways } }
-    }
-
-    private var years: [Int] { Set(book.order.map { calendar.component(.year, from: $0) }).sorted(by: >) }
+    private var table: DayTable { book.table }
+    private var chosen: Date? { if case .day = span { return span.interval(calendar)?.start } else { return nil } }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(spacing: 10) {
-                        chip("Neueste", "60 Strecken", .newest)
-                        chip("Alle Wege", LHFormat.distance(book.days.values.reduce(0) { $0 + $1.metres }, miles: sync.usesMiles), .all)
-                    }
-                    if years.isEmpty {
-                        ContentUnavailableView("Noch keine Wege", systemImage: "map", description: Text("Nimm einen Weg auf oder lade deine Strecken."))
-                    } else {
-                        Text("Jahr").font(.headline)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                            ForEach(years, id: \.self) { item in
-                                let value = MapSpan.year(item)
-                                chip(String(item), LHFormat.distance(sum(value).metres, miles: sync.usesMiles), value) { year = item; month = nil }
+            ScrollViewReader { page in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack(spacing: 10) {
+                            choice("Neueste", "60 Strecken", .newest)
+                            if let last = table.last {
+                                choice(calendar.isDateInToday(last) ? "Heute" : calendar.isDateInYesterday(last) ? "Gestern" : "Letzter Tag",
+                                       "\(last.formatted(.dateTime.day().month(.abbreviated))) · \(length(table.days[last] ?? 0))", MapSpan(day: last, calendar: calendar))
                             }
+                            choice("Alle Wege", length(book.days.values.reduce(0) { $0 + $1.metres }), .all)
                         }
-                        Text("Monate \(String(year))").font(.headline)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-                            ForEach(1...12, id: \.self) { item in
-                                let value = MapSpan.month(year, item), total = sum(value)
-                                chip(calendar.shortMonthSymbols[item - 1], total.ways == 0 ? "–" : LHFormat.distance(total.metres, miles: sync.usesMiles), value) { month = item }
-                                    .disabled(total.ways == 0).opacity(total.ways == 0 ? 0.4 : 1)
+                        .id("top")
+                        if let month {
+                            DayCalendar(table: table, month: $month, chosen: chosen) { choose(MapSpan(day: $0, calendar: calendar)) }
+                            whole(month)
+                            jumps(month) { target in
+                                self.month = target
+                                withAnimation { page.scrollTo("top", anchor: .top) }
                             }
+                        } else {
+                            ContentUnavailableView("Noch keine Wege", systemImage: "map", description: Text("Nimm einen Weg auf oder lade deine Strecken."))
                         }
-                        if let month { days(month) }
                     }
+                    .frame(maxWidth: 620).frame(maxWidth: .infinity)
+                    .padding()
                 }
-                .frame(maxWidth: 620).frame(maxWidth: .infinity)
-                .padding()
             }
             .background(LHTheme.bg)
             .navigationTitle("Zeitraum")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
-        .sensoryFeedback(.selection, trigger: span)
-        .onAppear {
-            switch span {
-            case .year(let y): year = y
-            case .month(let y, let m), .day(let y, let m, _): year = y; month = m
-            default: year = years.first ?? calendar.component(.year, from: Date())
+        // The ways may arrive only after the page has opened.
+        .onChange(of: table.months, initial: true) { _, months in
+            if month.map({ !months.contains($0) }) ?? true { month = table.start(for: span, calendar: calendar) }
+        }
+    }
+
+    private func length(_ metres: Double) -> String { LHFormat.distance(metres, miles: sync.usesMiles) }
+
+    private func choose(_ value: MapSpan) {
+        span = value
+        dismiss()
+    }
+
+    private func whole(_ month: Date) -> some View {
+        let year = calendar.component(.year, from: month)
+        return HStack(spacing: 10) {
+            choice("Ganzer Monat", length(table.byMonth[month]?.metres ?? 0), .month(year, calendar.component(.month, from: month)))
+            choice("Ganzes Jahr \(String(year))", length(table.byYear[year]?.metres ?? 0), .year(year))
+        }
+    }
+
+    /// Turns the calendar to another year or month without choosing anything.
+    @ViewBuilder
+    private func jumps(_ month: Date, turn: @escaping (Date) -> Void) -> some View {
+        let year = calendar.component(.year, from: month)
+        Text("Jahr").font(.headline)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+            ForEach(table.years, id: \.self) { item in
+                tile(String(item), length(table.byYear[item]?.metres ?? 0), on: item == year) {
+                    if let target = table.month(in: item, like: month, calendar: calendar) { turn(target) }
+                }
             }
         }
-        // The ways may arrive only after the page has opened.
-        .onChange(of: years.first) { _, newest in
-            if let newest, !years.contains(year) { year = newest; month = nil }
+        Text("Monat").font(.headline)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+            ForEach(1...12, id: \.self) { number in
+                let item = calendar.date(from: DateComponents(year: year, month: number)) ?? month, sum = table.byMonth[item]
+                tile(calendar.shortStandaloneMonthSymbols[number - 1], sum.map { length($0.metres) } ?? "–", on: item == month) { turn(item) }
+                    .disabled(sum == nil).opacity(sum == nil ? 0.4 : 1)
+            }
+        }
+    }
+
+    private func choice(_ title: String, _ detail: String, _ value: MapSpan) -> some View {
+        let on = span == value
+        return Button { choose(value) } label: {
+            label(title, detail).foregroundStyle(on ? LHTheme.onAccent : LHTheme.ink)
+                .background(on ? LHTheme.accent : LHTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func tile(_ title: String, _ detail: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            label(title, detail).foregroundStyle(LHTheme.ink)
+                .background(on ? LHTheme.accentSoft : LHTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityHint("Blättert den Kalender.")
+    }
+
+    private func label(_ title: String, _ detail: String) -> some View {
+        VStack(spacing: 2) {
+            Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+            Text(detail).font(.caption2).monospacedDigit().opacity(0.8).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 10).padding(.horizontal, 4)
+    }
+}
+
+/// One month with the distance of every day. Swiping and the arrows go to the next month with ways.
+struct DayCalendar: View {
+    let table: DayTable
+    @Binding var month: Date?
+    var chosen: Date?
+    let open: (Date) -> Void
+    @EnvironmentObject private var sync: SyncModel
+    @Environment(\.accessibilityReduceMotion) private var still
+    private let calendar = Calendar.current
+    private let row: CGFloat = 46
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                arrow("chevron.left", "Früherer Monat mit Wegen", forward: false)
+                VStack(spacing: 2) {
+                    Text(month?.formatted(.dateTime.month(.wide).year()) ?? "").font(.headline)
+                    Text(detail).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+                arrow("chevron.right", "Späterer Monat mit Wegen", forward: true)
+            }
+            HStack(spacing: 5) {
+                ForEach(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], id: \.self) {
+                    Text($0).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                }
+            }
+            .accessibilityHidden(true)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 0) {
+                    ForEach(table.months, id: \.self) { item in
+                        grid(item).containerRelativeFrame(.horizontal)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: Binding(get: { month }, set: { if let next = $0 { month = next } }))
+            // Always room for six weeks, so that nothing below moves.
+            .frame(height: row * 6 + 25)
+        }
+        .trackerCard()
+        .sensoryFeedback(.selection, trigger: month)
+    }
+
+    private var detail: String {
+        let sum = month.flatMap { table.byMonth[$0] } ?? .init()
+        return "\(sum.days == 1 ? "1 Tag" : "\(sum.days) Tage") mit Wegen · \(LHFormat.distance(sum.metres, miles: sync.usesMiles))"
+    }
+
+    private func arrow(_ icon: String, _ name: String, forward: Bool) -> some View {
+        let next = month.flatMap { table.neighbour(of: $0, forward: forward) }
+        return Button { withAnimation(still ? nil : .snappy) { month = next } } label: {
+            Image(systemName: icon).font(.headline).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .disabled(next == nil)
+        .accessibilityLabel(name)
+    }
+
+    private func grid(_ month: Date) -> some View {
+        VStack(spacing: 5) {
+            ForEach(Array(DayLevel.weeks(of: month, calendar: calendar).enumerated()), id: \.offset) { _, week in
+                HStack(spacing: 5) { ForEach(0..<7, id: \.self) { cell(week[$0]) } }
+            }
         }
     }
 
     @ViewBuilder
-    private func days(_ month: Int) -> some View {
-        if let range = MapSpan.month(year, month).interval(calendar) {
-            let blank = (calendar.component(.weekday, from: range.start) - calendar.firstWeekday + 7) % 7
-            let count = calendar.range(of: .day, in: .month, for: range.start)?.count ?? 30
-            let symbols = calendar.veryShortStandaloneWeekdaySymbols
-            Text("Tage im \(range.start.formatted(.dateTime.month(.wide)))").font(.headline)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
-                ForEach(0..<7, id: \.self) { Text(symbols[($0 + calendar.firstWeekday - 1) % 7]).font(.caption2).foregroundStyle(.secondary) }
-                ForEach(0..<(blank + count), id: \.self) { cell in
-                    if cell < blank { Color.clear.frame(height: 42) } else { day(month, cell - blank + 1) }
+    private func cell(_ day: Date?) -> some View {
+        if let day {
+            let number = calendar.component(.day, from: day), today = calendar.isDateInToday(day)
+            if let metres = table.days[day] {
+                let level = DayLevel.of(metres), on = day == chosen
+                Button { open(day) } label: {
+                    VStack(spacing: 0) {
+                        Text("\(number)").font(.subheadline.weight(.semibold))
+                        Text(DayTable.short(metres, miles: sync.usesMiles)).font(.caption2).opacity(0.85)
+                    }
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity).frame(height: row)
+                    .foregroundStyle(on ? LHTheme.bg : level >= 3 ? LHTheme.onAccent : LHTheme.ink)
+                    .background(on ? LHTheme.ink : DaysView.color(level), in: RoundedRectangle(cornerRadius: 11))
+                    .overlay { ring(today) }
                 }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("\(day.formatted(date: .long, time: .omitted)), \(LHFormat.distance(metres, miles: sync.usesMiles))")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            } else {
+                Text("\(number)").font(.subheadline).monospacedDigit().foregroundStyle(LHTheme.ink2).opacity(0.45)
+                    .frame(maxWidth: .infinity).frame(height: row)
+                    .overlay { ring(today) }
+                    .accessibilityHidden(true)
             }
-        }
+        } else { Color.clear.frame(maxWidth: .infinity).frame(height: row) }
     }
 
-    private func day(_ month: Int, _ number: Int) -> some View {
-        let value = MapSpan.day(year, month, number), total = sum(value), on = span == value
-        return Button { span = value } label: {
-            Text("\(number)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                .frame(maxWidth: .infinity).frame(height: 42)
-                .foregroundStyle(on ? LHTheme.onAccent : LHTheme.ink)
-                .background(on ? LHTheme.accent : total.ways > 0 ? LHTheme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 11))
-        }
-        .buttonStyle(PressableStyle())
-        .disabled(total.ways == 0).opacity(total.ways == 0 ? 0.35 : 1)
-        .accessibilityLabel("\(number). \(calendar.monthSymbols[month - 1]), \(LHFormat.distance(total.metres, miles: sync.usesMiles))")
-    }
-
-    private func chip(_ title: String, _ detail: String, _ value: MapSpan, then: @escaping () -> Void = {}) -> some View {
-        let on = span == value
-        return Button { span = value; then() } label: {
-            VStack(spacing: 2) {
-                Text(title).font(.headline)
-                Text(detail).font(.caption2).monospacedDigit().opacity(0.8).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .frame(maxWidth: .infinity).padding(.vertical, 10).padding(.horizontal, 4)
-            .foregroundStyle(on ? LHTheme.onAccent : LHTheme.ink)
-            .background(on ? LHTheme.accent : LHTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityAddTraits(on ? .isSelected : [])
+    @ViewBuilder
+    private func ring(_ today: Bool) -> some View {
+        if today { RoundedRectangle(cornerRadius: 11).strokeBorder(LHTheme.ink, lineWidth: 1.5) }
     }
 }
 

@@ -374,41 +374,20 @@ struct SharePictureView: View {
 struct DaysView: View {
     @EnvironmentObject private var notices: NoticeCenter
     @EnvironmentObject private var sync: SyncModel
-    @State private var month = Date()
-    @State private var result = DayBook.Result()
-    private let calendar = Calendar.current
-
-    private var total: Double { result.days.values.reduce(0) { $0 + $1.metres } }
-    private var active: Int { result.days.values.filter { $0.metres > 0 }.count }
-    private var isCurrent: Bool { calendar.isDate(month, equalTo: Date(), toGranularity: .month) }
+    @State private var table = DayTable()
+    @State private var month: Date?
+    @State private var missing = 0
+    @State private var ready = false
+    @State private var opened: Date?
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                HStack {
-                    Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Vorheriger Monat")
-                    Spacer()
-                    VStack(spacing: 2) {
-                        Text(month.formatted(.dateTime.month(.wide).year())).font(.headline)
-                        Text("\(LHFormat.distance(total, miles: sync.usesMiles)) an \(active) \(active == 1 ? "Tag" : "Tagen")")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button { move(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Nächster Monat").disabled(isCurrent)
-                }
-                Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                    GridRow {
-                        ForEach(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], id: \.self) {
-                            Text($0).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                        }
-                    }
-                    ForEach(Array(DayLevel.weeks(of: month, calendar: calendar).enumerated()), id: \.offset) { _, week in
-                        GridRow { ForEach(0..<7, id: \.self) { cell(week[$0]) } }
-                    }
-                }
-                .trackerCard()
+                if month != nil {
+                    DayCalendar(table: table, month: $month) { opened = $0 }
+                } else if ready {
+                    ContentUnavailableView("Noch keine Wege", systemImage: "calendar", description: Text("Nimm einen Weg auf oder lade deine Strecken."))
+                } else { ProgressView().frame(height: 300) }
                 HStack(spacing: 10) {
                     ForEach(1..<5, id: \.self) { level in
                         HStack(spacing: 4) {
@@ -427,8 +406,8 @@ struct DaysView: View {
                     .contentShape(Rectangle()).trackerCard()
                 }
                 .buttonStyle(PressableStyle())
-                if result.missing > 0 {
-                    Text("\(result.missing) Strecken sind noch nicht auf diesem iPhone. Gleiche im WLAN ab.").font(.caption).foregroundStyle(.orange)
+                if missing > 0 {
+                    Text("\(missing) Strecken sind noch nicht auf diesem iPhone. Gleiche im WLAN ab.").font(.caption).foregroundStyle(.orange)
                 }
             }
             .frame(maxWidth: 560)
@@ -439,40 +418,22 @@ struct DaysView: View {
         .background(LHTheme.bg)
         .navigationTitle("Tage")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(month.timeIntervalSince1970) \(sync.revision)") {
-            guard let range = calendar.dateInterval(of: .month, for: month) else { return }
-            let next = await notices.days(in: range)
-            if !Task.isCancelled { result = next }
+        .navigationDestination(item: $opened) { LookBackDayView(day: $0) }
+        .task(id: sync.revision) {
+            let all = await notices.days(in: DateInterval(start: .distantPast, end: .distantFuture))
+            guard !Task.isCancelled else { return }
+            table = DayTable(all.days.mapValues(\.metres), calendar: .current)
+            missing = all.missing
+            if month.map({ !table.months.contains($0) }) ?? true { month = table.months.last }
+            ready = true
         }
     }
 
-    private static func color(_ level: Int) -> Color { level == 0 ? LHTheme.surface : LHTheme.accent.opacity([0, 0.25, 0.5, 0.75, 1][level]) }
+    static func color(_ level: Int) -> Color { level == 0 ? LHTheme.surface : LHTheme.accent.opacity([0, 0.25, 0.5, 0.75, 1][level]) }
 
     private func legend(_ level: Int) -> String {
         if sync.usesMiles { return ["", "bis 3 mi", "ab 3 mi", "ab 9 mi", "ab 25 mi"][level] }
         return ["", "bis 5 km", "ab 5 km", "ab 15 km", "ab 40 km"][level]
-    }
-
-    private func move(_ months: Int) {
-        month = calendar.date(byAdding: .month, value: months, to: month) ?? month
-        result = DayBook.Result()
-    }
-
-    @ViewBuilder
-    private func cell(_ day: Date?) -> some View {
-        if let day {
-            let metres = result.days[day]?.metres ?? 0, level = DayLevel.of(metres)
-            let box = Text("\(calendar.component(.day, from: day))").font(.subheadline.weight(calendar.isDateInToday(day) ? .bold : .regular))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(level >= 3 ? LHTheme.onAccent : LHTheme.ink)
-                .background(Self.color(level), in: RoundedRectangle(cornerRadius: 9))
-                .overlay { if calendar.isDateInToday(day) { RoundedRectangle(cornerRadius: 9).stroke(LHTheme.ink, lineWidth: 1.5) } }
-            if metres > 0 {
-                NavigationLink { LookBackDayView(day: day) } label: { box }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(day.formatted(date: .long, time: .omitted)), \(LHFormat.distance(metres, miles: sync.usesMiles))")
-            } else { box.opacity(0.6) }
-        } else { Color.clear.frame(maxWidth: .infinity, minHeight: 44) }
     }
 }
 

@@ -48,6 +48,8 @@ shot 10-ebenen 8 -showLocal YES -page layers
 shot 11-strecken 8 -showLocal YES -page tracks
 shot 12-check 6 -showLocal YES -page check
 shot 14-zeitraum 12 -tab 1 -mapTool period
+shot 23-tag 14 -tab 1 -mapTool day
+shot 24-tage 12 -showLocal YES -page days
 shot 15-abspielen 20 -tab 1 -mapTool replay
 shot 16-messen 12 -tab 1 -mapTool measure
 shot 17-radar 30 -tab 1 -mapTool radar
