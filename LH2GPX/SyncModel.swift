@@ -199,12 +199,14 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     var usesMiles: Bool { preference("units") == "mi" }
 
     private var key: (revision: Int, text: String)?
+    /// Shortening changes points, but not the number of waiting parts.
+    private var trimmed = 0
 
     /// Changes only when points may have changed; `revision` also counts names, notices and empty syncs.
     var dataKey: String {
         if let key, key.revision == revision { return key.text }
         let loaded = state.tracks.values.lazy.filter(\.loaded).count
-        let text = "\(workspaceID) \(state.cursor) \(state.outbox.count) \(loaded) \(state.pendingPrivacyChange)"
+        let text = "\(workspaceID) \(state.cursor) \(state.outbox.count) \(loaded) \(state.pendingPrivacyChange) \(trimmed)"
         key = (revision, text)
         return text
     }
@@ -660,6 +662,7 @@ final class SyncModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// Only for recordings the server does not know yet.
     func trim(_ recording: LocalRecording, from first: Date, to last: Date) -> Bool {
         guard let store, !running, (try? store.trim(recording.id, from: first, to: last)) == true else { return false }
+        trimmed += 1
         state = store.state
         revision += 1
         return true

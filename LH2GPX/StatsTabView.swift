@@ -72,7 +72,7 @@ struct StatsTabView: View {
                                     .buttonStyle(PressableStyle())
                                     NavigationLink { YearStoryView(year: selectedYear) } label: {
                                         HStack(spacing: 12) {
-                                            Explained("Dein Jahr", "Verlauf gegen das Vorjahr, auch als Bild zum Teilen.")
+                                            Explained("Dein Jahr", "Verlauf gegen das Vorjahr, als Bild teilbar.")
                                             Spacer()
                                             Image(systemName: "chart.line.uptrend.xyaxis").font(.title2).foregroundStyle(LHTheme.accent)
                                         }
