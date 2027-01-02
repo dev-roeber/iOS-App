@@ -30,6 +30,38 @@ final class MapCoreTests: XCTestCase {
         XCTAssertNil(next(.all, true))
     }
 
+    func testCalendarOfDays() {
+        let day = { (y: Int, m: Int, d: Int) in self.at(y, m, d, 0) }
+        let table = DayTable([day(2014, 3, 5): 1200, day(2014, 3, 31): 800, day(2014, 9, 1): 5000, day(2026, 12, 31): 20_000, day(2026, 12, 30): 0, day(2027, 1, 2): 40], calendar: calendar)
+        XCTAssertEqual(table.months, [day(2014, 3, 1), day(2014, 9, 1), day(2026, 12, 1), day(2027, 1, 1)])
+        XCTAssertEqual(table.years, [2027, 2026, 2014])
+        XCTAssertEqual(table.byMonth[day(2014, 3, 1)], .init(metres: 2000, days: 2))
+        XCTAssertEqual(table.byYear[2014], .init(metres: 7000, days: 3))
+        XCTAssertNil(table.days[day(2026, 12, 30)])
+        XCTAssertEqual(table.neighbour(of: day(2014, 9, 1), forward: true), day(2026, 12, 1))
+        XCTAssertNil(table.neighbour(of: day(2014, 3, 1), forward: false))
+        XCTAssertEqual(table.month(in: 2014, like: day(2026, 12, 1), calendar: calendar), day(2014, 9, 1))
+        XCTAssertEqual(table.month(in: 2014, like: day(2027, 1, 1), calendar: calendar), day(2014, 3, 1))
+        XCTAssertEqual(table.start(for: .newest, calendar: calendar), day(2027, 1, 1))
+        XCTAssertEqual(table.start(for: .year(2014), calendar: calendar), day(2014, 9, 1))
+        XCTAssertEqual(table.start(for: .day(2014, 3, 31), calendar: calendar), day(2014, 3, 1))
+        XCTAssertNil(DayTable().start(for: .all, calendar: calendar))
+        let german = Locale(identifier: "de_DE")
+        XCTAssertEqual([20, 4_230, 9_960, 1_234_000].map { DayTable.short($0, miles: false, locale: german) }, ["•", "4,2", "10", "1234"])
+    }
+
+    func testAWayAcrossMidnightBelongsToBothDays() {
+        let start = at(2026, 7, 1, 23).addingTimeInterval(1800)
+        let points = (0..<61).map { TrackPoint(segment: 0, seq: $0, time: start + Double($0) * 60, lat: 53 + Double($0) * 0.001, lon: 8, altitude: nil) }
+        let ways = Way.make(points, calendar: calendar)
+        XCTAssertEqual(ways.map(\.start), [start, at(2026, 7, 2, 0)])
+        XCTAssertEqual(ways.reduce(0) { $0 + $1.metres }, 60 * 111.2, accuracy: 10)
+        // The line has no hole.
+        XCTAssertEqual(Array(ways[0].places.suffix(2)), Array(ways[1].places.prefix(2)))
+        XCTAssertEqual(Way.make(Array(points.prefix(30)), calendar: calendar).count, 1)
+        XCTAssertEqual(Way.make(Array(points.prefix(31)), calendar: calendar).count, 1)
+    }
+
     func testNewestLeavesOutHistories() {
         let old = (0..<100).map { way(at(2020, 1, 1).addingTimeInterval(Double($0) * 86400), history: true) }
         XCTAssertEqual(MapBook(old, calendar: calendar).ways(in: .newest, calendar: calendar).count, 60)
